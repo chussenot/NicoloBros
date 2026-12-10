@@ -82,3 +82,58 @@ recount read the clone's policies back: four `observed` figures from
 What this does **not** validate: an orchestrator running real agents from `plan
 next`. The holders and the landing are scripted. pact's Phase 3 definition of
 done still asks for a real wave.
+
+## The real wave (run `2026-12-10-pvwave`)
+
+The same five beads, implemented by real headless workers (`claude -p`, Sonnet
+5.5, one git worktree each, branch `cc/<bead>-1`), every spawn chosen from `pact
+plan next --manifest`, every landing through `pact merge --verify`. pact was a
+build of its master after 0.21.0 (`stalled`, `pact.run`, `TRACEPARENT`), reached
+through a wrapper that sets its OTLP endpoint, because Claude Code strips `OTEL_*`
+from tool shells. Claude Code tracing was on. Policies, set before the first
+spawn: `concurrency-cap 2`, `dispatch-max 20m`, `merge-lag-max 30m`,
+`retry-max 2`.
+
+| Step | `plan next` said | Spawned | Landed (verify) |
+|---|---|---|---|
+| 1 | `nb-pv1`, `nb-pv2`; `nb-pv3` over cap; 2 slots | `nb-pv1`, `nb-pv2` | both, `cargo test --lib` 86 passed |
+| 2 | `nb-pv4` (unblocks `nb-pv5`), then `nb-pv3`; 2 slots | `nb-pv4`, `nb-pv3` | both, 88 passed |
+| 3 | `nb-pv5` | `nb-pv5` | `cargo test`, verified |
+
+While the first two worked, `plan next` counted both in flight from their leases,
+0 slots, `nb-pv3` beyond the cap. `stalled` was empty at every call.
+
+| Measure | Value | Kind, source |
+|---|---|---|
+| Wall time, first spawn to last merge | 204 s | observed, ledger (recount) |
+| Hold per worker | 18–22 s | observed, ledger |
+| Realised concurrency | 2 workers, never above the cap | observed, holds |
+| Merges | 3, all `verified`, 2.2–3.3 s of verify each | observed, `merged` rows |
+| Worker unseen by `plan next` (first session event to first pact command) | 5–9 s | observed, SigNoz |
+| Model time per worker | 19.5–27.0 s; tool time 2.1–6.3 s | observed, Claude Code `api_request` / `tool_result` |
+| Cost | 0.22–0.30 USD per worker, 1.23 USD for 5 verified tasks | Claude Code's own `cost_usd`: an estimate it computes |
+| Tokens per worker | 1,676–3,851 output; 337k–555k cache reads | observed, Claude Code |
+
+recount reported the four policies as `observed` from `context-row`. It reported
+tokens as unknown: the workers ran in scratch worktrees, so their transcripts sit
+under another project directory and none was attributed to this repository. The
+figures above come from the telemetry join instead: each worker's pact span
+carries its `session.id`, which selects its Claude Code `api_request` events.
+
+What it showed:
+
+- **Workers were cheap; the orchestrator was the critical path.** Holds summed to
+  about 100 s of a 204 s wave. Each wave boundary cost about 25 s of orchestration
+  (read report, merge, ask `plan next`, relay a handoff, spawn) and each worker
+  about 6 s of start-up before its first lease. Consistent with the hypothesis in
+  pact's roadmap (Phase 4 preparation); one small run, so still L1–L2.
+- **Handoffs did not happen unprompted.** The first prompt did not ask for them;
+  the second asked "if your bead has dependents", and `w-pv4` did not check. The
+  orchestrator relayed `nb-pv1`'s and `nb-pv4`'s findings itself. `nb-pv5`'s
+  worker used the relayed figures in the README without re-reading the tests.
+- **Verify let a warning through**: `nb-pv3` left an unneeded `mut`, fixed after
+  the wave (`89f84a7`). The verify commands had no `-D warnings`.
+- **No evidence for dispatch rows (pact D20)**: nothing was offered twice; the
+  unseen window was 5–9 s against a minute between dispatches.
+- **Not checked by any worker**: that the determinism test fails when a
+  wall-clock dependency is injected, or the budget test when a run is slowed.

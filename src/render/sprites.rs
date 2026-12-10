@@ -1,0 +1,237 @@
+//! Textures made from the pixel art at startup, and the few ways they are
+//! drawn. Every texture uses nearest-neighbour filtering, so art pixels stay
+//! square however far they are scaled.
+
+use macroquad::prelude::{draw_texture_ex, Color, DrawTextureParams, FilterMode, Texture2D, Vec2};
+
+use super::art::{self, Art, ART_PX};
+use super::camera::View;
+use super::palette;
+use super::pixmap::PixelMap;
+
+/// One picture on the GPU, and its size in art pixels.
+pub struct Sprite {
+    texture: Texture2D,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Sprite {
+    /// Uploads a pixel map.
+    pub fn from_map(map: &PixelMap) -> Self {
+        let texture = Texture2D::from_rgba8(map.width() as u16, map.height() as u16, map.rgba());
+        texture.set_filter(FilterMode::Nearest);
+        Self {
+            texture,
+            w: map.width() as f32,
+            h: map.height() as f32,
+        }
+    }
+
+    /// Parses and uploads `art`. A picture that does not parse (a typo the
+    /// tests catch) is drawn as a magenta checkerboard instead of stopping
+    /// the game.
+    pub fn from_art(name: &str, art: Art) -> Self {
+        let map = PixelMap::parse(art, palette::lookup).unwrap_or_else(|err| {
+            eprintln!("sprite {name}: {err}; drawing a placeholder");
+            PixelMap::placeholder(
+                art.first().map_or(8, |row| row.chars().count()),
+                art.len().max(1),
+            )
+        });
+        Self::from_map(&map)
+    }
+
+    /// Width and height in world pixels.
+    pub fn world_size(&self) -> (f32, f32) {
+        (self.w * ART_PX, self.h * ART_PX)
+    }
+
+    /// Draws with the top-left at world (`left`, `top`), `sx` x `sy` times
+    /// its size, snapped to whole screen pixels on every edge so neighbours
+    /// (tiles) never leave a seam.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_world_scaled(
+        &self,
+        view: &View,
+        left: f32,
+        top: f32,
+        sx: f32,
+        sy: f32,
+        flip_x: bool,
+        colour: Color,
+    ) {
+        let (w, h) = self.world_size();
+        let (x0, y0) = view.to_screen(left, top);
+        let (x1, y1) = view.to_screen(left + w * sx, top + h * sy);
+        if x1 < 0.0 || y1 < 0.0 || x0 > view.screen_w || y0 > view.screen_h {
+            return;
+        }
+        draw_texture_ex(
+            &self.texture,
+            x0,
+            y0,
+            colour,
+            DrawTextureParams {
+                dest_size: Some(Vec2::new(x1 - x0, y1 - y0)),
+                flip_x,
+                ..Default::default()
+            },
+        );
+    }
+
+    /// Draws at natural size with the top-left at world (`left`, `top`).
+    pub fn draw_world(&self, view: &View, left: f32, top: f32, flip_x: bool, colour: Color) {
+        self.draw_world_scaled(view, left, top, 1.0, 1.0, flip_x, colour);
+    }
+
+    /// Draws with its bottom-centre at world (`x`, `y`): characters stand on
+    /// their `feet()`.
+    pub fn draw_at_feet(&self, view: &View, x: f32, y: f32, flip_x: bool, colour: Color) {
+        self.draw_at_feet_scaled(view, x, y, 1.0, 1.0, flip_x, colour);
+    }
+
+    /// [`Sprite::draw_at_feet`], stretched by `sx`, `sy` about the feet.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_at_feet_scaled(
+        &self,
+        view: &View,
+        x: f32,
+        y: f32,
+        sx: f32,
+        sy: f32,
+        flip_x: bool,
+        colour: Color,
+    ) {
+        let (w, h) = self.world_size();
+        self.draw_world_scaled(view, x - w * sx * 0.5, y - h * sy, sx, sy, flip_x, colour);
+    }
+
+    /// Draws in screen space (HUD, menus), `px` screen pixels per art pixel.
+    pub fn draw_screen(&self, x: f32, y: f32, px: f32, colour: Color) {
+        draw_texture_ex(
+            &self.texture,
+            x.round(),
+            y.round(),
+            colour,
+            DrawTextureParams {
+                dest_size: Some(Vec2::new(self.w * px, self.h * px)),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// Draws in screen space at an arbitrary size (backgrounds).
+    pub fn draw_screen_sized(&self, x: f32, y: f32, w: f32, h: f32, colour: Color) {
+        draw_texture_ex(
+            &self.texture,
+            x.round(),
+            y.round(),
+            colour,
+            DrawTextureParams {
+                dest_size: Some(Vec2::new(w, h)),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+/// Every sprite in the game.
+pub struct Sprites {
+    pub hero_idle: [Sprite; 2],
+    pub hero_walk: [Sprite; 4],
+    pub hero_run: [Sprite; 3],
+    pub hero_skid: Sprite,
+    pub hero_jump: Sprite,
+    pub hero_fall: Sprite,
+    pub hero_hurt: Sprite,
+    pub hero_dead: Sprite,
+    pub walker: [Sprite; 2],
+    pub walker_flat: Sprite,
+    pub hopper_idle: Sprite,
+    pub hopper_crouch: Sprite,
+    pub hopper_air: Sprite,
+    pub hopper_flat: Sprite,
+    pub coin: [Sprite; 3],
+    pub ground_top: Sprite,
+    pub ground_fill: [Sprite; 2],
+    pub brick: Sprite,
+    pub one_way: Sprite,
+    pub spikes: Sprite,
+    pub pennant_off: Sprite,
+    pub pennant_on: [Sprite; 2],
+    pub goal_orb: Sprite,
+    pub goal_banner: [Sprite; 2],
+    pub heart_full: Sprite,
+    pub heart_empty: Sprite,
+    pub life: Sprite,
+    pub speaker_on: Sprite,
+    pub speaker_off: Sprite,
+    pub cloud_big: Sprite,
+    pub cloud_small: Sprite,
+}
+
+impl Sprites {
+    /// Builds every texture. Needs the window (a GL context).
+    pub fn load() -> Self {
+        let s = Sprite::from_art;
+        Self {
+            hero_idle: [
+                s("hero_idle_0", art::HERO_IDLE_0),
+                s("hero_idle_1", art::HERO_IDLE_1),
+            ],
+            hero_walk: [
+                s("hero_walk_0", art::HERO_WALK_0),
+                s("hero_walk_1", art::HERO_WALK_1),
+                s("hero_walk_2", art::HERO_WALK_2),
+                s("hero_walk_3", art::HERO_WALK_3),
+            ],
+            hero_run: [
+                s("hero_run_0", art::HERO_RUN_0),
+                s("hero_run_1", art::HERO_RUN_1),
+                s("hero_run_2", art::HERO_RUN_2),
+            ],
+            hero_skid: s("hero_skid", art::HERO_SKID),
+            hero_jump: s("hero_jump", art::HERO_JUMP),
+            hero_fall: s("hero_fall", art::HERO_FALL),
+            hero_hurt: s("hero_hurt", art::HERO_HURT),
+            hero_dead: s("hero_dead", art::HERO_DEAD),
+            walker: [s("walker_0", art::WALKER_0), s("walker_1", art::WALKER_1)],
+            walker_flat: s("walker_flat", art::WALKER_FLAT),
+            hopper_idle: s("hopper_idle", art::HOPPER_IDLE),
+            hopper_crouch: s("hopper_crouch", art::HOPPER_CROUCH),
+            hopper_air: s("hopper_air", art::HOPPER_AIR),
+            hopper_flat: s("hopper_flat", art::HOPPER_FLAT),
+            coin: [
+                s("coin_0", art::COIN_0),
+                s("coin_1", art::COIN_1),
+                s("coin_2", art::COIN_2),
+            ],
+            ground_top: s("ground_top", art::GROUND_TOP),
+            ground_fill: [
+                s("ground_fill_a", art::GROUND_FILL_A),
+                s("ground_fill_b", art::GROUND_FILL_B),
+            ],
+            brick: s("brick", art::BRICK),
+            one_way: s("one_way", art::ONE_WAY),
+            spikes: s("spikes", art::SPIKES),
+            pennant_off: s("pennant_off", art::PENNANT_OFF),
+            pennant_on: [
+                s("pennant_on_0", art::PENNANT_ON_0),
+                s("pennant_on_1", art::PENNANT_ON_1),
+            ],
+            goal_orb: s("goal_orb", art::GOAL_ORB),
+            goal_banner: [
+                s("goal_banner_0", art::GOAL_BANNER_0),
+                s("goal_banner_1", art::GOAL_BANNER_1),
+            ],
+            heart_full: s("heart_full", art::HEART_FULL),
+            heart_empty: s("heart_empty", art::HEART_EMPTY),
+            life: s("life", art::LIFE),
+            speaker_on: s("speaker_on", art::SPEAKER_ON),
+            speaker_off: s("speaker_off", art::SPEAKER_OFF),
+            cloud_big: s("cloud_big", art::CLOUD_BIG),
+            cloud_small: s("cloud_small", art::CLOUD_SMALL),
+        }
+    }
+}

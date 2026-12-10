@@ -1,2 +1,51 @@
-//! Drawing, with macroquad. SKELETON (nb-ajl): the frontend worker (nb-a3s)
-//! owns `src/render/` and `src/main.rs`.
+//! The macroquad frontend: everything that draws, plus the keyboard mapping,
+//! the frame loop's state and the command line that drive it.
+//!
+//! The simulation (`nicolo_bros::game`) and the sound (`nicolo_bros::audio`)
+//! live in the library; this module only reads the game, feeds it input and
+//! hands its events to the sound and to visual feedback.
+//!
+//! - Pure, unit-tested logic: [`camera`] (follow, dead zone, clamping,
+//!   world-to-screen), [`input`] (key edges reach exactly one step),
+//!   [`timestep`] (the fixed-step accumulator), [`particles`] (feedback
+//!   state), [`pixmap`] and [`font`] (pixel art and glyphs as data),
+//!   [`cli`] (flags), and [`app`]'s frame update.
+//! - Drawing, which only reads: [`background`], [`tiles`], [`entities`],
+//!   [`hud`], [`screens`], [`text`], [`sprites`].
+//! - Data: [`palette`] and [`art`], the original pixel art as text.
+
+pub mod app;
+pub mod art;
+pub mod background;
+pub mod camera;
+pub mod cli;
+pub mod entities;
+pub mod font;
+pub mod hud;
+pub mod input;
+pub mod palette;
+pub mod particles;
+pub mod pixmap;
+pub mod screens;
+pub mod sprites;
+pub mod text;
+pub mod tiles;
+pub mod timestep;
+
+/// Everything uploaded to the GPU at startup.
+pub struct Graphics {
+    pub sprites: sprites::Sprites,
+    pub font: text::PixelFont,
+    pub background: background::Background,
+}
+
+impl Graphics {
+    /// Builds every texture. Needs the window (a GL context).
+    pub fn load() -> Self {
+        Self {
+            sprites: sprites::Sprites::load(),
+            font: text::PixelFont::load(),
+            background: background::Background::load(),
+        }
+    }
+}

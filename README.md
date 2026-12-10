@@ -1,1 +1,308 @@
 # NicoloBros
+
+An original 2D side-scrolling platformer in Rust. You play Nico, a small hero
+in a teal hooded coat and an orange scarf, running and jumping across one
+hand-built level: grassy ground, brick blocks, thin one-way planks, spike
+strips and pits, with beetles that patrol and jellies on springs that hop at
+you. Collect coins, stomp enemies, touch the checkpoint flag and reach the goal
+pole before the timer runs out.
+
+Everything on screen is pixel art drawn from ASCII maps in the source, and
+every sound is chip-tune music and effects written for the game and rendered by
+[Sonomorph](https://github.com/chussenot/sonomorph). The game uses no
+third-party art or audio assets.
+
+- Window and input: [macroquad](https://github.com/not-fl3/macroquad) 0.4,
+  with its own audio backend switched off.
+- Sound: Sonomorph's chip8 engine, pinned by revision in `Cargo.toml`.
+
+## How to play
+
+Reach the goal pole at the far right of the level.
+
+| Rule | Value |
+|---|---|
+| Lives | 3. A pit, running out of time, or a hit on your last heart costs one. |
+| Hearts | 2 per life. An enemy or spikes cost one heart and give a moment of invulnerability (Nico blinks). |
+| Timer | 300 seconds, refilled every time you respawn. |
+| Coin | 50 points. |
+| Stomp | Land on an enemy from above: 100 points, doubling for each further stomp before you touch the ground, up to 6400. |
+| Checkpoint | Touch the flag and it rises; after losing a life you come back there. |
+| Goal | Every second left on the timer is worth 10 points. |
+
+Jumps respond to how long you hold the button: tap for a short hop, hold to go
+higher. Running jumps go a little higher than standing ones. Hold jump as you
+stomp an enemy to bounce higher. A jump still works for a moment after you walk
+off a ledge, and a jump pressed just before landing happens when you land.
+
+The best score is kept for as long as the game runs; it is not saved.
+
+### Controls
+
+| Action | Keys |
+|---|---|
+| Move | Left / Right arrows, or A / D |
+| Jump (hold for higher) | Space, Z, W or Up |
+| Run (hold) | Left or right Shift, or X |
+| Start / confirm | Enter (or keypad Enter) |
+| Pause / resume | Esc or P (Enter also resumes) |
+| Mute / unmute | M |
+| Volume down / up | `-` and `=` (or keypad `-` and `+`), in steps of 10% |
+
+On each screen:
+
+| Screen | Enter | Esc | P |
+|---|---|---|---|
+| Title | start a run | quit the game | — |
+| Playing | — | pause | pause |
+| Paused | resume | resume | resume |
+| Level clear | back to the title | back to the title | back to the title |
+| Game over | try again: straight into a new run | back to the title | back to the title |
+
+Volume starts at 80% and is not saved between runs. The HUD shows the score,
+coins, lives, hearts and time on the top bar, and on the right the sound state:
+`MUTE`, or `NO SOUND` when there is no audio device, and the volume as five
+bars.
+
+## Build and run
+
+You need:
+
+- Rust 1.85 or newer (`rust-version` in `Cargo.toml`).
+- A C compiler. Sonomorph's chip8 engine is C. `build.rs` compiles it and runs
+  it at build time to render the sounds. The game binary itself runs no C.
+- On Linux, for the default `audio` feature: the ALSA development files and
+  `pkg-config`.
+- On Linux, to open the window: the X11 and OpenGL libraries (libX11, libXi,
+  libGL). macroquad loads them when the window opens, so they are needed at run
+  time rather than to build. Any desktop install already has them.
+
+On Debian or Ubuntu:
+
+```sh
+sudo apt-get install build-essential pkg-config libasound2-dev \
+    libx11-6 libxi6 libgl1
+```
+
+Then:
+
+```sh
+cargo run --release
+```
+
+The first build fetches Sonomorph from GitHub at the pinned revision.
+
+To build without sound, and without the ALSA dependency, use
+`cargo run --release --no-default-features`. The sounds are still rendered and
+embedded, and the tests still exercise them; nothing is played. The game also
+plays silent when the default build finds no audio device. In that case it
+prints one line to stderr (on Linux, after ALSA's own error lines) and the HUD
+shows `NO SOUND`.
+
+### Command-line flags
+
+`nicolo_bros --help` prints them all.
+
+| Flag | What it does |
+|---|---|
+| `--mute` | Never open an audio device: no sound at all, and the HUD shows `MUTE`. |
+| `--start` | Begin on the playing screen instead of the title. |
+| `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
+| `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
+| `-h`, `--help` | Print the help. |
+
+Flags also accept `--flag=value`. An unknown flag, a missing or invalid value,
+or an unwritable screenshot path prints the reason and the usage, then exits
+with status 2.
+
+With `xvfb-run`, the last two flags take headless screenshots, for example in
+CI:
+
+```sh
+xvfb-run -a -s "-screen 0 1280x720x24" \
+    cargo run --release -- --mute --start --frames 240 --screenshot play.png
+```
+
+## Tests
+
+```sh
+cargo test                        # with the audio feature (the default)
+cargo test --no-default-features  # without it
+```
+
+Neither needs a window or an audio device. The tests drive:
+
+- the simulation headless, including scripted runs through level 1;
+- every sound cue, and the sound director against a real Sonomorph mixer;
+- the frontend's pure parts against a real `Game`: the camera, the fixed
+  timestep, input edges, the command-line parser, visual feedback, the pixel
+  maps and the font, and the screen flow from title to victory and game over.
+
+## Architecture
+
+The crate is split so the parts that decide what happens can be tested without
+a window or an audio device.
+
+| Part | Where | What it does |
+|---|---|---|
+| Simulation | `src/game/` | Physics, level, player, enemies, score and screens. Pure Rust and deterministic: no macroquad, no Sonomorph, no clock, no randomness. `Game::step` advances exactly one tick of 1/120 s. |
+| Events | `src/events.rs` | The contract between the simulation and everything that reacts to it: the simulation pushes `GameEvent`s (jumped, landed, coin, stomp, hurt, died, checkpoint, level complete, game over) and reports a `Screen`. |
+| Audio | `src/audio/` | Maps events and screens to Sonomorph commands, and plays them. See [Audio architecture](#audio-architecture). |
+| Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, particles, HUD, menus, input and the frame clock. It only reads the simulation. |
+| Main | `src/main.rs` | Parses the flags, opens the 1280×720 window and runs the frame loop. |
+
+Each frame, `main.rs` reads the keyboard, then `render::app::App::update`:
+
+1. Latches key presses until a simulation step consumes them. A press made on
+   a frame that runs no step is not lost, and it reaches exactly one step.
+2. Runs `Game::step` as many times as the elapsed time allows: a fixed-timestep
+   accumulator at 1/120 s, with a frame's time clamped to 0.25 s so a stall
+   does not turn into a burst of catch-up steps.
+3. Drains the game's events once. Each event goes to `Audio::on_event` and to
+   the visual feedback (particles, score popups, screen flashes, camera shake,
+   the checkpoint flag rising). Then the frontend calls `Audio::on_screen` and
+   `Audio::set_view`, which tells the mixer where the camera is so positioned
+   sounds can be panned.
+
+Then `App::draw` renders:
+
+- the sky gradient, with clouds, far mountains and near hills in parallax;
+- the tiles in view, and only those;
+- the coins, flags, goal pole, enemies and player, then the particles;
+- the HUD and the overlay for the current screen.
+
+The camera follows the player's feet with a dead zone and smoothing, clamped to
+the level. Its logic is pure and unit-tested. The world is drawn at 480 world
+pixels of height whatever the window size, so at 720p one art pixel is three
+screen pixels. All sprites and the 5×7 pixel font are textures built from
+ASCII maps (`src/render/art.rs`, `src/render/font.rs`) and drawn with nearest
+filtering.
+
+## Audio architecture
+
+[docs/audio.md](docs/audio.md) is the full reference: the integration choice,
+every cue with its measurements, and how the director decides what plays.
+In short:
+
+- **One engine.** Every sound, music and effects, comes from Sonomorph's chip8
+  engine. The game has no synthesizer or mixer of its own, and macroquad's
+  audio backend is not linked.
+- **Scores are text.** `audio/music/*.abc` (four tracks: title, level, level
+  clear, game over) and `audio/sfx/*.abc` (seven effects) are ABC scores in
+  Sonomorph's chip8 dialect, all written for this game.
+- **Rendered at build time.** `build.rs` renders each score with
+  `sonomorph::chip8::render_file` at 22,050 Hz, using the `render` feature of
+  the build-dependency, which compiles the C engine. Looping music keeps its
+  exact length. Effects and stingers have their trailing silence trimmed.
+  Everything is encoded to 8-bit mu-law in `OUT_DIR`. A score that fails to
+  render, or renders only silence, fails the build.
+- **Embedded.** `src/audio/cue.rs` names the eleven cues and embeds the
+  rendered bytes with `include_bytes!`. The game binary carries the audio and
+  runs no C.
+- **Mixed on its own thread.** With the `audio` feature, `Audio` opens a
+  `sonomorph::chip8::Output`. Sonomorph's mixer runs on the audio device's
+  callback thread, through cpal, and plays effects, stingers that duck the
+  music, one crossfaded music loop and a soft limiter. The game sends commands
+  over a bounded channel, so nothing on the render thread blocks.
+- **The Director decides.** `src/audio/director.rs` is pure and deterministic.
+  It maps each `GameEvent` to an effect with its gain, pitch and pan: repeated
+  jumps vary slightly in pitch, and stomps in one chain climb. It maps each
+  `Screen` to music: a title loop, a level loop that dips while paused, and a
+  stinger for level clear and for game over. It sends a command only when
+  something changes.
+- **Volume and mute.** `M`, `-` and `=` call `toggle_mute` and `set_volume`.
+  Sonomorph eases every volume change, so a change never clicks. Muting
+  remembers the level to restore.
+- **Silent fallback.** If no audio device opens, `Audio::new` prints one line
+  and every call is accepted and dropped; the game plays on. A
+  `--no-default-features` build has no audio output at all. `--mute` uses
+  `Audio::silent`, which never opens a device.
+
+### Regenerating the sounds
+
+1. Edit a score under `audio/` (`audio/music/*.abc` or `audio/sfx/*.abc`).
+2. Run `cargo build` (or `cargo run`). `build.rs` declares
+   `cargo:rerun-if-changed` on itself, on each score and on both directories,
+   so changing, adding or removing a score re-renders the sounds. Nothing else
+   is needed.
+3. Run `cargo test`. It checks every cue still fits its budget: it is audible
+   and below full scale, effects are short, stingers last 2 to 4 seconds, and
+   loops keep their bar length and wrap without a click.
+
+To listen to or measure one score outside the game, use Sonomorph's
+`sonomorph-render` from a checkout of Sonomorph at the pinned revision.
+`--measure` prints the length, peak, RMS and, for a loop, the size of the
+jump at the seam. [docs/audio.md](docs/audio.md#changing-a-sound) has the
+exact commands, the steps to add a new sound, and what the chip8 dialect
+expects of a score.
+
+### Sonomorph limitations
+
+[docs/audio.md](docs/audio.md#sonomorph-limitations-encountered) records what
+was found at the pinned revision. None was worked around by replacing
+Sonomorph.
+
+1. `wave=sine` is accepted but renders a square wave, without warning. The
+   scores use triangle for soft tones.
+2. A non-looping score's render stops at its last written step, cutting off
+   any release or echo after it. Effects end with rests sized for their tails.
+3. A new mixer starts at full volume and eases to the first volume it is given,
+   so a saved volume of zero can let a fraction of a second through. Mute is
+   not bit-exact silence until the easing settles.
+4. Asking for the track that is already playing restarts it while a sound
+   that holds the music is playing. The director never repeats a music
+   request.
+5. One effect cannot be stopped on its own. That is why the death sound holds
+   the music: the game-over stinger can then fade it.
+6. The mixer has no clock or scheduling: it plays what it is told, now.
+7. On a machine without a sound card, ALSA prints its own error lines before
+   Sonomorph reports the failure. The game then plays silent.
+8. Some edges of the ABC dialect are only in the engine's C source: one
+   accidental per note, a 1 KB line buffer, at most three notes in a chord, and
+   how instrument settings merge.
+
+## Project layout
+
+```
+Cargo.toml          macroquad (no audio backend); Sonomorph, twice: runtime and build-time
+build.rs            renders audio/**/*.abc to mu-law at build time
+audio/
+  music/            title, level, level_clear, game_over (.abc)
+  sfx/              jump, land, coin, stomp, hurt, die, checkpoint (.abc)
+docs/
+  audio.md          the audio reference
+src/
+  lib.rs            the library: game, events, audio
+  events.rs         GameEvent and Screen: what the simulation reports
+  game/             the simulation
+    mod.rs          Game: screens, step, events, high score
+    world.rs        one session: rules, score, lives, hearts, timer
+    player.rs       movement, jumping, damage, animation state
+    enemy.rs        walker and hopper
+    level.rs        tile map parser; levels/level1.txt
+    physics.rs      boxes and tile collision
+    tests/          scripted runs through level 1
+  audio/
+    mod.rs          Audio: the device, volume, mute, silent fallback
+    cue.rs          the eleven embedded cues
+    director.rs     events and screens to mixer commands
+    tests.rs        cue budgets and director behaviour
+  main.rs           the binary: flags, window, frame loop
+  render/           the macroquad frontend
+    app.rs          App: update (steps, events, audio, camera) and draw
+    cli.rs          command-line flags
+    input.rs        keys, and edges that reach exactly one step
+    timestep.rs     fixed-timestep accumulator
+    camera.rs       dead zone, smoothing, clamping; world-to-screen view
+    palette.rs      colours, and the character each art map uses for them
+    pixmap.rs       ASCII map to RGBA pixels
+    art.rs          every sprite and tile, as ASCII maps
+    sprites.rs      textures and drawing with nearest filtering
+    font.rs, text.rs  the 5×7 pixel font
+    background.rs   sky gradient, clouds and parallax layers
+    tiles.rs        the level's tiles, culled to the view
+    entities.rs     coins, flags, goal, enemies and player
+    particles.rs    particles, popups, flashes, shake
+    hud.rs          the top bar
+    screens.rs      title, pause, level clear and game over
+```

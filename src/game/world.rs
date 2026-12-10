@@ -1,0 +1,860 @@
+//! One play session in a level: the player, enemies, pickups, score, lives
+//! and the rules that tie them together.
+
+use super::enemy::Enemy;
+use super::level::{Cell, Level, Tile, TILE};
+use super::physics::{Aabb, Vec2};
+use super::player::{DeathCause, Player};
+use super::{Input, TICK};
+use crate::events::GameEvent;
+
+/// Lives at the start of a run.
+pub const START_LIVES: u32 = 3;
+/// Hearts per life: a hit with more than one left costs a heart, a hit on the
+/// last one costs the life.
+pub const MAX_HEARTS: u32 = 2;
+/// The level timer, in seconds. Refilled on every respawn.
+pub const TIME_LIMIT_SECS: u32 = 300;
+const TICKS_PER_SEC: u32 = 120;
+const TIME_LIMIT_TICKS: u32 = TIME_LIMIT_SECS * TICKS_PER_SEC;
+/// Points per coin.
+pub const COIN_SCORE: u32 = 50;
+/// Points for the first stomp before landing; each further stomp in the same
+/// chain doubles, up to [`STOMP_SCORE_MAX`].
+pub const STOMP_SCORE: u32 = 100;
+pub const STOMP_SCORE_MAX: u32 = 6400;
+/// Points per whole second left on the timer at the goal.
+pub const TIME_BONUS_PER_SEC: u32 = 10;
+
+/// Coin pickup box size (centred on the coin).
+pub const COIN_SIZE: f32 = 20.0;
+/// Checkpoint flag: touch box width and height (above its base).
+pub const CHECKPOINT_W: f32 = 16.0;
+pub const CHECKPOINT_H: f32 = 2.0 * TILE;
+/// Goal flagpole: touch box width and height (above its base).
+pub const GOAL_W: f32 = 16.0;
+pub const GOAL_H: f32 = 4.0 * TILE;
+
+/// A coin in the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Coin {
+    center: Vec2,
+    collected: bool,
+}
+
+impl Coin {
+    /// Centre, in pixels.
+    pub fn center(&self) -> Vec2 {
+        self.center
+    }
+
+    /// Picked up already: do not draw it. Coins stay collected after a death.
+    pub fn collected(&self) -> bool {
+        self.collected
+    }
+
+    pub fn aabb(&self) -> Aabb {
+        Aabb::new(
+            self.center.x - COIN_SIZE * 0.5,
+            self.center.y - COIN_SIZE * 0.5,
+            COIN_SIZE,
+            COIN_SIZE,
+        )
+    }
+}
+
+/// A checkpoint flag. Touching it activates it and makes it the respawn point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Checkpoint {
+    base: Vec2,
+    activated: bool,
+}
+
+impl Checkpoint {
+    /// Bottom-centre of the pole, on the ground, in pixels.
+    pub fn base(&self) -> Vec2 {
+        self.base
+    }
+
+    pub fn activated(&self) -> bool {
+        self.activated
+    }
+
+    pub fn aabb(&self) -> Aabb {
+        Aabb::new(
+            self.base.x - CHECKPOINT_W * 0.5,
+            self.base.y - CHECKPOINT_H,
+            CHECKPOINT_W,
+            CHECKPOINT_H,
+        )
+    }
+}
+
+/// The goal flagpole. Touching it completes the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    base: Vec2,
+}
+
+impl Goal {
+    /// Bottom-centre of the pole, on the ground, in pixels.
+    pub fn base(&self) -> Vec2 {
+        self.base
+    }
+
+    pub fn aabb(&self) -> Aabb {
+        Aabb::new(
+            self.base.x - GOAL_W * 0.5,
+            self.base.y - GOAL_H,
+            GOAL_W,
+            GOAL_H,
+        )
+    }
+}
+
+/// Whether the session is still going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WorldStatus {
+    Playing,
+    /// The goal was reached.
+    Complete,
+    /// The last life was lost (after the death sequence).
+    GameOver,
+}
+
+/// One play session: a fresh one per run, from the title screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct World {
+    level: Level,
+    pub(crate) player: Player,
+    pub(crate) enemies: Vec<Enemy>,
+    coins: Vec<Coin>,
+    checkpoints: Vec<Checkpoint>,
+    goal: Option<Goal>,
+    respawn: Vec2,
+    score: u32,
+    coin_count: u32,
+    pub(crate) lives: u32,
+    pub(crate) hearts: u32,
+    pub(crate) time_left_ticks: u32,
+    tick: u64,
+    stomp_chain: u32,
+    status: WorldStatus,
+    time_bonus: u32,
+}
+
+fn spawn_enemies(level: &Level) -> Vec<Enemy> {
+    level
+        .enemy_spawns()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| Enemy::spawn(i as u32, s.kind, s.cell))
+        .collect()
+}
+
+/// The hurting part of a spike tile: its lower half, a little narrower.
+fn spike_box(cell: Cell) -> Aabb {
+    Aabb::new(
+        cell.x as f32 * TILE + 4.0,
+        cell.y as f32 * TILE + TILE * 0.5,
+        TILE - 8.0,
+        TILE * 0.5,
+    )
+}
+
+impl World {
+    /// A fresh session at the level's start: full lives and hearts, no
+    /// score, every coin and enemy in place.
+    pub fn new(level: Level) -> World {
+        let respawn = level.player_start().floor();
+        World {
+            player: Player::spawn(respawn),
+            enemies: spawn_enemies(&level),
+            coins: level
+                .coin_cells()
+                .iter()
+                .map(|c| Coin {
+                    center: c.center(),
+                    collected: false,
+                })
+                .collect(),
+            checkpoints: level
+                .checkpoint_cells()
+                .iter()
+                .map(|c| Checkpoint {
+                    base: c.floor(),
+                    activated: false,
+                })
+                .collect(),
+            goal: level.goal_cell().map(|c| Goal { base: c.floor() }),
+            respawn,
+            score: 0,
+            coin_count: 0,
+            lives: START_LIVES,
+            hearts: MAX_HEARTS,
+            time_left_ticks: TIME_LIMIT_TICKS,
+            tick: 0,
+            stomp_chain: 0,
+            status: WorldStatus::Playing,
+            time_bonus: 0,
+            level,
+        }
+    }
+
+    /// The tile map. Its `width_px()`/`height_px()` bound the camera.
+    pub fn level(&self) -> &Level {
+        &self.level
+    }
+
+    pub fn player(&self) -> &Player {
+        &self.player
+    }
+
+    /// Live enemies, including squashed ones still on screen.
+    pub fn enemies(&self) -> &[Enemy] {
+        &self.enemies
+    }
+
+    /// Every coin of the level, collected or not.
+    pub fn coins(&self) -> &[Coin] {
+        &self.coins
+    }
+
+    pub fn checkpoints(&self) -> &[Checkpoint] {
+        &self.checkpoints
+    }
+
+    /// The goal (always present in a validated level).
+    pub fn goal(&self) -> Option<&Goal> {
+        self.goal.as_ref()
+    }
+
+    pub fn score(&self) -> u32 {
+        self.score
+    }
+
+    /// Coins picked up this run.
+    pub fn coin_count(&self) -> u32 {
+        self.coin_count
+    }
+
+    /// Lives left, including the one being played.
+    pub fn lives(&self) -> u32 {
+        self.lives
+    }
+
+    /// Hearts left in this life (0 while dead).
+    pub fn hearts(&self) -> u32 {
+        self.hearts
+    }
+
+    pub fn max_hearts(&self) -> u32 {
+        MAX_HEARTS
+    }
+
+    /// Time left on the level timer, in seconds.
+    pub fn time_left(&self) -> f32 {
+        self.time_left_ticks as f32 * TICK
+    }
+
+    /// Time left rounded up to whole seconds, for the HUD.
+    pub fn time_left_secs(&self) -> u32 {
+        self.time_left_ticks.div_ceil(TICKS_PER_SEC)
+    }
+
+    /// Steps simulated in this session. Monotonic: use it for animation.
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub fn status(&self) -> WorldStatus {
+        self.status
+    }
+
+    /// Points awarded for time left when the goal was reached (0 before).
+    pub fn time_bonus(&self) -> u32 {
+        self.time_bonus
+    }
+
+    /// Where the player comes back after losing a life (feet, in pixels).
+    pub fn respawn_point(&self) -> Vec2 {
+        self.respawn
+    }
+
+    /// One [`TICK`] of play. Does nothing once the session is over.
+    pub(crate) fn step(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        if self.status != WorldStatus::Playing {
+            return;
+        }
+        self.tick += 1;
+
+        if self.player.is_dead() {
+            // The world holds still during the death sequence.
+            self.player.update(&self.level, input, events);
+            if self.player.death_finished() {
+                if self.lives == 0 {
+                    self.status = WorldStatus::GameOver;
+                    events.push(GameEvent::GameOver);
+                } else {
+                    self.respawn();
+                }
+            }
+            return;
+        }
+
+        self.time_left_ticks = self.time_left_ticks.saturating_sub(1);
+        if self.time_left_ticks == 0 {
+            self.kill(DeathCause::Timeout, events);
+            return;
+        }
+
+        self.player.update(&self.level, input, events);
+        if self.player.on_ground() {
+            self.stomp_chain = 0;
+        }
+
+        let target = self.player.center();
+        let level = &self.level;
+        self.enemies.retain_mut(|e| e.update(level, target));
+
+        self.collect_coins(events);
+        self.touch_checkpoints(events);
+        if self.touch_goal(events) {
+            return;
+        }
+        self.touch_spikes(events);
+        self.touch_enemies(input, events);
+        if self.player.aabb().top() > self.level.height_px() {
+            self.kill(DeathCause::Pit, events);
+        }
+    }
+
+    fn collect_coins(&mut self, events: &mut Vec<GameEvent>) {
+        let body = self.player.aabb();
+        for coin in &mut self.coins {
+            if !coin.collected && body.overlaps(&coin.aabb()) {
+                coin.collected = true;
+                self.coin_count += 1;
+                self.score += COIN_SCORE;
+                events.push(GameEvent::CoinCollected {
+                    x: coin.center.x,
+                    y: coin.center.y,
+                });
+            }
+        }
+    }
+
+    fn touch_checkpoints(&mut self, events: &mut Vec<GameEvent>) {
+        let body = self.player.aabb();
+        for cp in &mut self.checkpoints {
+            if !cp.activated && body.overlaps(&cp.aabb()) {
+                cp.activated = true;
+                self.respawn = cp.base;
+                events.push(GameEvent::CheckpointReached {
+                    x: cp.base.x,
+                    y: cp.base.y,
+                });
+            }
+        }
+    }
+
+    fn touch_goal(&mut self, events: &mut Vec<GameEvent>) -> bool {
+        let Some(goal) = self.goal else {
+            return false;
+        };
+        if !self.player.aabb().overlaps(&goal.aabb()) {
+            return false;
+        }
+        self.time_bonus = self.time_left_secs() * TIME_BONUS_PER_SEC;
+        self.score += self.time_bonus;
+        self.status = WorldStatus::Complete;
+        events.push(GameEvent::LevelComplete);
+        true
+    }
+
+    fn touch_spikes(&mut self, events: &mut Vec<GameEvent>) {
+        if self.player.is_dead() || self.player.is_invulnerable() {
+            return;
+        }
+        let body = self.player.aabb();
+        let (c0, c1) = body.tile_cols();
+        let (r0, r1) = body.tile_rows();
+        for ty in r0..=r1 {
+            for tx in c0..=c1 {
+                let cell = Cell::new(tx, ty);
+                if self.level.tile(tx, ty) == Tile::Spikes && body.overlaps(&spike_box(cell)) {
+                    self.hurt(cell.center().x, events);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn touch_enemies(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        if self.player.is_dead() {
+            return;
+        }
+        let body = self.player.aabb();
+        let descending = self.player.is_descending();
+        let feet_before = self.player.prev_bottom;
+        let mut stomped = false;
+        let mut hurt_by = None;
+        for enemy in &mut self.enemies {
+            if !enemy.is_harmful() || !body.overlaps(&enemy.aabb()) {
+                continue;
+            }
+            let before = enemy.prev_aabb();
+            if descending && feet_before <= before.top() + before.h * 0.5 {
+                enemy.squash();
+                self.stomp_chain += 1;
+                let points = (STOMP_SCORE << (self.stomp_chain - 1).min(6)).min(STOMP_SCORE_MAX);
+                self.score += points;
+                let at = enemy.aabb();
+                events.push(GameEvent::EnemyStomped {
+                    x: at.center_x(),
+                    y: at.top(),
+                });
+                stomped = true;
+            } else if hurt_by.is_none() {
+                hurt_by = Some(enemy.aabb().center_x());
+            }
+        }
+        if stomped {
+            self.player.bounce(input.jump);
+        } else if let Some(x) = hurt_by {
+            self.hurt(x, events);
+        }
+    }
+
+    /// A hit from something at `source_x`: costs a heart, or the life on the
+    /// last heart. Ignored while invulnerable.
+    fn hurt(&mut self, source_x: f32, events: &mut Vec<GameEvent>) {
+        if self.player.is_dead() || self.player.is_invulnerable() {
+            return;
+        }
+        if self.hearts > 1 {
+            self.hearts -= 1;
+            self.player.hurt(source_x);
+            events.push(GameEvent::PlayerHurt);
+        } else {
+            self.kill(DeathCause::Hit, events);
+        }
+    }
+
+    fn kill(&mut self, cause: DeathCause, events: &mut Vec<GameEvent>) {
+        if self.player.is_dead() {
+            return;
+        }
+        self.player.die(cause);
+        self.hearts = 0;
+        self.lives = self.lives.saturating_sub(1);
+        self.stomp_chain = 0;
+        events.push(GameEvent::PlayerDied);
+    }
+
+    /// Back at the last activated checkpoint (or the start) with full hearts
+    /// and a full timer. Enemies return to their spawns; coins stay collected
+    /// and the score stays.
+    fn respawn(&mut self) {
+        self.player = Player::spawn(self.respawn);
+        self.hearts = MAX_HEARTS;
+        self.time_left_ticks = TIME_LIMIT_TICKS;
+        self.stomp_chain = 0;
+        self.enemies = spawn_enemies(&self.level);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::enemy::EnemyState;
+    use crate::game::player::{DEATH_TICKS, INVULN_TICKS};
+
+    fn world(map: &str) -> World {
+        World::new(Level::parse(map).expect("test map parses"))
+    }
+
+    struct Run {
+        world: World,
+        events: Vec<GameEvent>,
+    }
+
+    impl Run {
+        fn new(map: &str) -> Run {
+            Run {
+                world: world(map),
+                events: Vec::new(),
+            }
+        }
+
+        fn step(&mut self, input: Input) {
+            self.world.step(&input, &mut self.events);
+        }
+
+        fn steps(&mut self, input: Input, n: usize) {
+            for _ in 0..n {
+                self.step(input);
+            }
+        }
+
+        fn count(&self, want: impl Fn(&GameEvent) -> bool) -> usize {
+            self.events.iter().filter(|e| want(e)).count()
+        }
+    }
+
+    const RIGHT: Input = Input {
+        left: false,
+        right: true,
+        jump: false,
+        jump_pressed: false,
+        run: false,
+        start_pressed: false,
+        pause_pressed: false,
+    };
+
+    #[test]
+    fn coin_collected_once_with_one_event() {
+        let mut run = Run::new(
+            "\
+.........
+P..o.....
+#########",
+        );
+        run.steps(RIGHT, 120);
+        assert_eq!(run.world.coin_count(), 1);
+        assert_eq!(run.world.score(), COIN_SCORE);
+        assert!(run.world.coins()[0].collected());
+        assert_eq!(
+            run.count(|e| matches!(e, GameEvent::CoinCollected { .. })),
+            1
+        );
+        let c = Cell::new(3, 1).center();
+        assert!(run
+            .events
+            .contains(&GameEvent::CoinCollected { x: c.x, y: c.y }));
+        // Walk back over it: nothing more.
+        run.steps(
+            Input {
+                left: true,
+                ..Input::default()
+            },
+            120,
+        );
+        assert_eq!(run.world.coin_count(), 1);
+        assert_eq!(
+            run.count(|e| matches!(e, GameEvent::CoinCollected { .. })),
+            1
+        );
+    }
+
+    #[test]
+    fn checkpoint_event_once() {
+        let mut run = Run::new(
+            "\
+.........
+P...C....
+#########",
+        );
+        run.steps(RIGHT, 120);
+        run.steps(
+            Input {
+                left: true,
+                ..Input::default()
+            },
+            120,
+        );
+        run.steps(RIGHT, 120);
+        let base = Cell::new(4, 1).floor();
+        assert_eq!(
+            run.events
+                .iter()
+                .filter(|e| matches!(e, GameEvent::CheckpointReached { .. }))
+                .collect::<Vec<_>>(),
+            vec![&GameEvent::CheckpointReached {
+                x: base.x,
+                y: base.y
+            }]
+        );
+        assert!(run.world.checkpoints()[0].activated());
+        assert_eq!(run.world.respawn_point(), base);
+    }
+
+    /// The player at column 1 with a walker or hopper to the right.
+    const ARENA: &str = "\
+..............
+..............
+..............
+..............
+.P......w.....
+##############";
+
+    /// Puts the player directly above the first enemy, falling onto it.
+    fn drop_onto_enemy(run: &mut Run) {
+        let e = run.world.enemies[0].aabb();
+        let p = &mut run.world.player;
+        p.body.x = e.center_x() - p.body.w * 0.5;
+        p.body.y = e.top() - p.body.h - 40.0;
+        p.vel = Vec2::new(0.0, 300.0);
+        p.on_ground = false;
+    }
+
+    #[test]
+    fn stomp_squashes_bounces_and_scores() {
+        let mut run = Run::new(ARENA);
+        drop_onto_enemy(&mut run);
+        let mut stomped_at = None;
+        for t in 0..60 {
+            run.step(Input::default());
+            if run.count(|e| matches!(e, GameEvent::EnemyStomped { .. })) > 0 {
+                stomped_at = Some(t);
+                break;
+            }
+        }
+        assert!(stomped_at.is_some(), "stomped: {:?}", run.events);
+        assert!(matches!(
+            run.world.enemies[0].state(),
+            EnemyState::Squashed { .. }
+        ));
+        assert!(run.world.player().velocity().y < 0.0, "bounced");
+        assert_eq!(run.world.score(), STOMP_SCORE);
+        assert_eq!(run.world.hearts(), MAX_HEARTS, "no damage");
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerHurt), 0);
+        // The squashed enemy disappears after its timer and never hurts.
+        run.steps(Input::default(), 120);
+        assert!(run.world.enemies().is_empty());
+        assert_eq!(run.world.hearts(), MAX_HEARTS);
+        assert_eq!(
+            run.count(|e| matches!(e, GameEvent::EnemyStomped { .. })),
+            1
+        );
+    }
+
+    #[test]
+    fn held_jump_bounces_higher_off_a_stomp() {
+        let height = |jump: bool| {
+            let mut run = Run::new(ARENA);
+            drop_onto_enemy(&mut run);
+            let input = Input {
+                jump,
+                ..Input::default()
+            };
+            let mut top = f32::MAX;
+            for _ in 0..120 {
+                run.step(input);
+                top = top.min(run.world.player().aabb().top());
+            }
+            top
+        };
+        assert!(height(true) < height(false) - TILE);
+    }
+
+    #[test]
+    fn chained_stomps_double_the_score() {
+        let mut run = Run::new(
+            "\
+..............
+..............
+..............
+..............
+.P......ww....
+##############",
+        );
+        drop_onto_enemy(&mut run);
+        // Both walkers stacked under the player: wake them, then line them up.
+        let second = run.world.enemies[0].aabb();
+        run.world.enemies[1].body = second;
+        run.step(Input::default());
+        let e = run.world.enemies[0].aabb();
+        run.world.enemies[1].body = e;
+        run.world.enemies[1].prev_body = run.world.enemies[0].prev_body;
+        run.steps(Input::default(), 30);
+        let stomps = run.count(|e| matches!(e, GameEvent::EnemyStomped { .. }));
+        assert_eq!(stomps, 2);
+        assert_eq!(run.world.score(), STOMP_SCORE + 2 * STOMP_SCORE);
+    }
+
+    #[test]
+    fn side_contact_hurts() {
+        let mut run = Run::new(ARENA);
+        run.steps(RIGHT, 240);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerHurt), 1);
+        assert_eq!(run.world.hearts(), MAX_HEARTS - 1);
+        assert_eq!(
+            run.count(|e| matches!(e, GameEvent::EnemyStomped { .. })),
+            0
+        );
+        assert_eq!(
+            run.world.enemies[0].state(),
+            EnemyState::Walking,
+            "still alive"
+        );
+    }
+
+    #[test]
+    fn invulnerability_prevents_a_second_hit() {
+        let mut run = Run::new(ARENA);
+        // Walk into the walker, then keep standing in it.
+        let mut hurt_at = None;
+        for t in 0..600 {
+            run.step(RIGHT);
+            if run.count(|e| *e == GameEvent::PlayerHurt) == 1 {
+                hurt_at = Some(t);
+                break;
+            }
+        }
+        assert!(hurt_at.is_some());
+        assert!(run.world.player().is_invulnerable());
+        // Pin the walker onto the player for the whole invulnerable window.
+        for _ in 0..INVULN_TICKS - 2 {
+            let p = run.world.player().aabb();
+            run.world.enemies[0].body.x = p.x;
+            run.world.enemies[0].body.y = p.bottom() - run.world.enemies[0].body.h;
+            run.world.enemies[0].prev_body = run.world.enemies[0].body;
+            run.step(Input::default());
+        }
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerHurt), 1, "only once");
+        assert_eq!(run.world.hearts(), MAX_HEARTS - 1);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 0);
+    }
+
+    #[test]
+    fn last_heart_hit_costs_a_life() {
+        let mut run = Run::new(ARENA);
+        run.world.hearts = 1;
+        run.steps(RIGHT, 240);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerHurt), 0);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 1);
+        assert_eq!(run.world.lives(), START_LIVES - 1);
+    }
+
+    #[test]
+    fn spikes_hurt_then_kill_on_the_last_heart() {
+        let mut run = Run::new(
+            "\
+..........
+P...^^^^^^
+##########",
+        );
+        // Walk into the spikes and keep walking: the first touch costs a
+        // heart, the next one (once invulnerability ends) the life.
+        let mut died = false;
+        for _ in 0..900 {
+            run.step(RIGHT);
+            if run.world.player().is_dead() {
+                died = true;
+                break;
+            }
+        }
+        assert!(died);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerHurt), 1);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 1);
+        assert_eq!(run.world.player().death_cause(), Some(DeathCause::Hit));
+    }
+
+    /// Ground, a checkpoint, then a pit.
+    const PIT: &str = "\
+..............
+..............
+P..C.....w....
+######...#####";
+
+    #[test]
+    fn pit_death_costs_a_life_and_respawns_at_the_checkpoint() {
+        let mut run = Run::new(PIT);
+        let mut died = false;
+        for _ in 0..600 {
+            run.step(RIGHT);
+            if run.world.player().is_dead() {
+                died = true;
+                break;
+            }
+        }
+        assert!(died);
+        assert_eq!(run.world.player().death_cause(), Some(DeathCause::Pit));
+        assert_eq!(run.world.lives(), START_LIVES - 1);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 1);
+        assert_eq!(
+            run.count(|e| matches!(e, GameEvent::CheckpointReached { .. })),
+            1
+        );
+        // Let the death sequence run out.
+        run.steps(Input::default(), DEATH_TICKS as usize + 1);
+        assert!(!run.world.player().is_dead());
+        assert_eq!(run.world.player().feet(), Cell::new(3, 2).floor());
+        assert_eq!(run.world.hearts(), MAX_HEARTS);
+        assert_eq!(run.world.lives(), START_LIVES - 1);
+        assert_eq!(run.world.status(), WorldStatus::Playing);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 1, "once");
+        // Enemies are back at their spawns.
+        assert_eq!(run.world.enemies().len(), 1);
+    }
+
+    #[test]
+    fn game_over_after_the_last_life() {
+        let mut run = Run::new(PIT);
+        for life in 0..START_LIVES {
+            let mut died = false;
+            for _ in 0..600 {
+                run.step(RIGHT);
+                if run.world.player().is_dead() {
+                    died = true;
+                    break;
+                }
+            }
+            assert!(died, "life {life}");
+            run.steps(Input::default(), DEATH_TICKS as usize + 1);
+        }
+        assert_eq!(run.world.lives(), 0);
+        assert_eq!(run.world.status(), WorldStatus::GameOver);
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 3);
+        assert_eq!(run.count(|e| *e == GameEvent::GameOver), 1);
+        // Nothing more happens once over.
+        let tick = run.world.tick();
+        run.steps(RIGHT, 60);
+        assert_eq!(run.world.tick(), tick);
+        assert_eq!(run.count(|e| *e == GameEvent::GameOver), 1);
+    }
+
+    #[test]
+    fn running_out_of_time_costs_a_life_and_refills_the_timer() {
+        let mut run = Run::new(PIT);
+        run.world.time_left_ticks = 3;
+        run.steps(Input::default(), 3);
+        assert_eq!(run.world.player().death_cause(), Some(DeathCause::Timeout));
+        assert_eq!(run.count(|e| *e == GameEvent::PlayerDied), 1);
+        run.steps(Input::default(), DEATH_TICKS as usize + 1);
+        assert_eq!(run.world.time_left_secs(), TIME_LIMIT_SECS);
+    }
+
+    #[test]
+    fn goal_completes_the_level_with_a_time_bonus() {
+        let mut run = Run::new(
+            "\
+..........
+..........
+..........
+..........
+P.......G.
+##########",
+        );
+        run.steps(RIGHT, 300);
+        assert_eq!(run.world.status(), WorldStatus::Complete);
+        assert_eq!(run.count(|e| *e == GameEvent::LevelComplete), 1);
+        assert!(run.world.time_left_secs() >= TIME_LIMIT_SECS - 2);
+        assert_eq!(
+            run.world.time_bonus(),
+            run.world.time_left_secs() * TIME_BONUS_PER_SEC
+        );
+        assert_eq!(run.world.score(), run.world.time_bonus());
+    }
+
+    #[test]
+    fn timer_counts_down() {
+        let mut run = Run::new(PIT);
+        assert_eq!(run.world.time_left_secs(), TIME_LIMIT_SECS);
+        run.steps(Input::default(), 121);
+        assert_eq!(run.world.time_left_secs(), TIME_LIMIT_SECS - 1);
+        assert!((run.world.time_left() - (TIME_LIMIT_SECS as f32 - 121.0 * TICK)).abs() < 1e-3);
+        assert_eq!(run.world.tick(), 121);
+    }
+}

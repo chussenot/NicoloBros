@@ -1,0 +1,476 @@
+//! The tile map, and the ASCII format levels are authored in.
+//!
+//! # Map format
+//!
+//! One character per tile, one line per row, top row first; every row has
+//! the same width. Blank lines before and after the map are ignored.
+//!
+//! | char | meaning |
+//! |------|---------|
+//! | `.`  | air |
+//! | `#`  | ground (solid) |
+//! | `B`  | brick block (solid) |
+//! | `=`  | one-way platform: land on it from above; pass through it from below and from the sides |
+//! | `^`  | spikes: not solid; touching the lower half of the tile hurts |
+//! | `o`  | a coin, centred in the tile (the tile itself is air) |
+//! | `P`  | player start: feet on the bottom of this tile (exactly one) |
+//! | `C`  | checkpoint flag, its base on the bottom of this tile |
+//! | `G`  | goal flag, its base on the bottom of this tile (exactly one in a playable level) |
+//! | `w`  | walker enemy, standing on the bottom of this tile |
+//! | `h`  | hopper enemy, standing on the bottom of this tile |
+//!
+//! Outside the map, columns left of the first and right of the last are
+//! solid walls (the level's boundaries, at every height); rows above the top
+//! are open air; below the bottom row is a bottomless pit.
+
+use std::fmt;
+
+use super::enemy::EnemyKind;
+use super::physics::Vec2;
+
+/// The side of a square tile, in pixels.
+pub const TILE: f32 = 32.0;
+
+/// The level shipped with the game, in the [map format](self).
+pub const LEVEL1: &str = include_str!("levels/level1.txt");
+
+/// What fills one cell of the map.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tile {
+    #[default]
+    Air,
+    /// Solid ground. Draw it with a grass edge when the tile above is not solid.
+    Ground,
+    /// A solid brick block.
+    Brick,
+    /// A thin platform that can only be landed on from above.
+    OneWay,
+    /// A spike strip sitting on the bottom half of the cell. Not solid.
+    Spikes,
+}
+
+impl Tile {
+    /// Blocks movement from every side.
+    pub fn is_solid(self) -> bool {
+        matches!(self, Tile::Ground | Tile::Brick)
+    }
+
+    pub fn is_one_way(self) -> bool {
+        self == Tile::OneWay
+    }
+
+    /// Something can stand on top of it.
+    pub fn supports(self) -> bool {
+        self.is_solid() || self.is_one_way()
+    }
+}
+
+/// A tile coordinate: column `x`, row `y` (row 0 at the top).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Cell {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Cell {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+
+    /// The centre of the cell, in pixels.
+    pub fn center(self) -> Vec2 {
+        Vec2::new((self.x as f32 + 0.5) * TILE, (self.y as f32 + 0.5) * TILE)
+    }
+
+    /// The middle of the cell's bottom edge, in pixels: where something
+    /// placed in this cell stands.
+    pub fn floor(self) -> Vec2 {
+        Vec2::new((self.x as f32 + 0.5) * TILE, (self.y + 1) as f32 * TILE)
+    }
+}
+
+/// An enemy placed in the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnemySpawn {
+    pub kind: EnemyKind,
+    pub cell: Cell,
+}
+
+/// Why a map was rejected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LevelError {
+    Empty,
+    Ragged {
+        row: usize,
+        expected: usize,
+        found: usize,
+    },
+    UnknownTile {
+        row: usize,
+        col: usize,
+        ch: char,
+    },
+    NoPlayerStart,
+    MultiplePlayerStarts,
+    MultipleGoals,
+    NoGoal,
+    NoCheckpoint,
+    /// A spawn with nothing to stand on.
+    Unsupported {
+        what: &'static str,
+        cell: Cell,
+    },
+}
+
+impl fmt::Display for LevelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LevelError::Empty => write!(f, "the map is empty"),
+            LevelError::Ragged {
+                row,
+                expected,
+                found,
+            } => write!(f, "row {row} is {found} tiles wide, expected {expected}"),
+            LevelError::UnknownTile { row, col, ch } => {
+                write!(f, "unknown tile {ch:?} at row {row}, column {col}")
+            }
+            LevelError::NoPlayerStart => write!(f, "no player start `P`"),
+            LevelError::MultiplePlayerStarts => write!(f, "more than one player start `P`"),
+            LevelError::MultipleGoals => write!(f, "more than one goal `G`"),
+            LevelError::NoGoal => write!(f, "no goal `G`"),
+            LevelError::NoCheckpoint => write!(f, "no checkpoint `C`"),
+            LevelError::Unsupported { what, cell } => write!(
+                f,
+                "{what} at column {}, row {} has no ground under it",
+                cell.x, cell.y
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LevelError {}
+
+/// A parsed level: the tiles plus where everything starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level {
+    width: i32,
+    height: i32,
+    tiles: Vec<Tile>,
+    player_start: Cell,
+    coins: Vec<Cell>,
+    checkpoints: Vec<Cell>,
+    goal: Option<Cell>,
+    enemies: Vec<EnemySpawn>,
+}
+
+impl Level {
+    /// The level shipped with the game.
+    pub fn level1() -> Level {
+        // Validated by `level1_map_is_valid` and the end-to-end tests.
+        Level::parse(LEVEL1).expect("levels/level1.txt is a valid map")
+    }
+
+    /// Parses a map in the [map format](self). Checks the shape and the
+    /// characters, and that there is exactly one `P` and at most one `G`;
+    /// [`Level::validate`] checks the rest of what a playable level needs.
+    pub fn parse(src: &str) -> Result<Level, LevelError> {
+        let lines: Vec<&str> = src.lines().collect();
+        let first = lines
+            .iter()
+            .position(|l| !l.trim().is_empty())
+            .ok_or(LevelError::Empty)?;
+        let last = lines
+            .iter()
+            .rposition(|l| !l.trim().is_empty())
+            .unwrap_or(first);
+        let rows = &lines[first..=last];
+        let width = rows[0].chars().count();
+
+        let mut tiles = Vec::with_capacity(width * rows.len());
+        let mut player_start = None;
+        let mut coins = Vec::new();
+        let mut checkpoints = Vec::new();
+        let mut goal = None;
+        let mut enemies = Vec::new();
+
+        for (ty, row) in rows.iter().enumerate() {
+            let found = row.chars().count();
+            if found != width {
+                return Err(LevelError::Ragged {
+                    row: ty,
+                    expected: width,
+                    found,
+                });
+            }
+            for (tx, ch) in row.chars().enumerate() {
+                let cell = Cell::new(tx as i32, ty as i32);
+                let tile = match ch {
+                    '.' => Tile::Air,
+                    '#' => Tile::Ground,
+                    'B' => Tile::Brick,
+                    '=' => Tile::OneWay,
+                    '^' => Tile::Spikes,
+                    'o' => {
+                        coins.push(cell);
+                        Tile::Air
+                    }
+                    'P' => {
+                        if player_start.replace(cell).is_some() {
+                            return Err(LevelError::MultiplePlayerStarts);
+                        }
+                        Tile::Air
+                    }
+                    'C' => {
+                        checkpoints.push(cell);
+                        Tile::Air
+                    }
+                    'G' => {
+                        if goal.replace(cell).is_some() {
+                            return Err(LevelError::MultipleGoals);
+                        }
+                        Tile::Air
+                    }
+                    'w' | 'h' => {
+                        let kind = if ch == 'w' {
+                            EnemyKind::Walker
+                        } else {
+                            EnemyKind::Hopper
+                        };
+                        enemies.push(EnemySpawn { kind, cell });
+                        Tile::Air
+                    }
+                    other => {
+                        return Err(LevelError::UnknownTile {
+                            row: ty,
+                            col: tx,
+                            ch: other,
+                        })
+                    }
+                };
+                tiles.push(tile);
+            }
+        }
+        if width == 0 {
+            return Err(LevelError::Empty);
+        }
+        Ok(Level {
+            width: width as i32,
+            height: rows.len() as i32,
+            tiles,
+            player_start: player_start.ok_or(LevelError::NoPlayerStart)?,
+            coins,
+            checkpoints,
+            goal,
+            enemies,
+        })
+    }
+
+    /// Checks what a playable level needs beyond [`Level::parse`]: a goal, at
+    /// least one checkpoint, and ground under every spawn. The player start,
+    /// checkpoints and goal must stand directly on something; an enemy may be
+    /// placed above the ground it falls onto, but not above a pit or spikes.
+    pub fn validate(&self) -> Result<(), LevelError> {
+        let goal = self.goal.ok_or(LevelError::NoGoal)?;
+        if self.checkpoints.is_empty() {
+            return Err(LevelError::NoCheckpoint);
+        }
+        let standing = |what: &'static str, cell: Cell| {
+            if self.supports(cell.x, cell.y + 1) {
+                Ok(())
+            } else {
+                Err(LevelError::Unsupported { what, cell })
+            }
+        };
+        standing("the player start", self.player_start)?;
+        for &c in &self.checkpoints {
+            standing("a checkpoint", c)?;
+        }
+        standing("the goal", goal)?;
+        for e in &self.enemies {
+            let below = (e.cell.y + 1..self.height)
+                .map(|ty| self.tile(e.cell.x, ty))
+                .find(|t| *t != Tile::Air);
+            if !below.is_some_and(Tile::supports) {
+                return Err(LevelError::Unsupported {
+                    what: "an enemy",
+                    cell: e.cell,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Width in tiles.
+    pub fn width(&self) -> i32 {
+        self.width
+    }
+
+    /// Height in tiles.
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
+    /// Width in pixels.
+    pub fn width_px(&self) -> f32 {
+        self.width as f32 * TILE
+    }
+
+    /// Height in pixels.
+    pub fn height_px(&self) -> f32 {
+        self.height as f32 * TILE
+    }
+
+    /// The tile at column `tx`, row `ty`; [`Tile::Air`] outside the map.
+    /// This is what to draw. For collision use [`Level::is_solid`], which
+    /// also counts the side boundaries.
+    pub fn tile(&self, tx: i32, ty: i32) -> Tile {
+        if tx < 0 || ty < 0 || tx >= self.width || ty >= self.height {
+            return Tile::Air;
+        }
+        self.tiles[(ty * self.width + tx) as usize]
+    }
+
+    /// Blocks movement: a solid tile, or anywhere beyond the left and right
+    /// edges of the map (at any height).
+    pub fn is_solid(&self, tx: i32, ty: i32) -> bool {
+        tx < 0 || tx >= self.width || self.tile(tx, ty).is_solid()
+    }
+
+    /// Something can stand on top of this cell.
+    pub fn supports(&self, tx: i32, ty: i32) -> bool {
+        self.is_solid(tx, ty) || self.tile(tx, ty).is_one_way()
+    }
+
+    pub fn player_start(&self) -> Cell {
+        self.player_start
+    }
+
+    pub fn coin_cells(&self) -> &[Cell] {
+        &self.coins
+    }
+
+    pub fn checkpoint_cells(&self) -> &[Cell] {
+        &self.checkpoints
+    }
+
+    pub fn goal_cell(&self) -> Option<Cell> {
+        self.goal
+    }
+
+    pub fn enemy_spawns(&self) -> &[EnemySpawn] {
+        &self.enemies
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_tiles_and_spawns() {
+        let lv = Level::parse("\n..o.G\nPw=^h\n##BB#\n\n").unwrap();
+        assert_eq!((lv.width(), lv.height()), (5, 3));
+        assert_eq!(lv.width_px(), 5.0 * TILE);
+        assert_eq!(lv.tile(0, 2), Tile::Ground);
+        assert_eq!(lv.tile(2, 2), Tile::Brick);
+        assert_eq!(lv.tile(2, 1), Tile::OneWay);
+        assert_eq!(lv.tile(3, 1), Tile::Spikes);
+        assert_eq!(lv.tile(2, 0), Tile::Air, "a coin leaves air behind");
+        assert_eq!(lv.player_start(), Cell::new(0, 1));
+        assert_eq!(lv.coin_cells(), &[Cell::new(2, 0)]);
+        assert_eq!(lv.goal_cell(), Some(Cell::new(4, 0)));
+        assert_eq!(
+            lv.enemy_spawns(),
+            &[
+                EnemySpawn {
+                    kind: EnemyKind::Walker,
+                    cell: Cell::new(1, 1)
+                },
+                EnemySpawn {
+                    kind: EnemyKind::Hopper,
+                    cell: Cell::new(4, 1)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn crlf_maps_parse() {
+        let lv = Level::parse("P.\r\n##\r\n").unwrap();
+        assert_eq!((lv.width(), lv.height()), (2, 2));
+    }
+
+    #[test]
+    fn outside_the_map() {
+        let lv = Level::parse("P.\n##").unwrap();
+        assert!(lv.is_solid(-1, 0) && lv.is_solid(2, 0), "side walls");
+        assert!(lv.is_solid(-1, -50), "side walls go all the way up");
+        assert!(!lv.is_solid(0, -1), "open sky");
+        assert!(!lv.is_solid(0, 2), "bottomless pit");
+        assert_eq!(lv.tile(-1, 0), Tile::Air, "nothing to draw outside");
+    }
+
+    #[test]
+    fn rejects_bad_maps() {
+        assert_eq!(Level::parse("\n \n"), Err(LevelError::Empty));
+        assert_eq!(
+            Level::parse("P..\n##"),
+            Err(LevelError::Ragged {
+                row: 1,
+                expected: 3,
+                found: 2
+            })
+        );
+        assert_eq!(
+            Level::parse("P.x\n###"),
+            Err(LevelError::UnknownTile {
+                row: 0,
+                col: 2,
+                ch: 'x'
+            })
+        );
+        assert_eq!(Level::parse("...\n###"), Err(LevelError::NoPlayerStart));
+        assert_eq!(
+            Level::parse("P.P\n###"),
+            Err(LevelError::MultiplePlayerStarts)
+        );
+        assert_eq!(Level::parse("PGG\n###"), Err(LevelError::MultipleGoals));
+    }
+
+    #[test]
+    fn validate_requires_goal_checkpoint_and_ground() {
+        assert_eq!(
+            Level::parse("PC.\n###").unwrap().validate(),
+            Err(LevelError::NoGoal)
+        );
+        assert_eq!(
+            Level::parse("P.G\n###").unwrap().validate(),
+            Err(LevelError::NoCheckpoint)
+        );
+        assert!(Level::parse("PCG\n###").unwrap().validate().is_ok());
+        assert_eq!(
+            Level::parse("PCG\n#.#").unwrap().validate(),
+            Err(LevelError::Unsupported {
+                what: "a checkpoint",
+                cell: Cell::new(1, 0)
+            })
+        );
+        // An enemy may be dropped from above onto ground, not over a pit...
+        assert!(Level::parse(".w...\nP..CG\n#####")
+            .unwrap()
+            .validate()
+            .is_ok());
+        assert_eq!(
+            Level::parse(".w...\nP..CG\n#.###").unwrap().validate(),
+            Err(LevelError::Unsupported {
+                what: "an enemy",
+                cell: Cell::new(1, 0)
+            })
+        );
+        // ...nor onto spikes.
+        assert!(Level::parse(".h...\nP^.CG\n#####")
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+}

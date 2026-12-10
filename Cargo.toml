@@ -1,0 +1,43 @@
+[package]
+name = "nicolo_bros"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "NicoloBros: an original 2D side-scrolling platformer, with Sonomorph sound"
+license = "MIT"
+publish = false
+default-run = "nicolo_bros"
+
+[features]
+# Sound on the audio device, through Sonomorph's chip8 mixer and its cpal
+# stream. On Linux it needs the ALSA headers (libasound2-dev). Without it the
+# game builds and plays silent; the cues are still rendered and tested.
+default = ["audio"]
+audio = ["sonomorph/output"]
+
+[dependencies]
+# Rendering, windowing and input only. Default features are OFF so macroquad's
+# own audio backend (quad-snd) is not linked: every sound comes from Sonomorph.
+macroquad = { version = "0.4.16", default-features = false }
+
+# Sonomorph 0.4.1, pinned by revision (master at integration time). Without
+# features it is the pure-Rust chip8 mixer and mu-law codec, which the tests
+# drive headless; the `audio` feature adds `chip8::Output` (cpal).
+[dependencies.sonomorph]
+git = "https://github.com/chussenot/sonomorph"
+rev = "4dbf15ac8567a5c4214f3f1d344312dec1bffff1"
+default-features = false
+
+# The same crate at build time: `render` compiles the chip8 C engine so
+# build.rs can turn audio/*.abc into the mu-law samples the binary embeds.
+[build-dependencies.sonomorph]
+git = "https://github.com/chussenot/sonomorph"
+rev = "4dbf15ac8567a5c4214f3f1d344312dec1bffff1"
+default-features = false
+features = ["render"]
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3

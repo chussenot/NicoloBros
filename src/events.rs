@@ -1,0 +1,51 @@
+//! The contract between the simulation and what reacts to it.
+//!
+//! [`crate::game::Game`] pushes a [`GameEvent`] at the moment something
+//! happens, once. The frontend drains them every frame and hands each to the
+//! audio layer and to the visual feedback. Nothing that consumes an event can
+//! change the simulation: sound and drawing only read the game.
+//!
+//! Changes here are a contract change for three owners (simulation, audio,
+//! frontend): add variants, do not repurpose them.
+
+/// Something that happened during one simulation step.
+///
+/// Positions are world coordinates in pixels (y grows downwards), so the
+/// frontend can spawn particles or floating score text where it happened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GameEvent {
+    /// The player left the ground under their own power (not by walking off).
+    Jumped,
+    /// The player touched down after being airborne. `speed` is the downward
+    /// speed at impact in px/s, so a long fall can sound and look heavier.
+    Landed { speed: f32 },
+    /// A coin was picked up.
+    CoinCollected { x: f32, y: f32 },
+    /// The player defeated an enemy by landing on it.
+    EnemyStomped { x: f32, y: f32 },
+    /// The player was hit and lost a hit point but is still alive.
+    PlayerHurt,
+    /// The player lost a life (hit with no protection left, or fell into a pit).
+    PlayerDied,
+    /// A checkpoint was activated for the first time.
+    CheckpointReached { x: f32, y: f32 },
+    /// The goal was reached.
+    LevelComplete,
+    /// The last life was lost.
+    GameOver,
+}
+
+/// The screen the game is on. The audio layer picks the music from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Screen {
+    /// The main menu.
+    Title,
+    /// In the level.
+    Playing,
+    /// In the level, paused.
+    Paused,
+    /// The victory screen after the goal.
+    LevelComplete,
+    /// The game-over screen after the last life.
+    GameOver,
+}

@@ -12,3 +12,6 @@
 !.pact/events.jsonl
 !.pact/messages.jsonl
 !.pact/plan.json
+
+# Rust build output
+/target/

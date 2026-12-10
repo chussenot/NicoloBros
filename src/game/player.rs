@@ -1,0 +1,782 @@
+//! The player: movement feel, jumping, damage reactions and the death pop.
+//!
+//! All tuning is in the constants below, in pixels and seconds (y down).
+//! Timers that need exact, testable lengths are counted in ticks
+//! ([`TICK`] = 1/120 s).
+
+use super::level::Level;
+use super::physics::{move_body, Aabb, Facing, Vec2};
+use super::{Input, TICK};
+use crate::events::GameEvent;
+
+/// Collision box width.
+pub const PLAYER_W: f32 = 22.0;
+/// Collision box height (under one tile, so one-tile gaps can be walked into).
+pub const PLAYER_H: f32 = 30.0;
+
+/// Top speed walking.
+pub const WALK_SPEED: f32 = 210.0;
+/// Top speed with the run button held.
+pub const RUN_SPEED: f32 = 330.0;
+/// Speeding up on the ground.
+pub const GROUND_ACCEL: f32 = 1500.0;
+/// Slowing down on the ground with no direction held.
+pub const GROUND_DECEL: f32 = 1900.0;
+/// Reversing on the ground: much quicker than speeding up, for a snappy turn.
+pub const TURN_ACCEL: f32 = 3600.0;
+/// Speeding up in the air.
+pub const AIR_ACCEL: f32 = 1000.0;
+/// Reversing in the air.
+pub const AIR_TURN_ACCEL: f32 = 1800.0;
+/// Slowing down in the air with no direction held (momentum carries).
+pub const AIR_DECEL: f32 = 250.0;
+/// Slowing from run speed to walk speed when run is let go.
+pub const OVERSPEED_DECEL: f32 = 700.0;
+/// Below this speed a reversing player is turning, not skidding.
+pub const SKID_MIN_SPEED: f32 = 60.0;
+
+/// Gravity when falling, or rising without the jump button held.
+pub const GRAVITY: f32 = 3000.0;
+/// Gravity while rising from a jump with the button still held: a held jump
+/// floats higher.
+pub const GRAVITY_JUMP_HELD: f32 = 2100.0;
+/// Upward speed of a jump from standing. A held jump rises about 4 tiles.
+pub const JUMP_SPEED: f32 = 735.0;
+/// Extra jump speed at full run speed (scaled by the horizontal speed).
+pub const RUN_JUMP_BONUS: f32 = 50.0;
+/// Letting go of jump while rising faster than this cuts the speed to it:
+/// a tapped jump is a short hop.
+pub const JUMP_CUT_SPEED: f32 = 380.0;
+/// Terminal fall speed.
+pub const MAX_FALL_SPEED: f32 = 900.0;
+
+/// Coyote time: a jump still works this many ticks after walking off a ledge
+/// (0.1 s).
+pub const COYOTE_TICKS: u32 = 12;
+/// Jump buffering: a jump pressed this many ticks before landing still
+/// happens on touchdown (about 0.12 s).
+pub const JUMP_BUFFER_TICKS: u32 = 14;
+
+/// Upward speed after stomping an enemy.
+pub const STOMP_BOUNCE_SPEED: f32 = 460.0;
+/// Upward speed after stomping an enemy with jump held.
+pub const STOMP_BOUNCE_HELD_SPEED: f32 = 760.0;
+
+/// Knockback when hurt: away from what hit, and up.
+pub const KNOCKBACK_X: f32 = 220.0;
+pub const KNOCKBACK_Y: f32 = 380.0;
+/// Controls ignored after a hit (0.25 s).
+pub const HURT_STUN_TICKS: u32 = 30;
+/// Invulnerability after a hit (1.5 s). Draw the player blinking.
+pub const INVULN_TICKS: u32 = 180;
+
+/// The whole death sequence, before a respawn or game over (1.2 s).
+pub const DEATH_TICKS: u32 = 144;
+/// The player hangs frozen this long after dying, then pops up and falls off
+/// the screen (not after a pit death: they are already gone).
+pub const DEATH_FREEZE_TICKS: u32 = 36;
+/// Upward speed of the death pop.
+pub const DEATH_POP_SPEED: f32 = 560.0;
+
+/// What to draw for the player this step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlayerAnim {
+    Idle,
+    Walk,
+    /// Faster than walking speed.
+    Run,
+    /// Reversing on the ground while still moving the other way.
+    Skid,
+    /// In the air, going up.
+    Jump,
+    /// In the air, going down.
+    Fall,
+    /// Knocked back by a hit; controls are ignored.
+    Hurt,
+    Dead,
+}
+
+/// How a life was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeathCause {
+    /// An enemy or spikes with no heart left.
+    Hit,
+    /// Fell below the bottom of the map.
+    Pit,
+    /// The level timer ran out.
+    Timeout,
+}
+
+/// The player character. Read it through the accessors; the world moves it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Player {
+    pub(crate) body: Aabb,
+    pub(crate) vel: Vec2,
+    pub(crate) facing: Facing,
+    pub(crate) on_ground: bool,
+    pub(crate) coyote: u32,
+    pub(crate) jump_buffer: u32,
+    /// Rising from a jump of the player's own; the held/released jump rules
+    /// apply until the apex.
+    pub(crate) jump_rising: bool,
+    pub(crate) invuln: u32,
+    pub(crate) stun: u32,
+    pub(crate) skidding: bool,
+    pub(crate) death: Option<(DeathCause, u32)>,
+    /// Bottom edge at the start of the last step (for stomps).
+    pub(crate) prev_bottom: f32,
+}
+
+impl Player {
+    /// A player standing with their feet at `feet` (bottom-centre, px).
+    pub fn spawn(feet: Vec2) -> Player {
+        let body = Aabb::standing_on(feet, PLAYER_W, PLAYER_H);
+        Player {
+            body,
+            vel: Vec2::ZERO,
+            facing: Facing::Right,
+            on_ground: true,
+            coyote: COYOTE_TICKS,
+            jump_buffer: 0,
+            jump_rising: false,
+            invuln: 0,
+            stun: 0,
+            skidding: false,
+            death: None,
+            prev_bottom: body.bottom(),
+        }
+    }
+
+    /// The collision box (top-left, size), in pixels.
+    pub fn aabb(&self) -> Aabb {
+        self.body
+    }
+
+    /// Top-left corner, in pixels.
+    pub fn position(&self) -> Vec2 {
+        Vec2::new(self.body.x, self.body.y)
+    }
+
+    /// Bottom-centre, in pixels: anchor sprites here.
+    pub fn feet(&self) -> Vec2 {
+        self.body.feet()
+    }
+
+    pub fn center(&self) -> Vec2 {
+        self.body.center()
+    }
+
+    /// Velocity in px/s (y down).
+    pub fn velocity(&self) -> Vec2 {
+        self.vel
+    }
+
+    pub fn facing(&self) -> Facing {
+        self.facing
+    }
+
+    /// Standing on something this step.
+    pub fn on_ground(&self) -> bool {
+        self.on_ground
+    }
+
+    /// Enemies and spikes cannot hurt the player now. Blink while true.
+    pub fn is_invulnerable(&self) -> bool {
+        self.invuln > 0
+    }
+
+    /// Seconds of invulnerability left (0 when vulnerable).
+    pub fn invulnerable_secs(&self) -> f32 {
+        self.invuln as f32 * TICK
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.death.is_some()
+    }
+
+    pub fn death_cause(&self) -> Option<DeathCause> {
+        self.death.map(|(cause, _)| cause)
+    }
+
+    /// How far through the death sequence, 0 to 1; `None` while alive.
+    pub fn death_progress(&self) -> Option<f32> {
+        self.death
+            .map(|(_, t)| (t as f32 / DEATH_TICKS as f32).min(1.0))
+    }
+
+    /// What to draw.
+    pub fn anim(&self) -> PlayerAnim {
+        if self.is_dead() {
+            PlayerAnim::Dead
+        } else if self.stun > 0 {
+            PlayerAnim::Hurt
+        } else if !self.on_ground {
+            if self.vel.y < 0.0 {
+                PlayerAnim::Jump
+            } else {
+                PlayerAnim::Fall
+            }
+        } else if self.skidding {
+            PlayerAnim::Skid
+        } else if self.vel.x.abs() < 5.0 {
+            PlayerAnim::Idle
+        } else if self.vel.x.abs() > WALK_SPEED + 1.0 {
+            PlayerAnim::Run
+        } else {
+            PlayerAnim::Walk
+        }
+    }
+
+    /// Moving downwards this step (a stomp needs it).
+    pub(crate) fn is_descending(&self) -> bool {
+        self.vel.y > 0.0 || self.body.bottom() > self.prev_bottom
+    }
+
+    pub(crate) fn death_finished(&self) -> bool {
+        matches!(self.death, Some((_, t)) if t >= DEATH_TICKS)
+    }
+
+    /// One step of control and physics. Pushes [`GameEvent::Jumped`] and
+    /// [`GameEvent::Landed`].
+    pub(crate) fn update(&mut self, level: &Level, input: &Input, events: &mut Vec<GameEvent>) {
+        if self.death.is_some() {
+            self.update_dead();
+            return;
+        }
+        self.prev_bottom = self.body.bottom();
+        self.invuln = self.invuln.saturating_sub(1);
+        let stunned = self.stun > 0;
+        self.stun = self.stun.saturating_sub(1);
+
+        // Horizontal: accelerate toward the target speed, quicker when reversing.
+        let dir = if stunned {
+            0.0
+        } else {
+            match (input.left, input.right) {
+                (true, false) => -1.0,
+                (false, true) => 1.0,
+                _ => 0.0,
+            }
+        };
+        self.skidding = false;
+        if dir != 0.0 {
+            self.facing = if dir < 0.0 {
+                Facing::Left
+            } else {
+                Facing::Right
+            };
+            let max = if input.run { RUN_SPEED } else { WALK_SPEED };
+            let reversing = self.vel.x * dir < 0.0;
+            let accel = match (self.on_ground, reversing) {
+                (true, false) => GROUND_ACCEL,
+                (true, true) => TURN_ACCEL,
+                (false, false) => AIR_ACCEL,
+                (false, true) => AIR_TURN_ACCEL,
+            };
+            let rate = if self.vel.x * dir > max {
+                OVERSPEED_DECEL
+            } else {
+                accel
+            };
+            self.vel.x = approach(self.vel.x, dir * max, rate * TICK);
+            self.skidding = self.on_ground && reversing && self.vel.x.abs() > SKID_MIN_SPEED;
+        } else {
+            let decel = if self.on_ground {
+                GROUND_DECEL
+            } else {
+                AIR_DECEL
+            };
+            self.vel.x = approach(self.vel.x, 0.0, decel * TICK);
+        }
+
+        // Jump, with buffering and coyote time.
+        if input.jump_pressed {
+            self.jump_buffer = JUMP_BUFFER_TICKS;
+        }
+        if self.jump_buffer > 0 && !stunned && (self.on_ground || self.coyote > 0) {
+            let bonus = RUN_JUMP_BONUS * (self.vel.x.abs() / RUN_SPEED).min(1.0);
+            self.vel.y = -(JUMP_SPEED + bonus);
+            self.on_ground = false;
+            self.coyote = 0;
+            self.jump_buffer = 0;
+            self.jump_rising = true;
+            events.push(GameEvent::Jumped);
+        } else {
+            self.jump_buffer = self.jump_buffer.saturating_sub(1);
+        }
+
+        // Variable height: releasing jump while rising cuts the rise short.
+        if self.jump_rising {
+            if self.vel.y >= 0.0 {
+                self.jump_rising = false;
+            } else if !input.jump {
+                self.vel.y = self.vel.y.max(-JUMP_CUT_SPEED);
+                self.jump_rising = false;
+            }
+        }
+        let gravity = if self.jump_rising {
+            GRAVITY_JUMP_HELD
+        } else {
+            GRAVITY
+        };
+        self.vel.y = (self.vel.y + gravity * TICK).min(MAX_FALL_SPEED);
+
+        let impact = self.vel.y;
+        let was_on_ground = self.on_ground;
+        let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
+        if hit.up {
+            self.jump_rising = false;
+        }
+        self.on_ground = hit.down;
+        if self.on_ground && !was_on_ground {
+            events.push(GameEvent::Landed { speed: impact });
+        }
+        if self.on_ground {
+            self.coyote = COYOTE_TICKS;
+        } else {
+            self.coyote = self.coyote.saturating_sub(1);
+        }
+    }
+
+    fn update_dead(&mut self) {
+        let Some((cause, ticks)) = self.death else {
+            return;
+        };
+        let ticks = ticks + 1;
+        self.death = Some((cause, ticks));
+        if cause == DeathCause::Pit {
+            return;
+        }
+        if ticks == DEATH_FREEZE_TICKS {
+            self.vel = Vec2::new(0.0, -DEATH_POP_SPEED);
+        }
+        if ticks >= DEATH_FREEZE_TICKS {
+            self.vel.y = (self.vel.y + GRAVITY * TICK).min(MAX_FALL_SPEED);
+            self.body.y += self.vel.y * TICK;
+        }
+    }
+
+    /// Bounce off a stomped enemy.
+    pub(crate) fn bounce(&mut self, jump_held: bool) {
+        self.vel.y = -if jump_held {
+            STOMP_BOUNCE_HELD_SPEED
+        } else {
+            STOMP_BOUNCE_SPEED
+        };
+        self.on_ground = false;
+        self.coyote = 0;
+        self.jump_rising = false;
+    }
+
+    /// Lose a heart: knockback away from `source_x`, stun, invulnerability.
+    pub(crate) fn hurt(&mut self, source_x: f32) {
+        let away = if self.body.center_x() < source_x {
+            -1.0
+        } else if self.body.center_x() > source_x {
+            1.0
+        } else {
+            -self.facing.sign()
+        };
+        self.vel = Vec2::new(away * KNOCKBACK_X, -KNOCKBACK_Y);
+        self.on_ground = false;
+        self.coyote = 0;
+        self.jump_buffer = 0;
+        self.jump_rising = false;
+        self.invuln = INVULN_TICKS;
+        self.stun = HURT_STUN_TICKS;
+    }
+
+    pub(crate) fn die(&mut self, cause: DeathCause) {
+        self.death = Some((cause, 0));
+        self.vel = Vec2::ZERO;
+        self.invuln = 0;
+        self.stun = 0;
+        self.jump_rising = false;
+        self.skidding = false;
+    }
+}
+
+/// Moves `v` toward `target` by at most `step`.
+fn approach(v: f32, target: f32, step: f32) -> f32 {
+    if v < target {
+        (v + step).min(target)
+    } else {
+        (v - step).max(target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::level::{Cell, TILE};
+
+    const FLAT: &str = "\
+........................
+........................
+........................
+........................
+........................
+........................
+P.......................
+########################";
+
+    /// A ledge: ground ends after column 5, a pit beyond.
+    const LEDGE: &str = "\
+..........
+..........
+..........
+..........
+..........
+..........
+..P.......
+######....";
+
+    struct Rig {
+        level: Level,
+        player: Player,
+        events: Vec<GameEvent>,
+    }
+
+    impl Rig {
+        fn new(map: &str) -> Rig {
+            let level = Level::parse(map).unwrap();
+            let player = Player::spawn(level.player_start().floor());
+            Rig {
+                level,
+                player,
+                events: Vec::new(),
+            }
+        }
+
+        fn step(&mut self, input: Input) {
+            self.player.update(&self.level, &input, &mut self.events);
+        }
+
+        /// Lifts the player `height` px into the air, falling, with no
+        /// coyote time left (as if they had been airborne a while).
+        fn drop_from(&mut self, height: f32) {
+            self.player.body.y -= height;
+            self.player.on_ground = false;
+            self.player.coyote = 0;
+        }
+
+        fn steps(&mut self, input: Input, n: usize) {
+            for _ in 0..n {
+                self.step(input);
+            }
+        }
+
+        fn count(&self, pred: impl Fn(&GameEvent) -> bool) -> usize {
+            self.events.iter().filter(|e| pred(e)).count()
+        }
+    }
+
+    fn jump_press() -> Input {
+        Input {
+            jump: true,
+            jump_pressed: true,
+            ..Input::default()
+        }
+    }
+
+    fn held() -> Input {
+        Input {
+            jump: true,
+            ..Input::default()
+        }
+    }
+
+    #[test]
+    fn standing_still_emits_nothing() {
+        let mut rig = Rig::new(FLAT);
+        rig.steps(Input::default(), 240);
+        assert!(rig.events.is_empty(), "{:?}", rig.events);
+        assert!(rig.player.on_ground());
+        assert_eq!(rig.player.anim(), PlayerAnim::Idle);
+        assert_eq!(rig.player.feet(), Cell::new(0, 6).floor());
+    }
+
+    #[test]
+    fn landing_sets_on_ground_and_emits_landed_once() {
+        let mut rig = Rig::new(FLAT);
+        rig.drop_from(3.0 * TILE);
+        rig.steps(Input::default(), 240);
+        assert!(rig.player.on_ground());
+        assert_eq!(rig.player.aabb().bottom(), 7.0 * TILE);
+        let landed: Vec<_> = rig
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                GameEvent::Landed { speed } => Some(*speed),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(landed.len(), 1, "{:?}", rig.events);
+        assert!(landed[0] > 400.0, "impact speed reported: {}", landed[0]);
+        assert_eq!(rig.count(|e| *e == GameEvent::Jumped), 0);
+    }
+
+    #[test]
+    fn jump_emits_jumped_then_landed() {
+        let mut rig = Rig::new(FLAT);
+        rig.step(jump_press());
+        assert!(!rig.player.on_ground());
+        assert_eq!(rig.events, vec![GameEvent::Jumped]);
+        rig.steps(held(), 200);
+        assert!(rig.player.on_ground());
+        assert_eq!(rig.count(|e| *e == GameEvent::Jumped), 1);
+        assert_eq!(rig.count(|e| matches!(e, GameEvent::Landed { .. })), 1);
+    }
+
+    /// Peak height (px above the floor) of a jump with jump held `hold` ticks.
+    fn peak(hold: usize) -> f32 {
+        let mut rig = Rig::new(FLAT);
+        let floor = rig.player.aabb().bottom();
+        let mut best = 0.0_f32;
+        for t in 0..200 {
+            let input = Input {
+                jump: t < hold,
+                jump_pressed: t == 0,
+                ..Input::default()
+            };
+            rig.step(input);
+            best = best.max(floor - rig.player.aabb().bottom());
+        }
+        best
+    }
+
+    #[test]
+    fn held_jump_goes_higher_than_tapped() {
+        let full = peak(200);
+        let tap = peak(1);
+        let short = peak(10);
+        assert!(full > 3.5 * TILE && full < 4.5 * TILE, "full jump {full}");
+        assert!(tap < 1.5 * TILE, "tap {tap}");
+        assert!(tap < short && short < full, "{tap} < {short} < {full}");
+    }
+
+    #[test]
+    fn walls_stop_the_player() {
+        let mut rig = Rig::new(
+            "\
+......
+......
+P..B..
+######",
+        );
+        let right = Input {
+            right: true,
+            ..Input::default()
+        };
+        rig.steps(right, 120);
+        assert_eq!(rig.player.aabb().right(), 3.0 * TILE);
+        assert_eq!(rig.player.velocity().x, 0.0);
+    }
+
+    #[test]
+    fn ceiling_stops_a_jump() {
+        let mut rig = Rig::new(
+            "\
+.......
+BBBBBBB
+.......
+.......
+P......
+#######",
+        );
+        rig.step(jump_press());
+        let mut bumped_at = None;
+        for t in 0..60 {
+            rig.step(held());
+            if rig.player.aabb().top() <= 2.0 * TILE + 0.001 {
+                bumped_at = Some(t);
+                break;
+            }
+        }
+        assert!(bumped_at.is_some(), "reached the ceiling");
+        assert!(rig.player.velocity().y >= 0.0, "upward motion stopped");
+        rig.step(held());
+        assert!(
+            rig.player.aabb().top() >= 2.0 * TILE,
+            "never inside the bricks"
+        );
+        rig.steps(held(), 120);
+        assert!(rig.player.on_ground());
+    }
+
+    #[test]
+    fn one_way_platform_jump_through_and_stand() {
+        let mut rig = Rig::new(
+            "\
+......
+......
+......
+.===..
+......
+.P....
+######",
+        );
+        rig.step(jump_press());
+        rig.steps(held(), 200);
+        assert!(rig.player.on_ground());
+        assert_eq!(rig.player.aabb().bottom(), 3.0 * TILE, "on the platform");
+    }
+
+    #[test]
+    fn walking_off_a_ledge_is_not_a_jump() {
+        let mut rig = Rig::new(LEDGE);
+        let right = Input {
+            right: true,
+            ..Input::default()
+        };
+        rig.steps(right, 120);
+        assert!(!rig.player.on_ground());
+        assert_eq!(rig.count(|e| *e == GameEvent::Jumped), 0);
+    }
+
+    /// Walks right off the ledge, then waits `wait` airborne ticks and presses
+    /// jump. Returns whether a jump happened.
+    fn jump_after_leaving_ledge(wait: usize) -> bool {
+        let mut rig = Rig::new(LEDGE);
+        let right = Input {
+            right: true,
+            ..Input::default()
+        };
+        while rig.player.on_ground() {
+            rig.step(right);
+        }
+        rig.steps(right, wait);
+        rig.step(Input {
+            jump: true,
+            jump_pressed: true,
+            right: true,
+            ..Input::default()
+        });
+        rig.count(|e| *e == GameEvent::Jumped) == 1
+    }
+
+    #[test]
+    fn coyote_jump_works_shortly_after_leaving_a_ledge_only() {
+        assert!(jump_after_leaving_ledge(0));
+        assert!(jump_after_leaving_ledge(6), "0.05 s after: still allowed");
+        assert!(jump_after_leaving_ledge(COYOTE_TICKS as usize - 2));
+        assert!(!jump_after_leaving_ledge(COYOTE_TICKS as usize + 2));
+        assert!(!jump_after_leaving_ledge(40), "long gone");
+    }
+
+    /// Drops the player from a height, presses jump `early` ticks before the
+    /// tick it lands, and reports whether it jumped again on landing.
+    fn buffered_jump(early: usize) -> bool {
+        // Find the landing tick first.
+        let mut probe = Rig::new(FLAT);
+        probe.drop_from(3.0 * TILE);
+        let mut land_tick = 0;
+        for t in 0..400 {
+            probe.step(Input::default());
+            if probe.player.on_ground() {
+                land_tick = t;
+                break;
+            }
+        }
+        let mut rig = Rig::new(FLAT);
+        rig.drop_from(3.0 * TILE);
+        for t in 0..land_tick + 10 {
+            let press = t + early == land_tick;
+            rig.step(Input {
+                jump: t + early >= land_tick,
+                jump_pressed: press,
+                ..Input::default()
+            });
+        }
+        rig.count(|e| *e == GameEvent::Jumped) == 1
+    }
+
+    #[test]
+    fn jump_buffer_fires_on_touchdown() {
+        assert!(buffered_jump(0));
+        assert!(buffered_jump(5));
+        assert!(buffered_jump(JUMP_BUFFER_TICKS as usize - 2));
+        assert!(!buffered_jump(JUMP_BUFFER_TICKS as usize + 4), "too early");
+    }
+
+    #[test]
+    fn run_is_faster_than_walk_and_turnaround_is_quick() {
+        let mut rig = Rig::new(FLAT);
+        let walk = Input {
+            right: true,
+            ..Input::default()
+        };
+        rig.steps(walk, 60);
+        assert_eq!(rig.player.velocity().x, WALK_SPEED);
+        assert_eq!(rig.player.anim(), PlayerAnim::Walk);
+        let run = Input {
+            right: true,
+            run: true,
+            ..Input::default()
+        };
+        rig.steps(run, 60);
+        assert_eq!(rig.player.velocity().x, RUN_SPEED);
+        assert_eq!(rig.player.anim(), PlayerAnim::Run);
+        // Reversing from full run takes far less time than reaching it.
+        let back = Input {
+            left: true,
+            run: true,
+            ..Input::default()
+        };
+        rig.step(back);
+        assert_eq!(rig.player.anim(), PlayerAnim::Skid);
+        assert_eq!(rig.player.facing(), Facing::Left);
+        let mut ticks = 1;
+        while rig.player.velocity().x > 0.0 {
+            rig.step(back);
+            ticks += 1;
+        }
+        let accel_ticks = (RUN_SPEED / (GROUND_ACCEL * TICK)).ceil() as usize;
+        assert!(ticks * 2 < accel_ticks, "{ticks} vs {accel_ticks}");
+    }
+
+    #[test]
+    fn letting_go_decelerates_to_a_stop() {
+        let mut rig = Rig::new(FLAT);
+        rig.steps(
+            Input {
+                right: true,
+                ..Input::default()
+            },
+            60,
+        );
+        rig.steps(Input::default(), 60);
+        assert_eq!(rig.player.velocity().x, 0.0);
+        assert_eq!(rig.player.anim(), PlayerAnim::Idle);
+    }
+
+    #[test]
+    fn hurt_knocks_back_and_stuns() {
+        let mut rig = Rig::new(FLAT);
+        rig.player.hurt(rig.player.center().x + 10.0);
+        assert!(rig.player.is_invulnerable());
+        assert!(rig.player.velocity().x < 0.0, "pushed away from the source");
+        // Stunned: input ignored, no jump.
+        rig.step(jump_press());
+        assert_eq!(rig.count(|e| *e == GameEvent::Jumped), 0);
+        assert_eq!(rig.player.anim(), PlayerAnim::Hurt);
+        rig.steps(Input::default(), INVULN_TICKS as usize);
+        assert!(!rig.player.is_invulnerable());
+    }
+
+    #[test]
+    fn death_sequence_runs_its_length() {
+        let mut rig = Rig::new(FLAT);
+        rig.player.die(DeathCause::Hit);
+        assert_eq!(rig.player.anim(), PlayerAnim::Dead);
+        let y0 = rig.player.aabb().y;
+        rig.steps(Input::default(), DEATH_FREEZE_TICKS as usize - 1);
+        assert_eq!(rig.player.aabb().y, y0, "frozen first");
+        rig.steps(Input::default(), 10);
+        assert!(rig.player.aabb().y < y0, "then pops up");
+        assert!(!rig.player.death_finished());
+        rig.steps(Input::default(), DEATH_TICKS as usize);
+        assert!(rig.player.death_finished());
+        assert!(rig.events.is_empty(), "the player emits nothing once dead");
+    }
+}

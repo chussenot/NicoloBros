@@ -622,7 +622,7 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
         }
     };
 
-    let mut director = Director::new(AudioSettings::default());
+    let director = Director::new(AudioSettings::default());
     collect(&director.start());
     for screen in [
         Screen::Title,

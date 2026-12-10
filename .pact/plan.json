@@ -1,27 +1,23 @@
 {
-  "at": "2026-12-10T18:27:04.340970783+00:00",
+  "at": "2026-12-10T21:48:26.626252760+00:00",
   "edges": {
-    "nb-5ng": [
-      "nb-ajl"
+    "nb-pv1": [],
+    "nb-pv2": [],
+    "nb-pv3": [],
+    "nb-pv4": [
+      "nb-pv1"
     ],
-    "nb-a3s": [
-      "nb-5ng",
-      "nb-fac"
-    ],
-    "nb-ajl": [],
-    "nb-fac": [
-      "nb-ajl"
-    ],
-    "nb-qol": [
-      "nb-a3s"
+    "nb-pv5": [
+      "nb-pv4",
+      "nb-pv2"
     ]
   },
   "waves": {
-    "nb-5ng": 2,
-    "nb-a3s": 3,
-    "nb-ajl": 1,
-    "nb-fac": 2,
-    "nb-qol": 4
+    "nb-pv1": 1,
+    "nb-pv2": 1,
+    "nb-pv3": 1,
+    "nb-pv4": 2,
+    "nb-pv5": 3
   },
   "gates": [],
   "additions": []

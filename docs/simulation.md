@@ -1,0 +1,60 @@
+# Simulation timing
+
+The simulation runs at a fixed **120 Hz**. Rendering never advances it.
+
+## The contract
+
+- `TICK` is `1.0 / 120.0` seconds (`src/game/mod.rs`).
+- `Game::step` advances the game by exactly one `TICK`. It takes no clock, no
+  frame time and no randomness, so the same inputs give the same game on any
+  machine, and the whole game runs headless in tests.
+- Durations in the simulation are counted in ticks (for example
+  `COYOTE_TICKS`, `INVULN_TICKS`, `HOPPER_CROUCH_TICKS`) or multiplied by
+  `TICK` (velocities, gravity). The level timer is
+  `TIME_LIMIT_SECS * TICKS_PER_SEC`, with `TICKS_PER_SEC = 120`
+  (`src/game/world.rs`).
+
+## The accumulator
+
+`FixedStep` (`src/render/timestep.rs`) turns frame time into a step count.
+
+- `FixedStep::new(TICK)` is built once in `App` (`src/render/app.rs`). A step
+  size that is not finite and positive falls back to `1/120`.
+- `advance(frame_secs)` adds the frame to the accumulator and returns how many
+  steps to run now. The remainder carries to the next frame.
+- The frame is clamped to `0..=MAX_FRAME_SECS` (0.25 s). NaN and infinity
+  count as 0. A long stall therefore owes at most 30 steps instead of a
+  catch-up spiral.
+- A step's worth within 0.1 % of `TICK` counts as a step, so a 1/60 s frame
+  is exactly two steps every frame.
+
+## Rendering never advances the simulation
+
+`App::update` is the only caller of `Game::step`. Each frame it:
+
+1. Runs `self.clock.advance(frame_secs)` and calls `Game::step` that many
+   times, building an `Input` for each step.
+2. Drains `Game::drain_events` once, for the sound and the visual feedback.
+3. Draws from the read API (`Game::world` and what it exposes).
+
+Drawing reads the world through shared references. A frame that owes zero steps draws the same world, and a
+paused game still draws, but `Game::step` on `Screen::Paused` does not touch
+the world.
+
+Render-side animation (camera, screen timers, effects) runs on `visual_dt`,
+the frame time clamped to `MAX_VISUAL_DT` (0.1 s) in `src/render/app.rs`. It
+never feeds back into the simulation.
+
+## What reads the tick count
+
+- `World::tick` (steps played this session) is the animation clock for
+  entity drawing (`src/render/entities.rs`) and lets `App` detect a fresh run
+  (`last_world_tick`).
+- `Game::ticks` counts every step since start, including on the title screen.
+- `World::time_left_secs` derives the HUD timer from the tick budget.
+
+## Edge inputs
+
+`*_pressed` fields of `Input` are edges. Set them for one step only, or a
+press is seen twice (a doubled `pause_pressed` would pause and unpause). `Controls::stepped` (`src/render/input.rs`) spends them after the first step
+of a frame.

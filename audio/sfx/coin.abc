@@ -1,0 +1,18 @@
+X:1
+T:coin
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% COIN: a coin picked up. A bright two-note chime, D6 then up a major sixth
+% to B6, on a band-limited pulse with a short echo for sparkle. About 0.4 s.
+%%hold on
+%%bandlimit on
+%%instrument chime wave=pulse amp=52 duty=30 attack=0 decay=180 sustain=10 release=90 gate=100 fx=0
+%%instrument glint wave=triangle amp=30 attack=0 decay=140 sustain=0 release=60 gate=100 fx=0
+%%effect 0 delay_steps=4 delay_feedback=22 delay_mix=20 drive=0 lowpass=0 mix=100
+V:chime instrument=chime
+| d'3 b'11 z6 |
+V:glint instrument=glint
+| z3 b''8 z9 |

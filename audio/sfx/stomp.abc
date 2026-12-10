@@ -1,0 +1,17 @@
+X:1
+T:stomp
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% STOMP: an enemy squashed underfoot. A short squelch of low noise, then a
+% round pop that springs up a fourth: squash, then pop. About 0.15 s.
+%%hold on
+%%bandlimit on
+%%instrument squish wave=noise amp=64 attack=0 decay=40 sustain=0 release=10 gate=100 noise=long pitch=5 pitch_time=40 fx=0
+%%instrument pop wave=square amp=66 attack=0 decay=80 sustain=0 release=20 gate=100 pitch=-5 pitch_time=30 fx=0
+V:squish instrument=squish
+| D,2 z6 |
+V:pop instrument=pop
+| z2 c4 z2 |

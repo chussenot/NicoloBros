@@ -1,0 +1,23 @@
+X:1
+T:die
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=250
+K:C
+% DIE: a life lost. A short falling phrase, a diminished arpeggio tumbling
+% down from B5, landing on a low A that droops; a triangle shadows it an
+% octave below. Not a stinger: the music ducks under it and goes on.
+% About 1.2 s.
+%%hold on
+%%bandlimit on
+%%instrument fall wave=pulse amp=38 duty=25 attack=0 decay=140 sustain=60 release=180 gate=92 glide=30 fx=0
+%%instrument shade wave=triangle amp=36 attack=0 decay=140 sustain=60 release=180 gate=92 glide=30 fx=0
+%%instrument droop wave=pulse amp=38 duty=25 attack=0 decay=300 sustain=50 release=200 gate=95 pitch=2 pitch_time=420 vibrato=18 fx=0
+%%effect 0 delay_steps=2 delay_feedback=20 delay_mix=16 drive=0 lowpass=10 mix=100
+V:fall instrument=fall
+| b2 f2 d2 B2 z12 |
+V:shade instrument=shade
+| B2 F2 D2 B,2 A,8 z4 |
+V:droop instrument=droop
+| z8 A8 z4 |

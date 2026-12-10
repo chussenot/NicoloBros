@@ -1,0 +1,19 @@
+X:1
+T:jump
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% JUMP: the player leaves the ground. A rising blip: a narrow pulse that
+% starts a fifth under its note and sweeps up into it, over a soft triangle
+% an octave down for weight. 20 ms steps; about 0.15 s once trimmed.
+% No attack: it must sound on the frame the button goes down.
+%%hold on
+%%bandlimit on
+%%instrument blip wave=pulse amp=46 duty=22 attack=0 decay=110 sustain=0 release=30 gate=100 pitch=-7 pitch_time=70 fx=0
+%%instrument body wave=triangle amp=40 attack=0 decay=70 sustain=0 release=20 gate=100 pitch=-7 pitch_time=60 fx=0
+V:blip instrument=blip
+| a6 z2 |
+V:body instrument=body
+| A4 z4 |

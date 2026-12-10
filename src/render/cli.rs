@@ -1,4 +1,4 @@
-//! Command-line options. Parsed by hand from `std::env::args`: four flags do
+//! Command-line options. Parsed by hand from `std::env::args`: five flags do
 //! not need a dependency.
 
 use std::path::PathBuf;
@@ -15,6 +15,9 @@ pub struct Options {
     pub screenshot: Option<PathBuf>,
     /// Begin on the Playing screen instead of the title.
     pub start: bool,
+    /// The built-in bot plays (and `start` is implied): a demo, and the
+    /// source of the README's gameplay screenshots.
+    pub autoplay: bool,
 }
 
 /// What to do.
@@ -64,6 +67,7 @@ USAGE:
 OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the Playing screen instead of the title
+    --autoplay           A built-in bot plays the level (implies --start)
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     -h, --help           Print this help
@@ -93,6 +97,7 @@ where
             "-h" | "--help" => return Ok(Command::Help),
             "--mute" if inline.is_none() => options.mute = true,
             "--start" if inline.is_none() => options.start = true,
+            "--autoplay" if inline.is_none() => options.autoplay = true,
             "--frames" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -140,6 +145,7 @@ mod tests {
             frames: Some(240),
             screenshot: Some(PathBuf::from("/tmp/x.png")),
             start: true,
+            autoplay: false,
         };
         let spaced = args(&[
             "--mute",
@@ -157,6 +163,24 @@ mod tests {
             "--mute",
         ]);
         assert_eq!(parse(joined), Ok(Command::Run(expected)));
+    }
+
+    #[test]
+    fn autoplay_is_a_plain_flag() {
+        let expected = Options {
+            autoplay: true,
+            frames: Some(10),
+            ..Options::default()
+        };
+        assert_eq!(
+            parse(args(&["--autoplay", "--frames", "10"])),
+            Ok(Command::Run(expected))
+        );
+        assert_eq!(
+            parse(args(&["--autoplay=yes"])),
+            Err(CliError::Unknown("--autoplay=yes".into()))
+        );
+        assert!(USAGE.contains("--autoplay"));
     }
 
     #[test]

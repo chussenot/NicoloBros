@@ -606,3 +606,57 @@ fn audio_new_never_panics_and_reports_what_it_opened() {
     assert!(audio.is_muted());
     assert_eq!(audio.volume(), 0.5);
 }
+
+#[test]
+fn every_cue_the_director_can_emit_has_a_rendered_sample() {
+    use std::collections::HashSet;
+
+    let mut emitted = HashSet::new();
+    let mut collect = |commands: &Commands| {
+        for command in commands {
+            match command {
+                Command::Play { sound, .. } => emitted.insert(*sound),
+                Command::Music(Some(track)) => emitted.insert(*track),
+                _ => false,
+            };
+        }
+    };
+
+    let mut director = Director::new(AudioSettings::default());
+    collect(&director.start());
+    for screen in [
+        Screen::Title,
+        Screen::Playing,
+        Screen::Paused,
+        Screen::LevelComplete,
+        Screen::GameOver,
+    ] {
+        collect(&Director::new(AudioSettings::default()).screen(screen));
+    }
+    let events = [
+        GameEvent::Jumped,
+        GameEvent::Landed {
+            speed: LAND_HEAVY_SPEED,
+        },
+        GameEvent::CoinCollected { x: 10.0, y: 5.0 },
+        GameEvent::EnemyStomped { x: 30.0, y: 5.0 },
+        GameEvent::PlayerHurt,
+        GameEvent::PlayerDied,
+        GameEvent::CheckpointReached { x: 50.0, y: 0.0 },
+        GameEvent::LevelComplete,
+        GameEvent::GameOver,
+    ];
+    for event in events {
+        let mut director = Director::new(AudioSettings::default());
+        collect(&director.screen(Screen::Playing));
+        collect(&director.event(&event));
+    }
+
+    for cue in Cue::ALL {
+        assert!(emitted.contains(&cue), "{cue:?} is never emitted: dead sample");
+    }
+    for cue in &emitted {
+        assert!(Cue::ALL.contains(cue), "{cue:?} is emitted but not in Cue::ALL");
+        assert!(!cue.pcm().is_empty(), "{cue:?} has no rendered sample");
+    }
+}

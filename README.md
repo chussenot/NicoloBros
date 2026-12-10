@@ -12,13 +12,18 @@ every sound is chip-tune music and effects written for the game and rendered by
 [Sonomorph](https://github.com/chussenot/sonomorph). The game uses no
 third-party art or audio assets.
 
-| Title screen | Level 1 |
-|---|---|
-| ![Title screen](docs/img/title.png) | ![The start of level 1](docs/img/play.png) |
+| | | |
+|:---:|:---:|:---:|
+| ![The title screen](docs/img/title.png) | ![The start of level 1](docs/img/play.png) | ![Coins above one-way planks, with a beetle on the ground](docs/img/planks.png) |
+| **Title screen** | **Level 1 begins** | **One-way planks and coins** |
+| ![Nico touches the checkpoint flag, beside a spike strip](docs/img/checkpoint.png) | ![A jelly on a spring and a beetle on a brick staircase](docs/img/enemies.png) | ![The level-clear tally at the goal pole](docs/img/level-clear.png) |
+| **Checkpoint** | **Jelly and beetle** | **Level clear** |
 
-Both images are real frames from the release build, rendered headless under
-Xvfb (`--mute --frames 180` and `--mute --start --frames 600`), so they can be
-regenerated with the commands in [Command-line flags](#command-line-flags).
+Every image is a real frame from the release build, rendered headless under
+Xvfb. The gameplay frames come from `--autoplay`, where the bot that the tests
+use to prove the level can be finished plays it. Each frame advances the game
+exactly 1/60 s, so `scripts/screenshots.sh` regenerates the same images
+byte for byte.
 
 - Window and input: [macroquad](https://github.com/not-fl3/macroquad) 0.4,
   with its own audio backend switched off.
@@ -115,6 +120,7 @@ shows `NO SOUND`.
 |---|---|
 | `--mute` | Never open an audio device: no sound at all, and the HUD shows `MUTE`. |
 | `--start` | Begin on the playing screen instead of the title. |
+| `--autoplay` | A built-in bot plays the level, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `-h`, `--help` | Print the help. |
@@ -130,6 +136,9 @@ CI:
 xvfb-run -a -s "-screen 0 1280x720x24" \
     cargo run --release -- --mute --start --frames 240 --screenshot play.png
 ```
+
+`scripts/screenshots.sh` renders the README's gallery this way, into
+`docs/img/`.
 
 ## Tests
 
@@ -279,6 +288,9 @@ audio/
   sfx/              jump, land, coin, stomp, hurt, die, checkpoint (.abc)
 docs/
   audio.md          the audio reference
+  img/              the README's screenshots (scripts/screenshots.sh)
+scripts/
+  screenshots.sh    renders docs/img/ headless under Xvfb
 src/
   lib.rs            the library: game, events, audio
   events.rs         GameEvent and Screen: what the simulation reports
@@ -289,6 +301,7 @@ src/
     enemy.rs        walker and hopper
     level.rs        tile map parser; levels/level1.txt
     physics.rs      boxes and tile collision
+    autopilot.rs    the bot behind --autoplay and the level-completion test
     tests/          scripted runs through level 1
   audio/
     mod.rs          Audio: the device, volume, mute, silent fallback

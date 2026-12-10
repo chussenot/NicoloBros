@@ -24,6 +24,8 @@ pub struct Held {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pressed {
     pub jump: bool,
+    /// C (Lola's dash).
+    pub dash: bool,
     /// Enter.
     pub start: bool,
     /// Esc or P.
@@ -41,6 +43,7 @@ pub struct Pressed {
 const LEFT: [KeyCode; 2] = [KeyCode::Left, KeyCode::A];
 const RIGHT: [KeyCode; 2] = [KeyCode::Right, KeyCode::D];
 const JUMP: [KeyCode; 4] = [KeyCode::Space, KeyCode::Z, KeyCode::W, KeyCode::Up];
+const DASH: [KeyCode; 1] = [KeyCode::C];
 const RUN: [KeyCode; 3] = [KeyCode::LeftShift, KeyCode::RightShift, KeyCode::X];
 const START: [KeyCode; 2] = [KeyCode::Enter, KeyCode::KpEnter];
 const PAUSE: [KeyCode; 2] = [KeyCode::Escape, KeyCode::P];
@@ -65,6 +68,7 @@ pub fn read_keys() -> (Held, Pressed) {
     };
     let pressed = Pressed {
         jump: any_pressed(&JUMP),
+        dash: any_pressed(&DASH),
         start: any_pressed(&START),
         pause: any_pressed(&PAUSE),
         escape: is_key_pressed(KeyCode::Escape),
@@ -79,6 +83,7 @@ pub fn read_keys() -> (Held, Pressed) {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Pending {
     jump: bool,
+    dash: bool,
     start: bool,
     pause: bool,
     /// Enter on the game-over screen means "play again": after the step
@@ -110,6 +115,7 @@ impl Controls {
     pub fn frame(&mut self, screen: Screen, held: Held, pressed: Pressed) {
         self.held = held;
         self.pending.jump |= pressed.jump;
+        self.pending.dash |= pressed.dash;
         match screen {
             Screen::Title => {
                 self.pending.start |= pressed.start;
@@ -139,7 +145,7 @@ impl Controls {
             run: self.held.run,
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
-            dash_pressed: false,
+            dash_pressed: self.pending.dash,
         }
     }
 

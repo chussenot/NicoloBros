@@ -4,7 +4,7 @@
 //! Timers that need exact, testable lengths are counted in ticks
 //! ([`TICK`] = 1/120 s).
 
-use super::character::Character;
+use super::character::{Character, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS};
 use super::level::Level;
 use super::physics::{move_body, Aabb, Facing, Vec2};
 use super::{Input, TICK};
@@ -95,7 +95,7 @@ pub enum PlayerAnim {
     /// Knocked back by a hit; controls are ignored.
     Hurt,
     Dead,
-    /// Mid-dash (never returned until the dash exists).
+    /// Mid-dash (Lola only).
     Dash,
 }
 
@@ -128,11 +128,21 @@ pub struct Player {
     pub(crate) death: Option<(DeathCause, u32)>,
     /// Bottom edge at the start of the last step (for stomps).
     pub(crate) prev_bottom: f32,
+    pub(crate) character: Character,
+    /// Ticks of the running dash left (0 = not dashing).
+    pub(crate) dash_left: u32,
+    /// Ticks after a dash before the next may start.
+    pub(crate) dash_cooldown: u32,
 }
 
 impl Player {
     /// A player standing with their feet at `feet` (bottom-centre, px).
     pub fn spawn(feet: Vec2) -> Player {
+        Player::spawn_as(feet, Character::Nico)
+    }
+
+    /// Like [`Player::spawn`], as `character`.
+    pub fn spawn_as(feet: Vec2, character: Character) -> Player {
         let body = Aabb::standing_on(feet, PLAYER_W, PLAYER_H);
         Player {
             body,
@@ -147,6 +157,9 @@ impl Player {
             skidding: false,
             death: None,
             prev_bottom: body.bottom(),
+            character,
+            dash_left: 0,
+            dash_cooldown: 0,
         }
     }
 
@@ -183,14 +196,14 @@ impl Player {
         self.on_ground
     }
 
-    /// Which character this is (stub: always Nico).
+    /// Which character this is.
     pub fn character(&self) -> Character {
-        Character::Nico
+        self.character
     }
 
-    /// In the middle of a dash (stub: never).
+    /// In the middle of a dash.
     pub fn is_dashing(&self) -> bool {
-        false
+        self.dash_left > 0
     }
 
     /// Enemies and spikes cannot hurt the player now. Blink while true.
@@ -221,6 +234,8 @@ impl Player {
     pub fn anim(&self) -> PlayerAnim {
         if self.is_dead() {
             PlayerAnim::Dead
+        } else if self.is_dashing() {
+            PlayerAnim::Dash
         } else if self.stun > 0 {
             PlayerAnim::Hurt
         } else if !self.on_ground {
@@ -249,8 +264,9 @@ impl Player {
         matches!(self.death, Some((_, t)) if t >= DEATH_TICKS)
     }
 
-    /// One step of control and physics. Pushes [`GameEvent::Jumped`] and
-    /// [`GameEvent::Landed`].
+    /// One step of control and physics. Pushes [`GameEvent::Jumped`],
+    /// [`GameEvent::Landed`], [`GameEvent::DashStarted`] and
+    /// [`GameEvent::DashEnded`].
     pub(crate) fn update(&mut self, level: &Level, input: &Input, events: &mut Vec<GameEvent>) {
         if self.death.is_some() {
             self.update_dead();
@@ -260,6 +276,25 @@ impl Player {
         self.invuln = self.invuln.saturating_sub(1);
         let stunned = self.stun > 0;
         self.stun = self.stun.saturating_sub(1);
+
+        // Dash (Lola): a press starts one when idle, off cooldown and not
+        // stunned; any other press is dropped, not buffered.
+        let can_dash = self.character == Character::Lola
+            && input.dash_pressed
+            && !stunned
+            && self.dash_left == 0
+            && self.dash_cooldown == 0;
+        self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
+        if can_dash {
+            self.dash_left = DASH_TICKS;
+            let c = self.body.center();
+            events.push(GameEvent::DashStarted {
+                x: c.x,
+                y: c.y,
+                facing_right: self.facing == Facing::Right,
+            });
+        }
+        let dashing = self.dash_left > 0;
 
         // Horizontal: accelerate toward the target speed, quicker when reversing.
         let dir = if stunned {
@@ -272,7 +307,9 @@ impl Player {
             }
         };
         self.skidding = false;
-        if dir != 0.0 {
+        if dashing {
+            self.vel.x = DASH_SPEED * self.facing.sign();
+        } else if dir != 0.0 {
             self.facing = if dir < 0.0 {
                 Facing::Left
             } else {
@@ -306,7 +343,7 @@ impl Player {
         if input.jump_pressed {
             self.jump_buffer = JUMP_BUFFER_TICKS;
         }
-        if self.jump_buffer > 0 && !stunned && (self.on_ground || self.coyote > 0) {
+        if self.jump_buffer > 0 && !stunned && !dashing && (self.on_ground || self.coyote > 0) {
             let bonus = RUN_JUMP_BONUS * (self.vel.x.abs() / RUN_SPEED).min(1.0);
             self.vel.y = -(JUMP_SPEED + bonus);
             self.on_ground = false;
@@ -319,7 +356,7 @@ impl Player {
         }
 
         // Variable height: releasing jump while rising cuts the rise short.
-        if self.jump_rising {
+        if self.jump_rising && !dashing {
             if self.vel.y >= 0.0 {
                 self.jump_rising = false;
             } else if !input.jump {
@@ -332,7 +369,17 @@ impl Player {
         } else {
             GRAVITY
         };
-        self.vel.y = (self.vel.y + gravity * TICK).min(MAX_FALL_SPEED);
+        self.vel.y = if dashing {
+            // Flat: no gravity. A grounded dash still presses down a hair so
+            // the floor keeps reporting contact.
+            if self.on_ground {
+                GRAVITY * TICK
+            } else {
+                0.0
+            }
+        } else {
+            (self.vel.y + gravity * TICK).min(MAX_FALL_SPEED)
+        };
 
         let impact = self.vel.y;
         let was_on_ground = self.on_ground;
@@ -341,6 +388,17 @@ impl Player {
             self.jump_rising = false;
         }
         self.on_ground = hit.down;
+        if dashing {
+            self.vel.y = 0.0;
+            if hit.left || hit.right {
+                self.end_dash(events);
+            } else if self.dash_left == 1 {
+                self.vel.x = RUN_SPEED * self.facing.sign();
+                self.end_dash(events);
+            } else {
+                self.dash_left -= 1;
+            }
+        }
         if self.on_ground && !was_on_ground {
             events.push(GameEvent::Landed { speed: impact });
         }
@@ -349,6 +407,18 @@ impl Player {
         } else {
             self.coyote = self.coyote.saturating_sub(1);
         }
+    }
+
+    /// Stops a running dash (done, wall, hurt or death): starts the cooldown
+    /// and pushes [`GameEvent::DashEnded`]. Nothing when not dashing.
+    pub(crate) fn end_dash(&mut self, events: &mut Vec<GameEvent>) {
+        if self.dash_left == 0 {
+            return;
+        }
+        self.dash_left = 0;
+        self.dash_cooldown = DASH_COOLDOWN_TICKS;
+        let c = self.body.center();
+        events.push(GameEvent::DashEnded { x: c.x, y: c.y });
     }
 
     fn update_dead(&mut self) {

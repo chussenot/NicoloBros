@@ -1,6 +1,7 @@
 //! Command-line options. Parsed by hand from `std::env::args`: five flags do
 //! not need a dependency.
 
+use nicolo_bros::game::Character;
 use std::path::PathBuf;
 
 /// What the player (or a headless check) asked for.
@@ -18,6 +19,8 @@ pub struct Options {
     /// The built-in bot plays (and `start` is implied): a demo, and the
     /// source of the README's gameplay screenshots.
     pub autoplay: bool,
+    /// `--character NAME`: who plays (the title screen's pick otherwise).
+    pub character: Option<Character>,
 }
 
 /// What to do.
@@ -34,6 +37,7 @@ pub enum CliError {
     MissingValue(&'static str),
     BadFrames(String),
     ScreenshotNeedsFrames,
+    BadCharacter(String),
 }
 
 impl std::fmt::Display for CliError {
@@ -46,6 +50,9 @@ impl std::fmt::Display for CliError {
                     f,
                     "--frames wants a whole number of at least 1, not {value:?}"
                 )
+            }
+            CliError::BadCharacter(value) => {
+                write!(f, "--character wants nico or lola, not {value:?}")
             }
             CliError::ScreenshotNeedsFrames => {
                 write!(
@@ -68,13 +75,15 @@ OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the Playing screen instead of the title
     --autoplay           A built-in bot plays the level (implies --start)
+    --character NAME     Play as nico (default) or lola (Lola can dash)
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     -h, --help           Print this help
 
 CONTROLS:
     Left/Right, A/D      Move            Shift or X        Run
-    Space, Z, W, Up      Jump            Enter             Start / confirm
+    Space, Z, W, Up      Jump            C                 Dash (Lola)
+    Enter                Start / confirm
     Esc or P             Pause           M                 Mute
     - and =              Volume down / up
 ";
@@ -98,6 +107,15 @@ where
             "--mute" if inline.is_none() => options.mute = true,
             "--start" if inline.is_none() => options.start = true,
             "--autoplay" if inline.is_none() => options.autoplay = true,
+            "--character" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--character"))?;
+                let found = Character::ALL
+                    .into_iter()
+                    .find(|c| c.name().eq_ignore_ascii_case(&value));
+                options.character = Some(found.ok_or(CliError::BadCharacter(value))?);
+            }
             "--frames" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -146,6 +164,7 @@ mod tests {
             screenshot: Some(PathBuf::from("/tmp/x.png")),
             start: true,
             autoplay: false,
+            character: None,
         };
         let spaced = args(&[
             "--mute",
@@ -166,9 +185,31 @@ mod tests {
     }
 
     #[test]
+    fn character_takes_a_known_name_in_both_spellings() {
+        let lola = Options {
+            character: Some(Character::Lola),
+            ..Options::default()
+        };
+        assert_eq!(
+            parse(args(&["--character", "lola"])),
+            Ok(Command::Run(lola.clone()))
+        );
+        assert_eq!(parse(args(&["--character=Lola"])), Ok(Command::Run(lola)));
+        assert_eq!(
+            parse(args(&["--character", "bob"])),
+            Err(CliError::BadCharacter("bob".into()))
+        );
+        assert_eq!(
+            parse(args(&["--character"])),
+            Err(CliError::MissingValue("--character"))
+        );
+    }
+
+    #[test]
     fn autoplay_is_a_plain_flag() {
         let expected = Options {
             autoplay: true,
+            character: None,
             frames: Some(10),
             ..Options::default()
         };

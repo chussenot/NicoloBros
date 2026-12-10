@@ -1,0 +1,28 @@
+{
+  "at": "2026-12-10T18:27:04.340970783+00:00",
+  "edges": {
+    "nb-5ng": [
+      "nb-ajl"
+    ],
+    "nb-a3s": [
+      "nb-5ng",
+      "nb-fac"
+    ],
+    "nb-ajl": [],
+    "nb-fac": [
+      "nb-ajl"
+    ],
+    "nb-qol": [
+      "nb-a3s"
+    ]
+  },
+  "waves": {
+    "nb-5ng": 2,
+    "nb-a3s": 3,
+    "nb-ajl": 1,
+    "nb-fac": 2,
+    "nb-qol": 4
+  },
+  "gates": [],
+  "additions": []
+}

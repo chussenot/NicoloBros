@@ -1,0 +1,30 @@
+X:1
+T:NicoloBros - Game Over
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=125
+K:Am
+% GAME OVER: the last life is gone. A short descending stinger that holds
+% the music. A minor: the line falls from a high E through the A minor and D
+% minor chords, past the E major chord's G#, and sinks onto a low A that
+% sags in pitch; the tempo slows into the last note. The second bar is the
+% held low A and its ring, shorter than a full bar. About 3.5 s.
+%%hold on
+%%bandlimit on
+%%master 50
+%%ramp song tempo 125 100 12 18
+%%instrument lead wave=pulse amp=34 duty=30 attack=4 decay=160 sustain=70 release=300 gate=90 vibrato=10 vibrato_delay=160 glide=20 fx=1
+%%instrument sag wave=pulse amp=34 duty=30 attack=4 decay=400 sustain=60 release=340 gate=94 pitch=2 pitch_time=700 vibrato=14 fx=1
+%%instrument harm wave=triangle amp=28 attack=30 decay=300 sustain=70 release=320 gate=92 fx=1
+%%instrument bass wave=triangle amp=52 attack=4 decay=300 sustain=70 release=340 gate=92 fx=0
+%%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=24 mix=100
+%%effect 1 delay_steps=2 delay_feedback=26 delay_mix=22 drive=0 lowpass=36 reverb=18 reverb_size=72 reverb_damp=45 mix=90
+V:lead instrument=lead
+| !f!e'3 c'1 a2 e2 !mf!f2 d2 B2 ^G2 | z13 |
+V:sag instrument=sag
+| z16 | !mf!A,8 z5 |
+V:harm instrument=harm
+| !mp![Ace]6 z2 [DFA]4 [E^GB]4 | [A,CE]8 z5 |
+V:bass instrument=bass
+| !mf!A,,6 z2 D,4 E,4 | A,,8 z5 |

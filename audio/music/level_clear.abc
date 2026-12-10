@@ -1,0 +1,32 @@
+X:1
+T:NicoloBros - Level Clear
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=150
+K:D
+% LEVEL CLEAR: the goal is reached. A short victory stinger that holds the
+% music (the next track waits until it has rung out). D major, 150 BPM: a
+% skipping call up through F#-G-A to the high D, answered over G and A, and
+% a held D major chord with a cymbal-like noise wash. The second bar is
+% the held chord and its ring, shorter than a full bar. About 3.2 s.
+%%hold on
+%%bandlimit on
+%%master 46
+%%instrument lead wave=pulse amp=36 duty=25 attack=2 decay=120 sustain=75 release=260 gate=90 vibrato=8 vibrato_delay=180 fx=1
+%%instrument harm wave=pulse amp=16 duty=45 attack=4 decay=140 sustain=65 release=280 gate=88 fx=1
+%%instrument bass wave=triangle amp=56 attack=2 decay=160 sustain=60 release=280 gate=88 fx=0
+%%instrument drum wave=noise amp=24 attack=0 decay=60 sustain=0 release=50 gate=50 noise=long fx=0
+%%instrument wash wave=noise amp=14 attack=0 decay=500 sustain=0 release=300 gate=100 noise=metal fx=0
+%%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=20 mix=100
+%%effect 1 delay_steps=3 delay_feedback=30 delay_mix=22 drive=0 lowpass=20 reverb=14 reverb_size=60 reverb_damp=45 mix=100
+V:lead instrument=lead
+| !f!f2 f1 g1 a2 d'2 b2 g2 a2 c'2 | !ff!d'10 z8 |
+V:harm instrument=harm
+| !mf![DFA]4 z2 [DFA]2 [DGB]4 [EAc]4 | !f![FAd]10 z8 |
+V:bass instrument=bass
+| !f!D,4 z2 D,2 G,,4 A,,4 | D,10 z8 |
+V:drum instrument=drum
+| !mf!z12 a1 a1 !f!a1 a1 | z18 |
+V:wash instrument=wash
+| z16 | !f!c''10 z8 |

@@ -1,0 +1,18 @@
+X:1
+T:land
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% LAND: feet back on the ground. A soft low thud: a triangle that drops a
+% fifth onto a low F, with a pinch of dark clocked noise for the scuff.
+% The director scales its gain with the impact speed. About 0.1 s.
+%%hold on
+%%instrument thud wave=triangle amp=80 attack=0 decay=60 sustain=0 release=20 gate=100 pitch=7 pitch_time=35 fx=0
+%%instrument scuff wave=noise amp=22 attack=0 decay=25 sustain=0 release=10 gate=60 noise=long fx=0
+%%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=40 mix=100
+V:thud instrument=thud
+| F,,3 z2 |
+V:scuff instrument=scuff
+| C,2 z3 |

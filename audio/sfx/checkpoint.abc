@@ -1,0 +1,22 @@
+X:1
+T:checkpoint
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=600
+K:D
+% CHECKPOINT: a flag raised. An ascending flourish, D A d e f# then a ringing
+% a', on a bright pulse with a short echo; a triangle doubles the top note.
+% 25 ms steps; about 0.6 s.
+%%hold on
+%%bandlimit on
+%%instrument run wave=pulse amp=48 duty=25 attack=0 decay=90 sustain=40 release=60 gate=90 fx=0
+%%instrument ring wave=pulse amp=46 duty=40 attack=0 decay=260 sustain=20 release=160 gate=80 vibrato=8 fx=0
+%%instrument bell wave=triangle amp=34 attack=0 decay=220 sustain=0 release=120 gate=100 fx=0
+%%effect 0 delay_steps=3 delay_feedback=25 delay_mix=22 drive=0 lowpass=0 mix=100
+V:run instrument=run
+| d2 a2 d'2 e'2 f'2 z18 |
+V:ring instrument=ring
+| z10 a'10 z8 |
+V:bell instrument=bell
+| z10 a''8 z10 |

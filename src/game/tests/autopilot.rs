@@ -103,3 +103,22 @@ fn the_simulation_is_deterministic() {
     let b = play_level1(30);
     assert_eq!(a, b);
 }
+
+/// Level 1 must stay finishable at a steady pace, not merely before the clock
+/// runs out. Recorded run: LevelComplete at tick 6267 (52.2 s of the 300 s
+/// level clock). The budget is 7500 ticks (62.5 s), a 1233-tick (~19.7 %)
+/// margin over the recording: room for small level or bot tweaks, but a
+/// regression that slows the run by a fifth fails here long before the
+/// level timer would.
+const LEVEL1_TICK_BUDGET: u64 = 7500;
+
+#[test]
+fn autopilot_finishes_level1_within_its_tick_budget() {
+    let out = play_level1(world::TIME_LIMIT_SECS);
+    assert_eq!(out.screen, Screen::LevelComplete);
+    assert!(
+        out.ticks <= LEVEL1_TICK_BUDGET,
+        "finished at tick {}, budget {LEVEL1_TICK_BUDGET}",
+        out.ticks
+    );
+}

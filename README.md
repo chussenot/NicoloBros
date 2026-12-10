@@ -155,6 +155,21 @@ Neither needs a window or an audio device. The tests drive:
   timestep, input edges, the command-line parser, visual feedback, the pixel
   maps and the font, and the screen flow from title to victory and game over.
 
+### Determinism
+
+The simulation steps at a fixed 1/120 s and `Game::step` takes no clock, no
+frame time and no randomness, so the same inputs give the same game.
+[docs/simulation.md](docs/simulation.md) is the contract. What the tests check:
+
+- Two lockstep autopilot runs of level 1 are equal on every tick (screen,
+  events and world), even when one run is slowed by 2 ms on every 7th tick.
+- The autopilot finishes level 1 at tick 6267 (52.2 s of the 300 s clock), and
+  a test bounds that at 7500 ticks. The bound is a chosen value, not a
+  measurement.
+
+Not checked: levels other than level 1, and that a slowed run fails the tick
+budget.
+
 ## Architecture
 
 The crate is split so the parts that decide what happens can be tested without

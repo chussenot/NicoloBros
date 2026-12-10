@@ -295,6 +295,7 @@ impl App {
         tiles::draw(level, &view, &gfx.sprites);
         let info = TitleInfo {
             high_score: self.game.high_score(),
+            character: self.game.character(),
             secs: self.secs,
         };
         screens::draw_title(&gfx.font, &gfx.sprites, &info, screen_w, screen_h);

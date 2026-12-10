@@ -22,6 +22,7 @@ fn press_pause() -> Input {
 }
 
 const RIGHT: Input = Input {
+    dash_pressed: false,
     left: false,
     right: true,
     jump: false,

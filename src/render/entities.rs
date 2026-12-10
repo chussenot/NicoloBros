@@ -203,6 +203,7 @@ pub fn hero_frame(sprites: &Sprites, anim: PlayerAnim, tick: u64) -> &Sprite {
         PlayerAnim::Fall => &sprites.hero_fall,
         PlayerAnim::Hurt => &sprites.hero_hurt,
         PlayerAnim::Dead => &sprites.hero_dead,
+        PlayerAnim::Dash => &sprites.hero_run[0],
     }
 }
 

@@ -33,6 +33,10 @@ pub enum GameEvent {
     LevelComplete,
     /// The last life was lost.
     GameOver,
+    /// A dash began at (`x`, `y`), the player's centre.
+    DashStarted { x: f32, y: f32, facing_right: bool },
+    /// A dash ended, for any reason, at (`x`, `y`), the player's centre.
+    DashEnded { x: f32, y: f32 },
 }
 
 /// The screen the game is on. The audio layer picks the music from it.

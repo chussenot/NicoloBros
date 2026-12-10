@@ -510,6 +510,7 @@ mod tests {
         run: false,
         start_pressed: false,
         pause_pressed: false,
+        dash_pressed: false,
     };
 
     #[test]

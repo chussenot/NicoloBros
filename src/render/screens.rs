@@ -3,7 +3,7 @@
 //! [`super::input`].
 
 use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::World;
+use nicolo_bros::game::{Character, World};
 
 use super::hud::{padded, ui_scale};
 use super::palette::{self, faded, to_color, Rgba};
@@ -13,6 +13,9 @@ use super::text::PixelFont;
 /// What the title screen needs besides the backdrop.
 pub struct TitleInfo {
     pub high_score: u32,
+    /// The character picked for the run.
+    #[allow(dead_code)] // read by the character-select title (nb-5d8)
+    pub character: Character,
     /// Seconds since the program started (animation).
     pub secs: f32,
 }

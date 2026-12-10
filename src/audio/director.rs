@@ -158,6 +158,8 @@ impl Director {
                 self.jumps = self.jumps.wrapping_add(1);
                 out.push(play(Cue::Jump, JUMP_GAIN, 0.0, pitch, 0.0));
             }
+            // Silent until the dash gets a cue.
+            GameEvent::DashStarted { .. } | GameEvent::DashEnded { .. } => {}
             GameEvent::Landed { speed } => {
                 self.combo = 0;
                 // A NaN speed is no impact: silent too.

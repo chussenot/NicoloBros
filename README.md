@@ -50,6 +50,25 @@ off a ledge, and a jump pressed just before landing happens when you land.
 
 The best score is kept for as long as the game runs; it is not saved.
 
+### Characters
+
+Pick on the title screen with Left / Right (or A / D), then press Enter.
+
+- **Nico**, the default: the original hero.
+- **Lola**: Nico's sister, a recolour that walks, runs and jumps identically.
+  Her extra is a **dash** on **C**: 0.2 s at 480 px/s (three tiles) in the
+  way she faces, flat even in the air, then a 0.5 s cooldown. A wall or a hit
+  ends it early. Nico ignores C. Details: [docs/characters.md](docs/characters.md).
+
+![Lola mid-dash, with her trail](docs/img/dash.png)
+
+Regenerate the picture (release build, any display; the same command under
+`xvfb-run -a -s "-screen 0 1280x720x24"` works headless):
+
+```sh
+./target/release/nicolo_bros --mute --autoplay --character lola --frames 50 --screenshot docs/img/dash.png
+```
+
 ### Controls
 
 | Action | Keys |
@@ -57,6 +76,8 @@ The best score is kept for as long as the game runs; it is not saved.
 | Move | Left / Right arrows, or A / D |
 | Jump (hold for higher) | Space, Z, W or Up |
 | Run (hold) | Left or right Shift, or X |
+| Dash (Lola only) | C |
+| Choose character (title) | Left / Right arrows, or A / D |
 | Start / confirm | Enter (or keypad Enter) |
 | Pause / resume | Esc or P (Enter also resumes) |
 | Mute / unmute | M |
@@ -121,6 +142,7 @@ shows `NO SOUND`.
 | `--mute` | Never open an audio device: no sound at all, and the HUD shows `MUTE`. |
 | `--start` | Begin on the playing screen instead of the title. |
 | `--autoplay` | A built-in bot plays the level, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
+| `--character NAME` | Play as `nico` (default) or `lola`, case-insensitive. The title screen still lets you change it. |
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `-h`, `--help` | Print the help. |

@@ -2,6 +2,7 @@
 //! proof that the level can be finished (statically, and by playing it).
 
 mod autopilot;
+mod characters;
 mod dash;
 mod determinism;
 mod reach;

@@ -1,0 +1,5 @@
+{"id":"nb-pv1","wave":1,"files":["src/game/tests/determinism.rs","src/game/tests/mod.rs"],"depends_on":[]}
+{"id":"nb-pv2","wave":1,"files":["docs/simulation.md"],"depends_on":[]}
+{"id":"nb-pv3","wave":1,"files":["src/audio/tests.rs"],"depends_on":[]}
+{"id":"nb-pv4","wave":2,"files":["src/game/tests/autopilot.rs"],"depends_on":["nb-pv1"]}
+{"id":"nb-pv5","wave":3,"files":["README.md"],"depends_on":["nb-pv4","nb-pv2"]}

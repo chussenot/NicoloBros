@@ -12,6 +12,14 @@ every sound is chip-tune music and effects written for the game and rendered by
 [Sonomorph](https://github.com/chussenot/sonomorph). The game uses no
 third-party art or audio assets.
 
+| Title screen | Level 1 |
+|---|---|
+| ![Title screen](docs/img/title.png) | ![The start of level 1](docs/img/play.png) |
+
+Both images are real frames from the release build, rendered headless under
+Xvfb (`--mute --frames 180` and `--mute --start --frames 600`), so they can be
+regenerated with the commands in [Command-line flags](#command-line-flags).
+
 - Window and input: [macroquad](https://github.com/not-fl3/macroquad) 0.4,
   with its own audio backend switched off.
 - Sound: Sonomorph's chip8 engine, pinned by revision in `Cargo.toml`.

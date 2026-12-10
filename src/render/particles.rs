@@ -1,0 +1,705 @@
+//! Visual feedback: particles, score popups, screen shake, flashes and the
+//! checkpoint flags' raise. Purely the frontend's state, driven by drained
+//! [`GameEvent`]s and by reading the world; it never touches the
+//! simulation. [`Feedback`] is pure and tested; [`draw`] paints it.
+
+use macroquad::prelude::{draw_rectangle, screen_height, screen_width};
+use nicolo_bros::game::world::COIN_SCORE;
+use nicolo_bros::game::{GameEvent, PlayerAnim, World};
+
+use super::camera::View;
+use super::palette::{self, faded, Rgba};
+use super::text::PixelFont;
+
+/// Never more particles than this; the oldest give way.
+pub const MAX_PARTICLES: usize = 600;
+
+/// The longest step [`Feedback::update`] takes, in seconds.
+const MAX_DT: f32 = 0.1;
+
+/// How long a checkpoint pennant takes to climb its pole, in seconds.
+pub const RAISE_SECS: f32 = 0.6;
+
+/// How a particle is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// A filled square (dust, confetti).
+    Square,
+    /// A small plus sign (sparkles).
+    Sparkle,
+}
+
+/// One particle, in world pixels and seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Particle {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    /// Downward acceleration, px/s².
+    pub gravity: f32,
+    /// Fraction of speed kept per second (1 = no drag).
+    pub drag: f32,
+    pub age: f32,
+    pub life: f32,
+    /// Side length in world pixels.
+    pub size: f32,
+    pub colour: Rgba,
+    pub shape: Shape,
+}
+
+impl Particle {
+    /// 1 when new, fading to 0 at the end of its life.
+    pub fn alpha(&self) -> f32 {
+        if self.life <= 0.0 {
+            return 0.0;
+        }
+        (1.0 - self.age / self.life).clamp(0.0, 1.0)
+    }
+}
+
+/// Floating text (stomp points, "CHECKPOINT!").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Popup {
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    pub colour: Rgba,
+    pub age: f32,
+    pub life: f32,
+}
+
+impl Popup {
+    /// Fully visible for the first 60% of its life, then fades.
+    pub fn alpha(&self) -> f32 {
+        let t = self.age / self.life.max(f32::EPSILON);
+        ((1.0 - t) / 0.4).clamp(0.0, 1.0)
+    }
+}
+
+/// A full-screen tint that fades out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Flash {
+    colour: Rgba,
+    strength: f32,
+    left: f32,
+    total: f32,
+}
+
+/// A small deterministic random source (xorshift), so effects look varied
+/// but tests are repeatable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rng(u32);
+
+impl Rng {
+    fn next(&mut self) -> u32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        x
+    }
+
+    /// Uniform in `lo..hi`.
+    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        let unit = (self.next() >> 8) as f32 / (1u32 << 24) as f32;
+        lo + (hi - lo) * unit
+    }
+}
+
+/// Everything the frontend draws that the simulation does not know about.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Feedback {
+    particles: Vec<Particle>,
+    popups: Vec<Popup>,
+    flash: Option<Flash>,
+    shake_left: f32,
+    shake_total: f32,
+    shake_strength: f32,
+    shake_offset: (f32, f32),
+    /// Checkpoints being raised: (x of the base, seconds since reached).
+    raises: Vec<(f32, f32)>,
+    /// Seconds until the next puff of skid dust.
+    dust_timer: f32,
+    rng: Rng,
+}
+
+impl Default for Feedback {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Feedback {
+    pub fn new() -> Self {
+        Self {
+            particles: Vec::new(),
+            popups: Vec::new(),
+            flash: None,
+            shake_left: 0.0,
+            shake_total: 0.0,
+            shake_strength: 0.0,
+            shake_offset: (0.0, 0.0),
+            raises: Vec::new(),
+            dust_timer: 0.0,
+            rng: Rng(0x9E37_79B9),
+        }
+    }
+
+    /// Forgets everything (a new run).
+    pub fn clear(&mut self) {
+        let rng = self.rng;
+        *self = Self::new();
+        self.rng = rng;
+    }
+
+    pub fn particles(&self) -> &[Particle] {
+        &self.particles
+    }
+
+    pub fn popups(&self) -> &[Popup] {
+        &self.popups
+    }
+
+    /// How far to move the view this frame, in world pixels.
+    pub fn shake_offset(&self) -> (f32, f32) {
+        self.shake_offset
+    }
+
+    /// The flash colour and its opacity now, if one is showing.
+    pub fn flash(&self) -> Option<(Rgba, f32)> {
+        self.flash.map(|f| {
+            let alpha = f.strength * (f.left / f.total.max(f32::EPSILON));
+            (f.colour, alpha.clamp(0.0, 1.0))
+        })
+    }
+
+    /// How far up its pole the pennant of the checkpoint at `base_x` is, 0
+    /// to 1. A checkpoint with no raise in progress is all the way up.
+    pub fn raise_progress(&self, base_x: f32) -> f32 {
+        self.raises
+            .iter()
+            .find(|(x, _)| (x - base_x).abs() < 1.0)
+            .map_or(1.0, |(_, age)| (age / RAISE_SECS).clamp(0.0, 1.0))
+    }
+
+    /// Reacts to one frame's events. `world` is the world after the frame's
+    /// steps (for the player's position); `stomp_points` is what the frame's
+    /// stomps scored (see [`stomp_points`]).
+    pub fn on_events(&mut self, events: &[GameEvent], world: Option<&World>, stomp_points: u32) {
+        let feet = world.map(|w| w.player().feet());
+        let last_stomp = events
+            .iter()
+            .rposition(|e| matches!(e, GameEvent::EnemyStomped { .. }));
+        for (i, event) in events.iter().enumerate() {
+            match *event {
+                GameEvent::Jumped => {
+                    if let Some(f) = feet {
+                        self.dust(f.x, f.y, 4, 60.0);
+                    }
+                }
+                GameEvent::Landed { speed } => {
+                    if let Some(f) = feet {
+                        if speed > 260.0 {
+                            let count = 3 + ((speed - 260.0) / 90.0) as usize;
+                            self.dust(f.x, f.y, count.min(10), 40.0 + speed * 0.12);
+                        }
+                    }
+                    if speed > 780.0 {
+                        self.shake(0.12, 2.0);
+                    }
+                }
+                GameEvent::CoinCollected { x, y } => {
+                    let gold = [
+                        palette::TEXT_GOLD,
+                        [255, 180, 40, 255],
+                        [255, 246, 170, 255],
+                    ];
+                    self.burst_sized(x, y, 8, 130.0, &gold, 3.0);
+                }
+                GameEvent::EnemyStomped { x, y } => {
+                    self.burst(x, y, 7, 150.0, &[palette::TEXT, [196, 202, 219, 255]]);
+                    if Some(i) == last_stomp && stomp_points > 0 {
+                        self.popup(x, y - 10.0, stomp_points.to_string(), palette::TEXT);
+                    }
+                }
+                GameEvent::PlayerHurt => {
+                    self.shake(0.3, 4.0);
+                    self.set_flash([255, 60, 80, 255], 0.35, 0.25);
+                    if let Some(f) = feet {
+                        self.burst(f.x, f.y - 16.0, 6, 120.0, &[[255, 110, 110, 255]]);
+                    }
+                }
+                GameEvent::PlayerDied => {
+                    self.shake(0.35, 5.0);
+                    self.set_flash([255, 255, 255, 255], 0.45, 0.3);
+                }
+                GameEvent::CheckpointReached { x, y } => {
+                    self.raises.retain(|(rx, _)| (rx - x).abs() >= 1.0);
+                    self.raises.push((x, 0.0));
+                    self.burst(
+                        x,
+                        y - 64.0,
+                        14,
+                        170.0,
+                        &[palette::TEXT_GOLD, [255, 148, 62, 255], palette::TEXT],
+                    );
+                    self.popup(x, y - 80.0, "CHECKPOINT!".to_owned(), palette::TEXT_GOLD);
+                }
+                GameEvent::LevelComplete => {
+                    if let Some(f) = feet {
+                        self.confetti(f.x, f.y - 40.0);
+                    }
+                    self.set_flash([255, 240, 180, 255], 0.4, 0.4);
+                }
+                GameEvent::GameOver => {}
+            }
+        }
+    }
+
+    /// Dust while the player skids, read from the world every frame.
+    pub fn ambient(&mut self, world: &World, dt: f32) {
+        let player = world.player();
+        if player.anim() == PlayerAnim::Skid && player.on_ground() {
+            self.dust_timer -= dt;
+            if self.dust_timer <= 0.0 {
+                self.dust_timer = 0.06;
+                let f = player.feet();
+                let back = -player.velocity().x.signum() * 6.0;
+                self.dust(f.x + back, f.y, 1, 50.0);
+            }
+        } else {
+            self.dust_timer = 0.0;
+        }
+    }
+
+    /// Advances everything by `dt` seconds (capped) and drops what is spent.
+    pub fn update(&mut self, dt: f32) {
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, MAX_DT)
+        } else {
+            0.0
+        };
+        for p in &mut self.particles {
+            p.vy += p.gravity * dt;
+            let keep = p.drag.clamp(0.0, 1.0).powf(dt);
+            p.vx *= keep;
+            p.vy *= keep;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.age += dt;
+        }
+        self.particles.retain(|p| p.age < p.life);
+        for popup in &mut self.popups {
+            popup.y -= 36.0 * dt;
+            popup.age += dt;
+        }
+        self.popups.retain(|p| p.age < p.life);
+        if let Some(flash) = &mut self.flash {
+            flash.left -= dt;
+        }
+        if self.flash.is_some_and(|f| f.left <= 0.0) {
+            self.flash = None;
+        }
+        for raise in &mut self.raises {
+            raise.1 += dt;
+        }
+        self.raises.retain(|(_, age)| *age < RAISE_SECS);
+        self.shake_left = (self.shake_left - dt).max(0.0);
+        self.shake_offset = if self.shake_left > 0.0 {
+            let amount = self.shake_strength * self.shake_left / self.shake_total.max(f32::EPSILON);
+            (
+                self.rng.range(-amount, amount).round(),
+                self.rng.range(-amount, amount).round(),
+            )
+        } else {
+            (0.0, 0.0)
+        };
+    }
+
+    fn push(&mut self, particle: Particle) {
+        if self.particles.len() >= MAX_PARTICLES {
+            self.particles.remove(0);
+        }
+        self.particles.push(particle);
+    }
+
+    fn dust(&mut self, x: f32, y: f32, count: usize, speed: f32) {
+        for _ in 0..count {
+            let vx = self.rng.range(-speed, speed);
+            let vy = self.rng.range(-speed * 0.6, -speed * 0.1);
+            let life = self.rng.range(0.25, 0.45);
+            let size = if self.rng.range(0.0, 1.0) < 0.5 {
+                4.0
+            } else {
+                2.0
+            };
+            let jitter = self.rng.range(-6.0, 6.0);
+            self.push(Particle {
+                x: x + jitter,
+                y: y - 2.0,
+                vx,
+                vy,
+                gravity: 120.0,
+                drag: 0.05,
+                age: 0.0,
+                life,
+                size,
+                colour: [236, 226, 206, 255],
+                shape: Shape::Square,
+            });
+        }
+    }
+
+    fn burst(&mut self, x: f32, y: f32, count: usize, speed: f32, colours: &[Rgba]) {
+        self.burst_sized(x, y, count, speed, colours, 2.0);
+    }
+
+    fn burst_sized(
+        &mut self,
+        x: f32,
+        y: f32,
+        count: usize,
+        speed: f32,
+        colours: &[Rgba],
+        size: f32,
+    ) {
+        for i in 0..count {
+            let angle =
+                std::f32::consts::TAU * (i as f32 + self.rng.range(0.0, 0.6)) / count as f32;
+            let v = speed * self.rng.range(0.6, 1.0);
+            let colour = colours
+                .get(i % colours.len().max(1))
+                .copied()
+                .unwrap_or(palette::TEXT);
+            let life = self.rng.range(0.35, 0.6);
+            self.push(Particle {
+                x,
+                y,
+                vx: angle.cos() * v,
+                vy: angle.sin() * v,
+                gravity: 200.0,
+                drag: 0.1,
+                age: 0.0,
+                life,
+                size,
+                colour,
+                shape: Shape::Sparkle,
+            });
+        }
+    }
+
+    fn confetti(&mut self, x: f32, y: f32) {
+        const COLOURS: [Rgba; 5] = [
+            [255, 214, 64, 255],
+            [56, 183, 168, 255],
+            [255, 148, 62, 255],
+            [150, 78, 200, 255],
+            [240, 66, 96, 255],
+        ];
+        for i in 0..60 {
+            let vx = self.rng.range(-260.0, 260.0);
+            let vy = self.rng.range(-520.0, -180.0);
+            let jitter = self.rng.range(-10.0, 10.0);
+            let life = self.rng.range(1.4, 2.4);
+            self.push(Particle {
+                x: x + jitter,
+                y,
+                vx,
+                vy,
+                gravity: 520.0,
+                drag: 0.3,
+                age: 0.0,
+                life,
+                size: 4.0,
+                colour: COLOURS[i % COLOURS.len()],
+                shape: Shape::Square,
+            });
+        }
+    }
+
+    fn popup(&mut self, x: f32, y: f32, text: String, colour: Rgba) {
+        self.popups.push(Popup {
+            x,
+            y,
+            text,
+            colour,
+            age: 0.0,
+            life: 1.0,
+        });
+    }
+
+    fn shake(&mut self, secs: f32, strength: f32) {
+        if strength >= self.shake_strength || self.shake_left <= 0.0 {
+            self.shake_strength = strength;
+        }
+        self.shake_left = self.shake_left.max(secs);
+        self.shake_total = self.shake_left;
+    }
+
+    fn set_flash(&mut self, colour: Rgba, strength: f32, secs: f32) {
+        self.flash = Some(Flash {
+            colour,
+            strength,
+            left: secs,
+            total: secs,
+        });
+    }
+}
+
+/// What a frame's stomps scored: the frame's score change less what its
+/// coins and any time bonus account for (the score moves for nothing else).
+pub fn stomp_points(score_delta: u32, events: &[GameEvent], time_bonus: u32) -> u32 {
+    let coins = events
+        .iter()
+        .filter(|e| matches!(e, GameEvent::CoinCollected { .. }))
+        .count() as u32;
+    let completed = events.iter().any(|e| matches!(e, GameEvent::LevelComplete));
+    let bonus = if completed { time_bonus } else { 0 };
+    score_delta
+        .saturating_sub(coins.saturating_mul(COIN_SCORE))
+        .saturating_sub(bonus)
+}
+
+/// Paints the particles and popups in the world, then the flash over the
+/// whole screen.
+pub fn draw(feedback: &Feedback, view: &View, font: &PixelFont) {
+    for p in feedback.particles() {
+        let (x, y) = view.to_screen(p.x, p.y);
+        let s = view.scale(p.size).max(1.0);
+        let colour = faded(p.colour, p.alpha());
+        match p.shape {
+            Shape::Square => draw_rectangle(x - s * 0.5, y - s * 0.5, s, s, colour),
+            Shape::Sparkle => {
+                draw_rectangle(x - s * 1.5, y - s * 0.5, s * 3.0, s, colour);
+                draw_rectangle(x - s * 0.5, y - s * 1.5, s, s * 3.0, colour);
+            }
+        }
+    }
+    let px = (view.zoom * 1.5).round().max(1.0);
+    for popup in feedback.popups() {
+        let (x, y) = view.to_screen(popup.x, popup.y);
+        font.draw_centered_shadowed(&popup.text, x, y, px, popup.colour, popup.alpha());
+    }
+    if let Some((colour, alpha)) = feedback.flash() {
+        draw_rectangle(
+            0.0,
+            0.0,
+            screen_width(),
+            screen_height(),
+            faded(colour, alpha),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nicolo_bros::game::{Game, Input};
+
+    fn playing_world() -> Game {
+        let mut game = Game::new();
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        game
+    }
+
+    #[test]
+    fn particles_die_at_the_end_of_their_life() {
+        let mut fx = Feedback::new();
+        fx.on_events(&[GameEvent::CoinCollected { x: 100.0, y: 100.0 }], None, 0);
+        assert_eq!(fx.particles().len(), 8);
+        let longest = fx.particles().iter().map(|p| p.life).fold(0.0, f32::max);
+        assert!(longest <= 0.6);
+        let mut t = 0.0;
+        while t < longest - 0.05 {
+            fx.update(0.05);
+            t += 0.05;
+        }
+        assert!(
+            !fx.particles().is_empty(),
+            "the longest-lived is still there"
+        );
+        fx.update(0.1);
+        assert!(fx.particles().is_empty(), "all gone after their lives");
+    }
+
+    #[test]
+    fn alpha_fades_from_one_to_zero() {
+        let mut p = Particle {
+            x: 0.0,
+            y: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            gravity: 0.0,
+            drag: 1.0,
+            age: 0.0,
+            life: 2.0,
+            size: 1.0,
+            colour: [0; 4],
+            shape: Shape::Square,
+        };
+        assert_eq!(p.alpha(), 1.0);
+        p.age = 1.0;
+        assert_eq!(p.alpha(), 0.5);
+        p.age = 3.0;
+        assert_eq!(p.alpha(), 0.0);
+    }
+
+    #[test]
+    fn particles_move_and_fall() {
+        let mut fx = Feedback::new();
+        fx.on_events(&[GameEvent::EnemyStomped { x: 0.0, y: 0.0 }], None, 0);
+        let before: Vec<Particle> = fx.particles().to_vec();
+        fx.update(0.1);
+        for (a, b) in before.iter().zip(fx.particles()) {
+            assert!((b.x, b.y) != (a.x, a.y), "it moved");
+            assert!(b.age > a.age, "it aged");
+        }
+        // A resting particle with no drag falls under its gravity.
+        let mut fx = Feedback::new();
+        fx.push(Particle {
+            x: 0.0,
+            y: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            gravity: 100.0,
+            drag: 1.0,
+            age: 0.0,
+            life: 1.0,
+            size: 1.0,
+            colour: [0; 4],
+            shape: Shape::Square,
+        });
+        fx.update(0.1);
+        assert!(fx.particles()[0].vy > 9.9 && fx.particles()[0].y > 0.0);
+    }
+
+    #[test]
+    fn the_particle_count_is_capped() {
+        let mut fx = Feedback::new();
+        let coins: Vec<GameEvent> = (0..200)
+            .map(|i| GameEvent::CoinCollected {
+                x: i as f32,
+                y: 0.0,
+            })
+            .collect();
+        fx.on_events(&coins, None, 0);
+        assert_eq!(fx.particles().len(), MAX_PARTICLES);
+    }
+
+    #[test]
+    fn one_popup_per_frame_of_stomps_on_the_last_one() {
+        let mut fx = Feedback::new();
+        let events = [
+            GameEvent::EnemyStomped { x: 10.0, y: 50.0 },
+            GameEvent::EnemyStomped { x: 90.0, y: 50.0 },
+        ];
+        fx.on_events(&events, None, 300);
+        assert_eq!(fx.popups().len(), 1);
+        assert_eq!(fx.popups()[0].text, "300");
+        assert_eq!(fx.popups()[0].x, 90.0);
+        let before = fx.popups()[0].y;
+        fx.update(0.05);
+        assert!(fx.popups()[0].y < before, "popups rise");
+        for _ in 0..20 {
+            fx.update(0.05);
+        }
+        assert!(fx.popups().is_empty(), "and expire after a second");
+    }
+
+    #[test]
+    fn stomp_points_subtract_coins_and_bonus() {
+        let stomp = GameEvent::EnemyStomped { x: 0.0, y: 0.0 };
+        let coin = GameEvent::CoinCollected { x: 0.0, y: 0.0 };
+        assert_eq!(stomp_points(100, &[stomp], 0), 100);
+        assert_eq!(stomp_points(250, &[stomp, coin], 0), 200);
+        assert_eq!(stomp_points(50, &[coin], 0), 0);
+        assert_eq!(
+            stomp_points(1100, &[stomp, GameEvent::LevelComplete], 1000),
+            100
+        );
+        assert_eq!(stomp_points(0, &[coin, coin], 0), 0, "never underflows");
+    }
+
+    #[test]
+    fn hurt_shakes_and_flashes_then_settles() {
+        let mut fx = Feedback::new();
+        fx.on_events(&[GameEvent::PlayerHurt], None, 0);
+        assert!(fx.flash().is_some());
+        let mut moved = false;
+        for _ in 0..10 {
+            fx.update(0.01);
+            moved |= fx.shake_offset() != (0.0, 0.0);
+        }
+        assert!(moved, "the view shook");
+        for _ in 0..10 {
+            fx.update(0.05);
+        }
+        assert_eq!(fx.shake_offset(), (0.0, 0.0));
+        assert!(fx.flash().is_none());
+    }
+
+    #[test]
+    fn a_reached_checkpoint_raises_its_pennant_over_time() {
+        let mut fx = Feedback::new();
+        assert_eq!(fx.raise_progress(500.0), 1.0, "unknown: already up");
+        fx.on_events(
+            &[GameEvent::CheckpointReached { x: 500.0, y: 512.0 }],
+            None,
+            0,
+        );
+        assert_eq!(fx.raise_progress(500.0), 0.0);
+        for _ in 0..6 {
+            fx.update(RAISE_SECS / 12.0);
+        }
+        let half = fx.raise_progress(500.0);
+        assert!(half > 0.45 && half < 0.55, "{half}");
+        for _ in 0..12 {
+            fx.update(RAISE_SECS / 12.0);
+        }
+        assert_eq!(fx.raise_progress(500.0), 1.0);
+        assert_eq!(fx.popups()[0].text, "CHECKPOINT!");
+    }
+
+    #[test]
+    fn landing_dust_needs_a_real_fall() {
+        let game = playing_world();
+        let world = game.world();
+        let mut fx = Feedback::new();
+        fx.on_events(&[GameEvent::Landed { speed: 100.0 }], world, 0);
+        assert!(fx.particles().is_empty(), "a hop raises no dust");
+        fx.on_events(&[GameEvent::Landed { speed: 900.0 }], world, 0);
+        assert!(fx.particles().len() >= 5);
+        let feet = world.map(|w| w.player().feet()).expect("playing");
+        assert!(fx.particles().iter().all(|p| (p.x - feet.x).abs() < 8.0));
+    }
+
+    #[test]
+    fn clear_forgets_everything() {
+        let mut fx = Feedback::new();
+        fx.on_events(
+            &[
+                GameEvent::PlayerHurt,
+                GameEvent::CoinCollected { x: 0.0, y: 0.0 },
+            ],
+            None,
+            0,
+        );
+        fx.clear();
+        assert!(fx.particles().is_empty() && fx.flash().is_none());
+    }
+
+    #[test]
+    fn bad_time_steps_change_nothing() {
+        let mut fx = Feedback::new();
+        fx.on_events(&[GameEvent::CoinCollected { x: 0.0, y: 0.0 }], None, 0);
+        let before = fx.clone();
+        fx.update(f32::NAN);
+        fx.update(-1.0);
+        assert_eq!(fx.particles(), before.particles());
+    }
+}

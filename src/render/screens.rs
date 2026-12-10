@@ -1,0 +1,321 @@
+//! Menus and overlays: the title, pause, victory and game-over screens.
+//! They read the game and draw; the keys they mention are handled in
+//! [`super::input`].
+
+use macroquad::prelude::{draw_rectangle, WHITE};
+use nicolo_bros::game::World;
+
+use super::hud::{padded, ui_scale};
+use super::palette::{self, faded, to_color, Rgba};
+use super::sprites::Sprites;
+use super::text::PixelFont;
+
+/// What the title screen needs besides the backdrop.
+pub struct TitleInfo {
+    pub high_score: u32,
+    /// Seconds since the program started (animation).
+    pub secs: f32,
+}
+
+/// How far a counter shows `total`, `secs` into a `duration`-second tally.
+pub fn tally(total: u32, secs: f32, duration: f32) -> u32 {
+    if !secs.is_finite() || duration <= 0.0 {
+        return total;
+    }
+    let t = (secs / duration).clamp(0.0, 1.0);
+    (total as f32 * t).round() as u32
+}
+
+/// On for half of every `period` seconds.
+pub fn blink(secs: f32, period: f32) -> bool {
+    period > 0.0 && (secs / period).rem_euclid(1.0) < 0.5
+}
+
+/// Darkens the whole screen.
+fn dim(w: f32, h: f32, alpha: f32) {
+    draw_rectangle(0.0, 0.0, w, h, faded([12, 14, 34, 255], alpha));
+}
+
+/// A framed panel centred on (`cx`, `cy`).
+fn panel(cx: f32, cy: f32, w: f32, h: f32, u: f32) {
+    let x = (cx - w * 0.5).round();
+    let y = (cy - h * 0.5).round();
+    let border = (4.0 * u).round().max(1.0);
+    draw_rectangle(
+        x - border,
+        y - border,
+        w + border * 2.0,
+        h + border * 2.0,
+        to_color([236, 226, 206, 255]),
+    );
+    draw_rectangle(x, y, w, h, to_color([30, 32, 58, 240]));
+    draw_rectangle(x, y + h - border, w, border, to_color([20, 22, 40, 255]));
+}
+
+/// A line of text centred on `cx`.
+fn centred(font: &PixelFont, text: &str, cx: f32, y: f32, px: f32, colour: Rgba) {
+    font.draw_centered_shadowed(text, cx, y, px, colour, 1.0);
+}
+
+/// The title: logo, the cast, the prompt and the controls, over the level
+/// scrolling past (drawn by the caller).
+pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32, h: f32) {
+    let u = ui_scale(h);
+    let cx = w * 0.5;
+    dim(w, h, 0.25);
+
+    // Logo: two colours, each letter bobbing a little out of step.
+    let px = (10.0 * u).round();
+    let logo = "NICOLO BROS";
+    let logo_w = PixelFont::width(logo, px);
+    let mut x = cx - logo_w * 0.5;
+    let top = (110.0 * u).round();
+    for (i, ch) in logo.chars().enumerate() {
+        let bob = ((info.secs * 3.0 + i as f32 * 0.55).sin() * px * 0.6).round();
+        let colour = if i < 6 {
+            palette::TEXT_GOLD
+        } else {
+            [96, 232, 210, 255]
+        };
+        font.draw_outlined(
+            &ch.to_string(),
+            x,
+            top + bob,
+            px,
+            colour,
+            palette::TEXT_SHADOW,
+        );
+        x += 6.0 * px;
+    }
+    let tag_px = (3.0 * u).round();
+    centred(
+        font,
+        "A TINY ADVENTURE IN PIXELS",
+        cx,
+        top + 7.0 * px + 34.0 * u,
+        tag_px,
+        palette::TEXT,
+    );
+
+    // The cast, standing on a line.
+    let cast_px = (5.0 * u).round();
+    let ground = (440.0 * u).round();
+    let tick = (info.secs * 120.0) as u64;
+    let hero = &sprites.hero_walk[super::entities::cycle(tick, 10, 4, 0)];
+    let walker = &sprites.walker[super::entities::cycle(tick, 14, 2, 0)];
+    let hopper = if super::entities::cycle(tick, 50, 3, 0) == 1 {
+        &sprites.hopper_crouch
+    } else {
+        &sprites.hopper_idle
+    };
+    let coin = &sprites.coin[[0, 1, 2, 1][super::entities::cycle(tick, 8, 4, 0)]];
+    let spacing = 130.0 * u;
+    let items = [hero, coin, walker, hopper];
+    let start = cx - spacing * 1.5;
+    for (i, sprite) in items.iter().enumerate() {
+        let sx = start + spacing * i as f32 - sprite.w * cast_px * 0.5;
+        let lift = if i == 1 { 10.0 * cast_px * 0.4 } else { 0.0 };
+        sprite.draw_screen(sx, ground - sprite.h * cast_px - lift, cast_px, WHITE);
+    }
+    draw_rectangle(
+        start - 90.0 * u,
+        ground,
+        spacing * 3.0 + 180.0 * u,
+        (4.0 * u).round(),
+        to_color([26, 28, 44, 160]),
+    );
+
+    if blink(info.secs, 1.0) {
+        centred(
+            font,
+            "PRESS ENTER TO START",
+            cx,
+            ground + 44.0 * u,
+            (4.0 * u).round(),
+            palette::TEXT,
+        );
+    }
+
+    let small = (2.0 * u).round().max(1.0);
+    draw_rectangle(
+        0.0,
+        h - 84.0 * u,
+        w,
+        84.0 * u,
+        faded([12, 14, 34, 255], 0.55),
+    );
+    let lines = [
+        "ARROWS OR A D: MOVE    SPACE Z W UP: JUMP    SHIFT OR X: RUN",
+        "ESC OR P: PAUSE    M: MUTE    - =: VOLUME    ESC: QUIT",
+    ];
+    let mut y = h - 70.0 * u;
+    for line in lines {
+        centred(font, line, cx, y, small, palette::TEXT_DIM);
+        y += 22.0 * u;
+    }
+    if info.high_score > 0 {
+        let best = format!("BEST {}", padded(info.high_score, 6));
+        let bx = w - 20.0 * u - PixelFont::width(&best, tag_px);
+        font.draw_shadowed(&best, bx, 20.0 * u, tag_px, palette::TEXT_GOLD, 1.0);
+    }
+}
+
+/// The pause overlay.
+pub fn draw_pause(font: &PixelFont, w: f32, h: f32) {
+    let u = ui_scale(h);
+    dim(w, h, 0.45);
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    panel(cx, cy, 520.0 * u, 200.0 * u, u);
+    centred(
+        font,
+        "PAUSED",
+        cx,
+        cy - 70.0 * u,
+        (7.0 * u).round(),
+        palette::TEXT,
+    );
+    let small = (3.0 * u).round();
+    centred(
+        font,
+        "ENTER OR ESC: RESUME",
+        cx,
+        cy + 10.0 * u,
+        small,
+        palette::TEXT_GOLD,
+    );
+    centred(
+        font,
+        "M: MUTE    - =: VOLUME",
+        cx,
+        cy + 48.0 * u,
+        small,
+        palette::TEXT_DIM,
+    );
+}
+
+/// The victory screen: the score with the time bonus counting in.
+pub fn draw_victory(font: &PixelFont, world: &World, high_score: u32, since: f32, w: f32, h: f32) {
+    let u = ui_scale(h);
+    dim(w, h, (since / 0.4).clamp(0.0, 1.0) * 0.4);
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    panel(cx, cy, 600.0 * u, 330.0 * u, u);
+    centred(
+        font,
+        "LEVEL CLEAR!",
+        cx,
+        cy - 135.0 * u,
+        (7.0 * u).round(),
+        palette::TEXT_GOLD,
+    );
+
+    let px = (3.0 * u).round();
+    let bonus = world.time_bonus();
+    let counted = tally(bonus, since - 0.6, 1.2);
+    let score = world.score().saturating_sub(bonus) + counted;
+    let rows = [
+        ("COINS", padded(world.coin_count(), 2), palette::TEXT),
+        ("TIME BONUS", format!("+{counted}"), palette::TEXT),
+        ("SCORE", padded(score, 6), palette::TEXT_GOLD),
+        ("BEST", padded(high_score.max(score), 6), palette::TEXT_DIM),
+    ];
+    let left = cx - 210.0 * u;
+    let right = cx + 210.0 * u;
+    let mut y = cy - 50.0 * u;
+    for (label, value, colour) in rows {
+        font.draw_shadowed(label, left, y, px, palette::TEXT_DIM, 1.0);
+        font.draw_shadowed(
+            &value,
+            right - PixelFont::width(&value, px),
+            y,
+            px,
+            colour,
+            1.0,
+        );
+        y += 38.0 * u;
+    }
+    if since > 2.0 && blink(since, 1.0) {
+        centred(
+            font,
+            "PRESS ENTER",
+            cx,
+            cy + 115.0 * u,
+            (3.0 * u).round(),
+            palette::TEXT,
+        );
+    }
+}
+
+/// The game-over screen.
+pub fn draw_game_over(
+    font: &PixelFont,
+    world: &World,
+    high_score: u32,
+    since: f32,
+    w: f32,
+    h: f32,
+) {
+    let u = ui_scale(h);
+    dim(w, h, (since / 0.6).clamp(0.0, 1.0) * 0.6);
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    panel(cx, cy, 660.0 * u, 260.0 * u, u);
+    centred(
+        font,
+        "GAME OVER",
+        cx,
+        cy - 100.0 * u,
+        (8.0 * u).round(),
+        palette::TEXT_WARN,
+    );
+    let px = (3.0 * u).round();
+    let left = cx - 210.0 * u;
+    let right = cx + 210.0 * u;
+    let rows = [
+        ("SCORE", padded(world.score(), 6), palette::TEXT),
+        ("BEST", padded(high_score, 6), palette::TEXT_DIM),
+    ];
+    let mut y = cy - 20.0 * u;
+    for (label, value, colour) in rows {
+        font.draw_shadowed(label, left, y, px, palette::TEXT_DIM, 1.0);
+        font.draw_shadowed(
+            &value,
+            right - PixelFont::width(&value, px),
+            y,
+            px,
+            colour,
+            1.0,
+        );
+        y += 38.0 * u;
+    }
+    if since > 1.0 {
+        centred(
+            font,
+            "ENTER: TRY AGAIN    ESC: TITLE",
+            cx,
+            cy + 80.0 * u,
+            px,
+            palette::TEXT_GOLD,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tally_counts_up_and_stops_at_the_total() {
+        assert_eq!(tally(1000, -1.0, 1.0), 0);
+        assert_eq!(tally(1000, 0.0, 1.0), 0);
+        assert_eq!(tally(1000, 0.5, 1.0), 500);
+        assert_eq!(tally(1000, 9.0, 1.0), 1000);
+        assert_eq!(tally(1000, f32::NAN, 1.0), 1000);
+        assert_eq!(tally(1000, 0.3, 0.0), 1000);
+    }
+
+    #[test]
+    fn blink_is_on_half_the_time() {
+        let on = (0..100).filter(|i| blink(*i as f32 * 0.01, 1.0)).count();
+        assert_eq!(on, 50);
+        assert!(!blink(0.2, 0.0));
+    }
+}

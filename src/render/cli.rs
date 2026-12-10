@@ -1,0 +1,210 @@
+//! Command-line options. Parsed by hand from `std::env::args`: four flags do
+//! not need a dependency.
+
+use std::path::PathBuf;
+
+/// What the player (or a headless check) asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// No sound device is opened at all (`Audio::silent`).
+    pub mute: bool,
+    /// Quit after this many rendered frames. Each such frame advances the
+    /// game by exactly 1/60 s, so a run is the same on any machine.
+    pub frames: Option<u64>,
+    /// With `frames`: save the last frame here as a PNG.
+    pub screenshot: Option<PathBuf>,
+    /// Begin on the Playing screen instead of the title.
+    pub start: bool,
+}
+
+/// What to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Run(Options),
+    Help,
+}
+
+/// A command line that does not parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliError {
+    Unknown(String),
+    MissingValue(&'static str),
+    BadFrames(String),
+    ScreenshotNeedsFrames,
+}
+
+impl std::fmt::Display for CliError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CliError::Unknown(arg) => write!(f, "unknown argument {arg:?}"),
+            CliError::MissingValue(flag) => write!(f, "{flag} needs a value"),
+            CliError::BadFrames(value) => {
+                write!(
+                    f,
+                    "--frames wants a whole number of at least 1, not {value:?}"
+                )
+            }
+            CliError::ScreenshotNeedsFrames => {
+                write!(
+                    f,
+                    "--screenshot needs --frames (the frame to save is the last one)"
+                )
+            }
+        }
+    }
+}
+
+/// The help text.
+pub const USAGE: &str = "\
+NicoloBros: an original 2D side-scrolling platformer.
+
+USAGE:
+    nicolo_bros [OPTIONS]
+
+OPTIONS:
+    --mute               Never open an audio device (no sound at all)
+    --start              Begin on the Playing screen instead of the title
+    --frames N           Quit after N frames; each advances the game 1/60 s
+    --screenshot PATH    With --frames: save the last frame as a PNG
+    -h, --help           Print this help
+
+CONTROLS:
+    Left/Right, A/D      Move            Shift or X        Run
+    Space, Z, W, Up      Jump            Enter             Start / confirm
+    Esc or P             Pause           M                 Mute
+    - and =              Volume down / up
+";
+
+/// Parses the arguments after the program name.
+pub fn parse<I>(args: I) -> Result<Command, CliError>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut options = Options::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => {
+                (flag.to_owned(), Some(value.to_owned()))
+            }
+            _ => (arg.clone(), None),
+        };
+        match flag.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--mute" if inline.is_none() => options.mute = true,
+            "--start" if inline.is_none() => options.start = true,
+            "--frames" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--frames"))?;
+                let frames = value
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or(CliError::BadFrames(value))?;
+                options.frames = Some(frames);
+            }
+            "--screenshot" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|v| !v.is_empty())
+                    .ok_or(CliError::MissingValue("--screenshot"))?;
+                options.screenshot = Some(PathBuf::from(value));
+            }
+            _ => return Err(CliError::Unknown(arg)),
+        }
+    }
+    if options.screenshot.is_some() && options.frames.is_none() {
+        return Err(CliError::ScreenshotNeedsFrames);
+    }
+    Ok(Command::Run(options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn no_arguments_is_a_normal_run() {
+        assert_eq!(parse(args(&[])), Ok(Command::Run(Options::default())));
+    }
+
+    #[test]
+    fn every_flag_parses_in_both_spellings() {
+        let expected = Options {
+            mute: true,
+            frames: Some(240),
+            screenshot: Some(PathBuf::from("/tmp/x.png")),
+            start: true,
+        };
+        let spaced = args(&[
+            "--mute",
+            "--frames",
+            "240",
+            "--start",
+            "--screenshot",
+            "/tmp/x.png",
+        ]);
+        assert_eq!(parse(spaced), Ok(Command::Run(expected.clone())));
+        let joined = args(&[
+            "--start",
+            "--frames=240",
+            "--screenshot=/tmp/x.png",
+            "--mute",
+        ]);
+        assert_eq!(parse(joined), Ok(Command::Run(expected)));
+    }
+
+    #[test]
+    fn help_wins() {
+        assert_eq!(parse(args(&["--mute", "-h"])), Ok(Command::Help));
+        assert_eq!(parse(args(&["--help"])), Ok(Command::Help));
+    }
+
+    #[test]
+    fn bad_input_is_an_error_not_a_panic() {
+        assert_eq!(
+            parse(args(&["--fly"])),
+            Err(CliError::Unknown("--fly".into()))
+        );
+        assert_eq!(
+            parse(args(&["--mute=yes"])),
+            Err(CliError::Unknown("--mute=yes".into()))
+        );
+        assert_eq!(
+            parse(args(&["--frames"])),
+            Err(CliError::MissingValue("--frames"))
+        );
+        assert_eq!(
+            parse(args(&["--frames", "lots"])),
+            Err(CliError::BadFrames("lots".into()))
+        );
+        assert_eq!(
+            parse(args(&["--frames", "0"])),
+            Err(CliError::BadFrames("0".into()))
+        );
+        assert_eq!(
+            parse(args(&["--frames", "-3"])),
+            Err(CliError::BadFrames("-3".into()))
+        );
+        assert_eq!(
+            parse(args(&["--screenshot"])),
+            Err(CliError::MissingValue("--screenshot"))
+        );
+        assert_eq!(
+            parse(args(&["--screenshot", "a.png"])),
+            Err(CliError::ScreenshotNeedsFrames)
+        );
+    }
+
+    #[test]
+    fn errors_explain_themselves() {
+        let text = CliError::ScreenshotNeedsFrames.to_string();
+        assert!(text.contains("--frames"));
+        assert!(USAGE.contains("--screenshot"));
+    }
+}

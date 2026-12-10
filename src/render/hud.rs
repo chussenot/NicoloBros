@@ -1,0 +1,198 @@
+//! The heads-up display: score, coins, lives, hearts, time left and sound.
+
+use macroquad::prelude::{draw_rectangle, WHITE};
+use nicolo_bros::game::World;
+
+use super::palette::{self, to_color, Rgba};
+use super::sprites::Sprites;
+use super::text::PixelFont;
+
+/// What the HUD shows about sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundStatus {
+    pub muted: bool,
+    /// No device (or built without sound): nothing can be heard.
+    pub silent: bool,
+    /// 0 to 1.
+    pub volume: f32,
+}
+
+/// Seconds left under which the timer turns red, and then blinks.
+const TIME_LOW: u32 = 60;
+const TIME_CRITICAL: u32 = 20;
+
+/// A number padded with zeros to `width` digits.
+pub fn padded(value: u32, width: usize) -> String {
+    format!("{value:0width$}")
+}
+
+/// How many of `bars` volume bars are lit at `volume` (0 to 1).
+pub fn lit_bars(volume: f32, bars: usize) -> usize {
+    if !volume.is_finite() {
+        return 0;
+    }
+    ((volume.clamp(0.0, 1.0) * bars as f32) + 0.01).floor() as usize
+}
+
+/// The HUD scale: 1 at 720 px tall.
+pub fn ui_scale(screen_h: f32) -> f32 {
+    (screen_h / 720.0).max(0.5)
+}
+
+/// Draws the HUD strip across the top of the screen.
+pub fn draw(
+    world: &World,
+    sound: SoundStatus,
+    sprites: &Sprites,
+    font: &PixelFont,
+    screen_w: f32,
+    screen_h: f32,
+    blink: bool,
+) {
+    let u = ui_scale(screen_h);
+    let bar_h = (54.0 * u).round();
+    draw_rectangle(0.0, 0.0, screen_w, bar_h, to_color(palette::PANEL));
+    draw_rectangle(
+        0.0,
+        bar_h,
+        screen_w,
+        (3.0 * u).round(),
+        to_color([26, 28, 44, 120]),
+    );
+
+    let px = (3.0 * u).round().max(1.0);
+    let text_y = ((bar_h - PixelFont::height(px)) * 0.5).round();
+    let mid = bar_h * 0.5;
+    let mut x = (20.0 * u).round();
+
+    // Score.
+    font.draw_shadowed("SCORE", x, text_y, px, palette::TEXT_DIM, 1.0);
+    x += PixelFont::width("SCORE ", px);
+    font.draw_shadowed(&padded(world.score(), 6), x, text_y, px, palette::TEXT, 1.0);
+    x += PixelFont::width("000000", px) + 36.0 * u;
+
+    // Coins.
+    let icon_px = (2.0 * u).round().max(1.0);
+    let coin = &sprites.coin[0];
+    coin.draw_screen(x, mid - coin.h * icon_px * 0.5, icon_px, WHITE);
+    x += coin.w * icon_px + 6.0 * u;
+    let coins = format!("×{}", padded(world.coin_count(), 2));
+    font.draw_shadowed(&coins, x, text_y, px, palette::TEXT_GOLD, 1.0);
+    x += PixelFont::width(&coins, px) + 36.0 * u;
+
+    // Lives.
+    let life_px = (3.0 * u).round().max(1.0);
+    let life = &sprites.life;
+    life.draw_screen(x, mid - life.h * life_px * 0.5, life_px, WHITE);
+    x += life.w * life_px + 6.0 * u;
+    let lives = format!("×{}", world.lives());
+    font.draw_shadowed(&lives, x, text_y, px, palette::TEXT, 1.0);
+    x += PixelFont::width(&lives, px) + 36.0 * u;
+
+    // Hearts.
+    for i in 0..world.max_hearts() {
+        let heart = if i < world.hearts() {
+            &sprites.heart_full
+        } else {
+            &sprites.heart_empty
+        };
+        heart.draw_screen(x, mid - heart.h * life_px * 0.5, life_px, WHITE);
+        x += heart.w * life_px + 4.0 * u;
+    }
+
+    // Sound, at the right edge.
+    let right = screen_w - 20.0 * u;
+    let bars = 5;
+    let bar_w = (4.0 * u).round().max(1.0);
+    let gap = (3.0 * u).round().max(1.0);
+    let bars_w = bars as f32 * (bar_w + gap) - gap;
+    let bars_x = right - bars_w;
+    let lit = if sound.muted || sound.silent {
+        0
+    } else {
+        lit_bars(sound.volume, bars)
+    };
+    for i in 0..bars {
+        let h = ((6.0 + 3.0 * i as f32) * u).round();
+        let colour: Rgba = if i < lit {
+            palette::TEXT
+        } else {
+            [96, 104, 136, 255]
+        };
+        draw_rectangle(
+            bars_x + i as f32 * (bar_w + gap),
+            mid + 9.0 * u - h,
+            bar_w,
+            h,
+            to_color(colour),
+        );
+    }
+    let speaker = if sound.muted || sound.silent {
+        &sprites.speaker_off
+    } else {
+        &sprites.speaker_on
+    };
+    let speaker_x = bars_x - speaker.w * life_px - 8.0 * u;
+    speaker.draw_screen(speaker_x, mid - speaker.h * life_px * 0.5, life_px, WHITE);
+    let label = if sound.muted {
+        "MUTE"
+    } else if sound.silent {
+        "NO SOUND"
+    } else {
+        ""
+    };
+    let mut time_right = speaker_x - 28.0 * u;
+    if !label.is_empty() {
+        let small = (2.0 * u).round().max(1.0);
+        let lx = speaker_x - 10.0 * u - PixelFont::width(label, small);
+        let ly = mid - PixelFont::height(small) * 0.5;
+        font.draw_shadowed(label, lx, ly, small, palette::TEXT_DIM, 1.0);
+        time_right = lx - 24.0 * u;
+    }
+
+    // Time, left of the sound.
+    let secs = world.time_left_secs();
+    let time = padded(secs, 3);
+    let time_x = time_right - PixelFont::width(&time, px);
+    let colour = if secs <= TIME_LOW {
+        palette::TEXT_WARN
+    } else {
+        palette::TEXT
+    };
+    let visible = !(secs <= TIME_CRITICAL && blink);
+    if visible {
+        font.draw_shadowed(&time, time_x, text_y, px, colour, 1.0);
+    }
+    let label_x = time_x - PixelFont::width("TIME ", px);
+    font.draw_shadowed("TIME", label_x, text_y, px, palette::TEXT_DIM, 1.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_zero_padded() {
+        assert_eq!(padded(1230, 6), "001230");
+        assert_eq!(padded(7, 2), "07");
+        assert_eq!(padded(1_234_567, 6), "1234567", "never truncated");
+    }
+
+    #[test]
+    fn volume_lights_bars_in_fifths() {
+        assert_eq!(lit_bars(0.0, 5), 0);
+        assert_eq!(lit_bars(0.2, 5), 1);
+        assert_eq!(lit_bars(0.8, 5), 4);
+        assert_eq!(lit_bars(0.7999999, 5), 4, "rounding error still lights it");
+        assert_eq!(lit_bars(1.0, 5), 5);
+        assert_eq!(lit_bars(3.0, 5), 5);
+        assert_eq!(lit_bars(f32::NAN, 5), 0);
+    }
+
+    #[test]
+    fn ui_scale_follows_the_window_height() {
+        assert_eq!(ui_scale(720.0), 1.0);
+        assert_eq!(ui_scale(1440.0), 2.0);
+        assert_eq!(ui_scale(100.0), 0.5);
+    }
+}

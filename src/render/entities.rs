@@ -1,0 +1,242 @@
+//! Everything in the level that is not a tile: the goal, checkpoints, coins,
+//! enemies and the hero. Reads the world; changes nothing.
+
+use macroquad::prelude::{draw_rectangle, Color, WHITE};
+use nicolo_bros::game::world::{CHECKPOINT_H, GOAL_H};
+use nicolo_bros::game::{Enemy, EnemyKind, EnemyState, Facing, Player, PlayerAnim, World};
+
+use super::art::ART_PX;
+use super::camera::View;
+use super::palette::{faded, to_color, Rgba};
+use super::particles::Feedback;
+use super::sprites::{Sprite, Sprites};
+
+const POLE_DARK: Rgba = [26, 28, 44, 255];
+const POLE_LIGHT: Rgba = [214, 220, 232, 255];
+const KNOB: Rgba = [255, 214, 64, 255];
+
+/// Which frame of an `n`-frame loop to show at `tick`, `ticks_per_frame`
+/// steps a frame, offset by `phase`.
+pub fn cycle(tick: u64, ticks_per_frame: u64, n: usize, phase: u64) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    (((tick + phase) / ticks_per_frame.max(1)) % n as u64) as usize
+}
+
+/// Draws the level's objects, back to front.
+pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) {
+    let tick = world.tick();
+    draw_goal(world, view, sprites, tick);
+    draw_checkpoints(world, view, sprites, feedback, tick);
+    draw_coins(world, view, sprites, tick);
+    for enemy in world.enemies() {
+        draw_enemy(enemy, view, sprites, tick);
+    }
+    draw_player(world.player(), view, sprites, tick);
+}
+
+/// A pole from `base_y` up `height` world pixels at `x`, outlined.
+fn draw_pole(view: &View, x: f32, base_y: f32, height: f32, width: f32) {
+    let (ox0, oy0) = view.to_screen(x - width * 0.5 - ART_PX, base_y - height);
+    let (ox1, oy1) = view.to_screen(x + width * 0.5 + ART_PX, base_y);
+    draw_rectangle(ox0, oy0, ox1 - ox0, oy1 - oy0, to_color(POLE_DARK));
+    let (ix0, iy0) = view.to_screen(x - width * 0.5, base_y - height + ART_PX);
+    let (ix1, iy1) = view.to_screen(x + width * 0.5, base_y);
+    draw_rectangle(ix0, iy0, ix1 - ix0, iy1 - iy0, to_color(POLE_LIGHT));
+}
+
+fn draw_goal(world: &World, view: &View, sprites: &Sprites, tick: u64) {
+    let Some(goal) = world.goal() else {
+        return;
+    };
+    let base = goal.base();
+    // Stone footing.
+    let (bx0, by0) = view.to_screen(base.x - 10.0, base.y - 8.0);
+    let (bx1, by1) = view.to_screen(base.x + 10.0, base.y);
+    draw_rectangle(bx0, by0, bx1 - bx0, by1 - by0, to_color(POLE_DARK));
+    let (bx0, by0) = view.to_screen(base.x - 8.0, base.y - 6.0);
+    let (bx1, by1) = view.to_screen(base.x + 8.0, base.y);
+    draw_rectangle(
+        bx0,
+        by0,
+        bx1 - bx0,
+        by1 - by0,
+        to_color([112, 122, 150, 255]),
+    );
+
+    let top = base.y - GOAL_H;
+    draw_pole(view, base.x, base.y - 6.0, GOAL_H - 10.0, 4.0);
+    let banner = &sprites.goal_banner[cycle(tick, 18, 2, 0)];
+    banner.draw_world(view, base.x + 3.0, top + 14.0, false, WHITE);
+    let (orb_w, orb_h) = sprites.goal_orb.world_size();
+    sprites
+        .goal_orb
+        .draw_world(view, base.x - orb_w * 0.5, top - orb_h + 6.0, false, WHITE);
+}
+
+fn draw_checkpoints(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback, tick: u64) {
+    for checkpoint in world.checkpoints() {
+        let base = checkpoint.base();
+        draw_pole(view, base.x, base.y, CHECKPOINT_H - 4.0, 2.0);
+        let (kx0, ky0) = view.to_screen(base.x - 3.0, base.y - CHECKPOINT_H - 2.0);
+        let (kx1, ky1) = view.to_screen(base.x + 3.0, base.y - CHECKPOINT_H + 4.0);
+        draw_rectangle(kx0, ky0, kx1 - kx0, ky1 - ky0, to_color(KNOB));
+
+        let low = base.y - 22.0;
+        let high = base.y - CHECKPOINT_H + 2.0;
+        if checkpoint.activated() {
+            let t = feedback.raise_progress(base.x);
+            let eased = 1.0 - (1.0 - t) * (1.0 - t);
+            let y = low + (high - low) * eased;
+            let cloth = &sprites.pennant_on[cycle(tick, 14, 2, 0)];
+            cloth.draw_world(view, base.x + 2.0, y, false, WHITE);
+        } else {
+            sprites
+                .pennant_off
+                .draw_world(view, base.x + 2.0, low, false, WHITE);
+        }
+    }
+}
+
+fn draw_coins(world: &World, view: &View, sprites: &Sprites, tick: u64) {
+    let (view_w, _) = view.world_size();
+    for (i, coin) in world.coins().iter().enumerate() {
+        if coin.collected() {
+            continue;
+        }
+        let c = coin.center();
+        if c.x < view.left - 32.0 || c.x > view.left + view_w + 32.0 {
+            continue;
+        }
+        // Spin: face, three-quarter, edge, three-quarter mirrored.
+        let step = cycle(tick, 7, 4, i as u64 * 5);
+        let (frame, flip) = match step {
+            0 => (0, false),
+            1 => (1, false),
+            2 => (2, false),
+            _ => (1, true),
+        };
+        let phase = (tick as f32 / 120.0) * 3.0 + i as f32 * 0.7;
+        let bob = (phase.sin() * 2.0).round();
+        let sprite = &sprites.coin[frame];
+        let (_, h) = sprite.world_size();
+        sprite.draw_at_feet(view, c.x, c.y + h * 0.5 + bob, flip, WHITE);
+    }
+}
+
+fn flip_for(facing: Facing) -> bool {
+    facing == Facing::Left
+}
+
+fn draw_enemy(enemy: &Enemy, view: &View, sprites: &Sprites, tick: u64) {
+    let feet = enemy.feet();
+    let (view_w, _) = view.world_size();
+    if feet.x < view.left - 64.0 || feet.x > view.left + view_w + 64.0 {
+        return;
+    }
+    let flip = flip_for(enemy.facing());
+    // Squashed enemies blink away over the last part of their squash.
+    let alpha = match enemy.squash_progress() {
+        Some(p) if p > 0.6 && cycle(tick, 4, 2, 0) == 1 => 0.25,
+        _ => 1.0,
+    };
+    let colour = faded([255, 255, 255, 255], alpha);
+    match enemy.kind() {
+        EnemyKind::Walker => {
+            let sprite = match enemy.state() {
+                EnemyState::Squashed { .. } => &sprites.walker_flat,
+                EnemyState::Dormant => &sprites.walker[0],
+                _ => &sprites.walker[cycle(tick, 12, 2, u64::from(enemy.id()) * 3)],
+            };
+            sprite.draw_at_feet(view, feet.x, feet.y, flip, colour);
+        }
+        EnemyKind::Hopper => draw_hopper(enemy, view, sprites, feet.x, feet.y, flip, colour),
+    }
+}
+
+fn draw_hopper(
+    enemy: &Enemy,
+    view: &View,
+    sprites: &Sprites,
+    x: f32,
+    y: f32,
+    flip: bool,
+    colour: Color,
+) {
+    match enemy.state() {
+        EnemyState::Squashed { .. } => sprites.hopper_flat.draw_at_feet(view, x, y, flip, colour),
+        EnemyState::Hopping => sprites.hopper_air.draw_at_feet(view, x, y, flip, colour),
+        EnemyState::Crouching { .. } => {
+            // The telegraph: squeezing down and out, then trembling.
+            let p = enemy.crouch_progress().unwrap_or(0.0);
+            let sy = 1.0 - 0.22 * p;
+            let sx = 1.0 + 0.12 * p;
+            // Trembles a pixel side to side in the last part of the crouch.
+            let jitter = if p > 0.6 && ((p * 40.0) as u32) % 2 == 0 {
+                -1.0
+            } else if p > 0.6 {
+                1.0
+            } else {
+                0.0
+            };
+            sprites
+                .hopper_crouch
+                .draw_at_feet_scaled(view, x + jitter, y, sx, sy, flip, colour);
+        }
+        _ => sprites.hopper_idle.draw_at_feet(view, x, y, flip, colour),
+    }
+}
+
+/// The hero frame for `anim` at `tick`.
+pub fn hero_frame(sprites: &Sprites, anim: PlayerAnim, tick: u64) -> &Sprite {
+    match anim {
+        PlayerAnim::Idle => &sprites.hero_idle[cycle(tick, 40, 2, 0)],
+        PlayerAnim::Walk => &sprites.hero_walk[cycle(tick, 9, 4, 0)],
+        PlayerAnim::Run => {
+            // Contact, passing, other contact, passing.
+            const ORDER: [usize; 4] = [0, 1, 2, 1];
+            &sprites.hero_run[ORDER[cycle(tick, 6, 4, 0)]]
+        }
+        PlayerAnim::Skid => &sprites.hero_skid,
+        PlayerAnim::Jump => &sprites.hero_jump,
+        PlayerAnim::Fall => &sprites.hero_fall,
+        PlayerAnim::Hurt => &sprites.hero_hurt,
+        PlayerAnim::Dead => &sprites.hero_dead,
+    }
+}
+
+fn draw_player(player: &Player, view: &View, sprites: &Sprites, tick: u64) {
+    let feet = player.feet();
+    let anim = player.anim();
+    let sprite = hero_frame(sprites, anim, tick);
+    // Blink while invulnerable: every other few steps, mostly see-through.
+    let alpha = if player.is_invulnerable() && anim != PlayerAnim::Dead && cycle(tick, 5, 2, 0) == 1
+    {
+        0.3
+    } else {
+        1.0
+    };
+    let flip = anim != PlayerAnim::Dead && flip_for(player.facing());
+    sprite.draw_at_feet(
+        view,
+        feet.x,
+        feet.y,
+        flip,
+        faded([255, 255, 255, 255], alpha),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_steps_through_frames_and_wraps() {
+        let frames: Vec<usize> = (0..12).map(|t| cycle(t, 3, 2, 0)).collect();
+        assert_eq!(frames, [0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1]);
+        assert_eq!(cycle(0, 3, 2, 3), 1, "phase shifts the start");
+        assert_eq!(cycle(99, 0, 4, 0), 99 % 4, "zero ticks per frame is one");
+        assert_eq!(cycle(5, 2, 0, 0), 0, "no frames");
+    }
+}

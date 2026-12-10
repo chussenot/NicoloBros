@@ -1,13 +1,23 @@
-//! NicoloBros entry point. SKELETON (nb-ajl): the frontend worker (nb-a3s)
-//! replaces this with the real loop. It already shows the intended shape: a
-//! fixed-timestep accumulator around `Game::step`, events drained once a
-//! frame into the audio layer, and drawing that only reads the game.
+//! NicoloBros entry point: reads the command line, opens the window and runs
+//! the frame loop. The simulation and the sound live in the `nicolo_bros`
+//! library; the frontend (drawing, input, the frame's logic) in `render`.
 
-use macroquad::prelude::*;
-use nicolo_bros::audio::{Audio, AudioSettings};
-use nicolo_bros::game::{Game, Input, TICK};
+use std::io::Write;
+use std::path::Path;
+
+use macroquad::prelude::{
+    get_frame_time, get_screen_data, next_frame, screen_height, screen_width, Conf,
+};
 
 mod render;
+
+use render::app::App;
+use render::cli::{self, Command, Options};
+use render::{input, Graphics};
+
+/// With `--frames`, every frame advances the game by exactly this much, so
+/// a headless run is the same on any machine however fast it draws.
+const HEADLESS_FRAME_SECS: f32 = 1.0 / 60.0;
 
 fn window_conf() -> Conf {
     Conf {
@@ -19,28 +29,81 @@ fn window_conf() -> Conf {
     }
 }
 
-#[macroquad::main(window_conf)]
-async fn main() {
-    let mut game = Game::new();
-    let mut audio = Audio::new(AudioSettings::default());
-    let mut accumulator = 0.0_f32;
+fn main() {
+    let options = match cli::parse(std::env::args().skip(1)) {
+        Ok(Command::Run(options)) => options,
+        Ok(Command::Help) => {
+            // A closed pipe (`| head`) is not an error worth a panic.
+            let _ = std::io::stdout().write_all(cli::USAGE.as_bytes());
+            return;
+        }
+        Err(err) => {
+            eprintln!("nicolo_bros: {err}\n\n{}", cli::USAGE);
+            std::process::exit(2);
+        }
+    };
+    // Fail on an unwritable screenshot path now, before a window opens and
+    // the run is spent.
+    if let Some(path) = &options.screenshot {
+        if let Err(err) = check_writable(path) {
+            eprintln!(
+                "nicolo_bros: cannot write the screenshot to {}: {err}",
+                path.display()
+            );
+            std::process::exit(2);
+        }
+    }
+    macroquad::Window::from_config(window_conf(), run(options));
+}
+
+/// The frame loop. Returns when the window closes, Esc is pressed on the
+/// title screen, or `--frames` frames have been drawn.
+async fn run(options: Options) {
+    let gfx = Graphics::load();
+    let mut app = App::new(&options);
+    let mut frames: u64 = 0;
     loop {
-        accumulator += get_frame_time().min(0.25);
-        let mut input = Input {
-            start_pressed: is_key_pressed(KeyCode::Enter),
-            ..Input::default()
+        let secs = if options.frames.is_some() {
+            HEADLESS_FRAME_SECS
+        } else {
+            get_frame_time()
         };
-        while accumulator >= TICK {
-            game.step(&input);
-            input.start_pressed = false;
-            accumulator -= TICK;
+        let (held, pressed) = input::read_keys();
+        let (w, h) = (screen_width(), screen_height());
+        app.update(secs, held, pressed, w, h);
+        app.draw(&gfx, w, h);
+        frames += 1;
+        if options.frames.is_some_and(|limit| frames >= limit) {
+            if let Some(path) = &options.screenshot {
+                save_screenshot(path);
+            }
+            break;
         }
-        audio.on_screen(game.screen());
-        for event in game.drain_events() {
-            audio.on_event(&event);
+        if app.wants_quit() {
+            break;
         }
-        clear_background(SKYBLUE);
-        draw_text(&format!("{:?}", game.screen()), 20.0, 40.0, 32.0, BLACK);
         next_frame().await;
+    }
+}
+
+/// Creates (or truncates) the file, to find out early whether it can be.
+fn check_writable(path: &Path) -> std::io::Result<()> {
+    if path.to_str().is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the path is not valid UTF-8",
+        ));
+    }
+    std::fs::File::create(path).map(drop)
+}
+
+/// Saves what is on screen now as a PNG.
+fn save_screenshot(path: &Path) {
+    match path.to_str() {
+        Some(name) => {
+            get_screen_data().export_png(name);
+            eprintln!("nicolo_bros: saved {}", path.display());
+        }
+        None => eprintln!("nicolo_bros: cannot save the screenshot: the path is not UTF-8"),
     }
 }

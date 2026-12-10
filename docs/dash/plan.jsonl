@@ -1,0 +1,4 @@
+{"id":"nb-6li","wave":1,"files":["docs/characters.md","src/game/character.rs","src/game/mod.rs","src/game/player.rs","src/events.rs","src/lib.rs","src/render/screens.rs","src/render/app.rs"],"depends_on":[]}
+{"id":"nb-5d8","wave":2,"files":["src/game/player.rs","src/game/mod.rs","src/game/world.rs","src/game/autopilot.rs","src/game/character.rs","src/game/tests/dash.rs","src/game/tests/mod.rs","src/render/input.rs","src/render/cli.rs","src/render/app.rs"],"depends_on":["nb-6li"]}
+{"id":"nb-eg2","wave":2,"files":["src/render/art.rs","src/render/sprites.rs","src/render/entities.rs","src/render/particles.rs","src/render/screens.rs","src/audio/cue.rs","src/audio/director.rs","src/audio/tests.rs","audio/sfx/dash.abc","docs/audio.md"],"depends_on":["nb-6li"]}
+{"id":"nb-lg3","wave":3,"files":["src/game/tests/characters.rs","src/game/tests/mod.rs","docs/img/dash.png","README.md"],"depends_on":["nb-5d8","nb-eg2"]}

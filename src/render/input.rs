@@ -139,6 +139,7 @@ impl Controls {
             run: self.held.run,
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
+            dash_pressed: false,
         }
     }
 

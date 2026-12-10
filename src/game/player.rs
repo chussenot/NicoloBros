@@ -4,6 +4,7 @@
 //! Timers that need exact, testable lengths are counted in ticks
 //! ([`TICK`] = 1/120 s).
 
+use super::character::Character;
 use super::level::Level;
 use super::physics::{move_body, Aabb, Facing, Vec2};
 use super::{Input, TICK};
@@ -94,6 +95,8 @@ pub enum PlayerAnim {
     /// Knocked back by a hit; controls are ignored.
     Hurt,
     Dead,
+    /// Mid-dash (never returned until the dash exists).
+    Dash,
 }
 
 /// How a life was lost.
@@ -178,6 +181,16 @@ impl Player {
     /// Standing on something this step.
     pub fn on_ground(&self) -> bool {
         self.on_ground
+    }
+
+    /// Which character this is (stub: always Nico).
+    pub fn character(&self) -> Character {
+        Character::Nico
+    }
+
+    /// In the middle of a dash (stub: never).
+    pub fn is_dashing(&self) -> bool {
+        false
     }
 
     /// Enemies and spikes cannot hurt the player now. Blink while true.

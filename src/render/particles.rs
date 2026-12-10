@@ -194,6 +194,8 @@ impl Feedback {
             .rposition(|e| matches!(e, GameEvent::EnemyStomped { .. }));
         for (i, event) in events.iter().enumerate() {
             match *event {
+                // Dash particles belong to the dash-feedback bead.
+                GameEvent::DashStarted { .. } | GameEvent::DashEnded { .. } => {}
                 GameEvent::Jumped => {
                     if let Some(f) = feet {
                         self.dust(f.x, f.y, 4, 60.0);

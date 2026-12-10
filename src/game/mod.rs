@@ -55,6 +55,7 @@
 //! [`world`].
 
 pub mod autopilot;
+pub mod character;
 pub mod enemy;
 pub mod level;
 pub mod physics;
@@ -65,6 +66,7 @@ pub mod world;
 mod tests;
 
 pub use crate::events::{GameEvent, Screen};
+pub use character::Character;
 pub use enemy::{Enemy, EnemyKind, EnemyState};
 pub use level::{Cell, EnemySpawn, Level, LevelError, Tile, TILE};
 pub use physics::{Aabb, Facing, Vec2};
@@ -90,6 +92,8 @@ pub struct Input {
     pub start_pressed: bool,
     /// Pause went down this step.
     pub pause_pressed: bool,
+    /// Dash went down this step (ignored by characters that cannot dash).
+    pub dash_pressed: bool,
 }
 
 /// The whole game: which screen is showing and the world in play.
@@ -101,6 +105,7 @@ pub struct Game {
     events: Vec<GameEvent>,
     ticks: u64,
     high_score: u32,
+    character: Character,
 }
 
 impl Default for Game {
@@ -124,6 +129,7 @@ impl Game {
             events: Vec::new(),
             ticks: 0,
             high_score: 0,
+            character: Character::default(),
         }
     }
 
@@ -188,6 +194,11 @@ impl Game {
     /// Every step since the game started, on any screen. Monotonic.
     pub fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    /// The character picked for the next run (Nico until a selection exists).
+    pub fn character(&self) -> Character {
+        self.character
     }
 
     /// Best final score of any finished run (goal or game over) since start.

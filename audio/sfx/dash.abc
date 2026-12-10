@@ -1,0 +1,18 @@
+X:1
+T:dash
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% DASH: Lola's dash starts. A whoosh: filtered-noise air over a narrow pulse
+% that sweeps down a fourth, so it reads as speed going past. 20 ms steps;
+% about 0.15 s once trimmed. No attack: it sounds on the frame of the press.
+%%hold on
+%%bandlimit on
+%%instrument air wave=noise amp=40 attack=0 decay=90 sustain=0 release=30 gate=100 noise=long pitch=-5 pitch_time=80 fx=0
+%%instrument zip wave=pulse amp=36 duty=25 attack=0 decay=80 sustain=0 release=20 gate=100 pitch=5 pitch_time=60 fx=0
+V:air instrument=air
+| c4 z4 |
+V:zip instrument=zip
+| e4 z4 |

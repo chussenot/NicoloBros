@@ -741,6 +741,22 @@ pub const CLOUD_SMALL: Art = &[
     ".WWWWwwwwwWWWW..",
 ];
 
+/// Lola's palette: Nico's, with the coat, scarf and trousers recoloured
+/// (rose coat, gold scarf, denim trousers). Same pictures, same pixels.
+pub fn lola_lookup(ch: char) -> Option<crate::render::palette::Rgba> {
+    let swapped = match ch {
+        't' => [222, 84, 140, 255],
+        'T' => [150, 44, 100, 255],
+        'h' => [255, 170, 204, 255],
+        'o' => [255, 214, 64, 255],
+        'O' => [214, 150, 30, 255],
+        'p' => [52, 96, 160, 255],
+        'P' => [32, 56, 108, 255],
+        _ => return crate::render::palette::lookup(ch),
+    };
+    Some(swapped)
+}
+
 /// Every picture, by name, so the tests can parse them all.
 #[cfg(test)]
 pub const ALL: &[(&str, Art)] = &[
@@ -801,6 +817,21 @@ mod tests {
             if let Err(err) = PixelMap::parse(art, palette::lookup) {
                 panic!("{name}: {err}");
             }
+        }
+    }
+
+    #[test]
+    fn lola_recolours_the_hero_and_keeps_everything_else() {
+        assert_ne!(lola_lookup('t'), palette::lookup('t'));
+        assert_eq!(lola_lookup('s'), palette::lookup('s'), "skin is shared");
+        assert_eq!(lola_lookup('k'), palette::lookup('k'), "outline is shared");
+        for (name, art) in ALL.iter().filter(|(n, _)| n.starts_with("hero_")) {
+            let nico = PixelMap::parse(art, palette::lookup).unwrap();
+            let lola = PixelMap::parse(art, lola_lookup).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let differs = (0..nico.height())
+                .flat_map(|y| (0..nico.width()).map(move |x| (x, y)))
+                .any(|(x, y)| nico.pixel(x, y) != lola.pixel(x, y));
+            assert!(differs, "{name} looks the same on Lola");
         }
     }
 

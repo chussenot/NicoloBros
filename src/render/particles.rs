@@ -5,7 +5,7 @@
 
 use macroquad::prelude::{draw_rectangle, screen_height, screen_width};
 use nicolo_bros::game::world::COIN_SCORE;
-use nicolo_bros::game::{GameEvent, PlayerAnim, World};
+use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
 
 use super::camera::View;
 use super::palette::{self, faded, Rgba};
@@ -13,6 +13,16 @@ use super::text::PixelFont;
 
 /// Never more particles than this; the oldest give way.
 pub const MAX_PARTICLES: usize = 600;
+
+/// Dash streaks: pale rose and white, readable on any sky.
+const DASH_COLOURS: [Rgba; 3] = [
+    [255, 170, 204, 255],
+    [255, 255, 255, 255],
+    [222, 84, 140, 255],
+];
+
+/// Seconds between a dash's afterimages.
+const TRAIL_EVERY: f32 = 0.03;
 
 /// The longest step [`Feedback::update`] takes, in seconds.
 const MAX_DT: f32 = 0.1;
@@ -122,6 +132,8 @@ pub struct Feedback {
     raises: Vec<(f32, f32)>,
     /// Seconds until the next puff of skid dust.
     dust_timer: f32,
+    /// Seconds until the next afterimage of a dash.
+    trail_timer: f32,
     rng: Rng,
 }
 
@@ -143,6 +155,7 @@ impl Feedback {
             shake_offset: (0.0, 0.0),
             raises: Vec::new(),
             dust_timer: 0.0,
+            trail_timer: 0.0,
             rng: Rng(0x9E37_79B9),
         }
     }
@@ -194,8 +207,10 @@ impl Feedback {
             .rposition(|e| matches!(e, GameEvent::EnemyStomped { .. }));
         for (i, event) in events.iter().enumerate() {
             match *event {
-                // Dash particles belong to the dash-feedback bead.
-                GameEvent::DashStarted { .. } | GameEvent::DashEnded { .. } => {}
+                GameEvent::DashStarted { x, y, facing_right } => {
+                    self.dash_burst(x, y, facing_right)
+                }
+                GameEvent::DashEnded { x, y } => self.dash_puff(x, y),
                 GameEvent::Jumped => {
                     if let Some(f) = feet {
                         self.dust(f.x, f.y, 4, 60.0);
@@ -273,6 +288,16 @@ impl Feedback {
             }
         } else {
             self.dust_timer = 0.0;
+        }
+        if player.is_dashing() {
+            self.trail_timer -= dt;
+            if self.trail_timer <= 0.0 {
+                self.trail_timer = TRAIL_EVERY;
+                let c = player.center();
+                self.dash_trail(c.x, c.y, player.facing() == Facing::Right);
+            }
+        } else {
+            self.trail_timer = 0.0;
         }
     }
 
@@ -352,6 +377,55 @@ impl Feedback {
                 shape: Shape::Square,
             });
         }
+    }
+
+    /// Streaks thrown back from the player as a dash starts.
+    fn dash_burst(&mut self, x: f32, y: f32, facing_right: bool) {
+        let back = if facing_right { -1.0 } else { 1.0 };
+        for i in 0..6 {
+            let row = (i as f32 - 2.5) * 5.0;
+            let speed = self.rng.range(120.0, 220.0);
+            let life = self.rng.range(0.12, 0.2);
+            self.push(Particle {
+                x: x + back * 8.0,
+                y: y + row,
+                vx: back * speed,
+                vy: 0.0,
+                gravity: 0.0,
+                drag: 0.02,
+                age: 0.0,
+                life,
+                size: 4.0,
+                colour: DASH_COLOURS[i % DASH_COLOURS.len()],
+                shape: Shape::Square,
+            });
+        }
+    }
+
+    /// One afterimage: two squares that hang where the player was.
+    fn dash_trail(&mut self, x: f32, y: f32, facing_right: bool) {
+        let back = if facing_right { -1.0 } else { 1.0 };
+        for (dy, colour) in [(-8.0, DASH_COLOURS[0]), (8.0, DASH_COLOURS[1])] {
+            let jitter = self.rng.range(-3.0, 3.0);
+            self.push(Particle {
+                x: x + back * 6.0,
+                y: y + dy + jitter,
+                vx: back * 20.0,
+                vy: 0.0,
+                gravity: 0.0,
+                drag: 0.1,
+                age: 0.0,
+                life: 0.16,
+                size: 4.0,
+                colour,
+                shape: Shape::Square,
+            });
+        }
+    }
+
+    /// A small puff where a dash ran out.
+    fn dash_puff(&mut self, x: f32, y: f32) {
+        self.burst(x, y, 5, 70.0, &DASH_COLOURS);
     }
 
     fn burst(&mut self, x: f32, y: f32, count: usize, speed: f32, colours: &[Rgba]) {
@@ -527,6 +601,32 @@ mod tests {
         );
         fx.update(0.1);
         assert!(fx.particles().is_empty(), "all gone after their lives");
+    }
+
+    #[test]
+    fn a_dash_bursts_streaks_backwards_then_puffs_and_all_die_young() {
+        let mut fx = Feedback::new();
+        fx.on_events(
+            &[GameEvent::DashStarted {
+                x: 100.0,
+                y: 50.0,
+                facing_right: true,
+            }],
+            None,
+            0,
+        );
+        assert!(!fx.particles().is_empty());
+        assert!(fx.particles().iter().all(|p| p.vx < 0.0 && p.life <= 0.2));
+        fx.clear();
+        fx.dash_trail(100.0, 50.0, false);
+        assert!(fx.particles().iter().all(|p| p.vx > 0.0 && p.life <= 0.2));
+        fx.clear();
+        fx.on_events(&[GameEvent::DashEnded { x: 100.0, y: 50.0 }], None, 0);
+        assert!(!fx.particles().is_empty());
+        for _ in 0..7 {
+            fx.update(0.1);
+        }
+        assert!(fx.particles().is_empty(), "gone within 0.7 s");
     }
 
     #[test]

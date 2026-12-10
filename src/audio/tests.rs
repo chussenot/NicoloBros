@@ -95,8 +95,9 @@ fn music_commands(commands: &Commands) -> Vec<Option<Cue>> {
         .collect()
 }
 
-const EFFECTS: [Cue; 7] = [
+const EFFECTS: [Cue; 8] = [
     Cue::Jump,
+    Cue::Dash,
     Cue::Land,
     Cue::Coin,
     Cue::Stomp,
@@ -131,6 +132,7 @@ fn every_cue_is_embedded_and_audible() {
 fn effects_are_short_and_each_within_its_budget() {
     let budget = |cue: Cue| match cue {
         Cue::Jump => 0.2,
+        Cue::Dash => 0.25,
         Cue::Land => 0.15,
         Cue::Coin => 0.45,
         Cue::Stomp => 0.2,
@@ -366,6 +368,11 @@ fn a_death_with_lives_left_ducks_the_music_and_keeps_it() {
 fn every_event_that_should_sound_adds_a_voice() {
     let events = [
         GameEvent::Jumped,
+        GameEvent::DashStarted {
+            x: 20.0,
+            y: 5.0,
+            facing_right: true,
+        },
         GameEvent::Landed {
             speed: LAND_HEAVY_SPEED,
         },
@@ -389,6 +396,14 @@ fn every_event_that_should_sound_adds_a_voice() {
         );
         assert!(rig.render(0.05) > 0.005, "{event:?} is heard");
     }
+}
+
+#[test]
+fn the_end_of_a_dash_is_silent() {
+    let mut director = Director::new(AudioSettings::default());
+    assert!(director
+        .event(&GameEvent::DashEnded { x: 20.0, y: 5.0 })
+        .is_empty());
 }
 
 #[test]
@@ -635,6 +650,11 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
     }
     let events = [
         GameEvent::Jumped,
+        GameEvent::DashStarted {
+            x: 20.0,
+            y: 5.0,
+            facing_right: true,
+        },
         GameEvent::Landed {
             speed: LAND_HEAVY_SPEED,
         },
@@ -646,17 +666,26 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
         GameEvent::LevelComplete,
         GameEvent::GameOver,
     ];
-    for event in events {
+    for event in events
+        .iter()
+        .chain(&[GameEvent::DashEnded { x: 20.0, y: 5.0 }])
+    {
         let mut director = Director::new(AudioSettings::default());
         collect(&director.screen(Screen::Playing));
-        collect(&director.event(&event));
+        collect(&director.event(event));
     }
 
     for cue in Cue::ALL {
-        assert!(emitted.contains(&cue), "{cue:?} is never emitted: dead sample");
+        assert!(
+            emitted.contains(&cue),
+            "{cue:?} is never emitted: dead sample"
+        );
     }
     for cue in &emitted {
-        assert!(Cue::ALL.contains(cue), "{cue:?} is emitted but not in Cue::ALL");
+        assert!(
+            Cue::ALL.contains(cue),
+            "{cue:?} is emitted but not in Cue::ALL"
+        );
         assert!(!cue.pcm().is_empty(), "{cue:?} has no rendered sample");
     }
 }

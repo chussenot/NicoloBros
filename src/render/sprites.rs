@@ -4,6 +4,8 @@
 
 use macroquad::prelude::{draw_texture_ex, Color, DrawTextureParams, FilterMode, Texture2D, Vec2};
 
+use nicolo_bros::game::Character;
+
 use super::art::{self, Art, ART_PX};
 use super::camera::View;
 use super::palette;
@@ -32,7 +34,12 @@ impl Sprite {
     /// tests catch) is drawn as a magenta checkerboard instead of stopping
     /// the game.
     pub fn from_art(name: &str, art: Art) -> Self {
-        let map = PixelMap::parse(art, palette::lookup).unwrap_or_else(|err| {
+        Self::from_art_with(name, art, palette::lookup)
+    }
+
+    /// [`Sprite::from_art`] with another palette (a recolour).
+    pub fn from_art_with(name: &str, art: Art, lookup: fn(char) -> Option<palette::Rgba>) -> Self {
+        let map = PixelMap::parse(art, lookup).unwrap_or_else(|err| {
             eprintln!("sprite {name}: {err}; drawing a placeholder");
             PixelMap::placeholder(
                 art.first().map_or(8, |row| row.chars().count()),
@@ -136,16 +143,59 @@ impl Sprite {
     }
 }
 
+/// One playable character's frames.
+pub struct HeroSprites {
+    pub idle: [Sprite; 2],
+    pub walk: [Sprite; 4],
+    pub run: [Sprite; 3],
+    pub skid: Sprite,
+    pub jump: Sprite,
+    pub fall: Sprite,
+    pub hurt: Sprite,
+    pub dead: Sprite,
+}
+
+impl HeroSprites {
+    /// The hero's pictures in the palette `lookup`: Nico's, or Lola's.
+    fn load(lookup: fn(char) -> Option<palette::Rgba>) -> Self {
+        let s = |name, art| Sprite::from_art_with(name, art, lookup);
+        Self {
+            idle: [
+                s("hero_idle_0", art::HERO_IDLE_0),
+                s("hero_idle_1", art::HERO_IDLE_1),
+            ],
+            walk: [
+                s("hero_walk_0", art::HERO_WALK_0),
+                s("hero_walk_1", art::HERO_WALK_1),
+                s("hero_walk_2", art::HERO_WALK_2),
+                s("hero_walk_3", art::HERO_WALK_3),
+            ],
+            run: [
+                s("hero_run_0", art::HERO_RUN_0),
+                s("hero_run_1", art::HERO_RUN_1),
+                s("hero_run_2", art::HERO_RUN_2),
+            ],
+            skid: s("hero_skid", art::HERO_SKID),
+            jump: s("hero_jump", art::HERO_JUMP),
+            fall: s("hero_fall", art::HERO_FALL),
+            hurt: s("hero_hurt", art::HERO_HURT),
+            dead: s("hero_dead", art::HERO_DEAD),
+        }
+    }
+
+    /// The frames of `character`.
+    pub fn of(sprites: &Sprites, character: Character) -> &HeroSprites {
+        match character {
+            Character::Nico => &sprites.nico,
+            Character::Lola => &sprites.lola,
+        }
+    }
+}
+
 /// Every sprite in the game.
 pub struct Sprites {
-    pub hero_idle: [Sprite; 2],
-    pub hero_walk: [Sprite; 4],
-    pub hero_run: [Sprite; 3],
-    pub hero_skid: Sprite,
-    pub hero_jump: Sprite,
-    pub hero_fall: Sprite,
-    pub hero_hurt: Sprite,
-    pub hero_dead: Sprite,
+    pub nico: HeroSprites,
+    pub lola: HeroSprites,
     pub walker: [Sprite; 2],
     pub walker_flat: Sprite,
     pub hopper_idle: Sprite,
@@ -176,26 +226,8 @@ impl Sprites {
     pub fn load() -> Self {
         let s = Sprite::from_art;
         Self {
-            hero_idle: [
-                s("hero_idle_0", art::HERO_IDLE_0),
-                s("hero_idle_1", art::HERO_IDLE_1),
-            ],
-            hero_walk: [
-                s("hero_walk_0", art::HERO_WALK_0),
-                s("hero_walk_1", art::HERO_WALK_1),
-                s("hero_walk_2", art::HERO_WALK_2),
-                s("hero_walk_3", art::HERO_WALK_3),
-            ],
-            hero_run: [
-                s("hero_run_0", art::HERO_RUN_0),
-                s("hero_run_1", art::HERO_RUN_1),
-                s("hero_run_2", art::HERO_RUN_2),
-            ],
-            hero_skid: s("hero_skid", art::HERO_SKID),
-            hero_jump: s("hero_jump", art::HERO_JUMP),
-            hero_fall: s("hero_fall", art::HERO_FALL),
-            hero_hurt: s("hero_hurt", art::HERO_HURT),
-            hero_dead: s("hero_dead", art::HERO_DEAD),
+            nico: HeroSprites::load(palette::lookup),
+            lola: HeroSprites::load(art::lola_lookup),
             walker: [s("walker_0", art::WALKER_0), s("walker_1", art::WALKER_1)],
             walker_flat: s("walker_flat", art::WALKER_FLAT),
             hopper_idle: s("hopper_idle", art::HOPPER_IDLE),

@@ -52,6 +52,7 @@ pub const LAND_HEAVY_SPEED: f32 = 900.0;
 pub const PAN_WIDTH: f32 = 0.6;
 
 const JUMP_GAIN: f32 = 0.5;
+const DASH_GAIN: f32 = 0.55;
 /// Cycled through, one jump at a time: within a third of a semitone.
 const JUMP_PITCHES: [f32; 4] = [1.0, 1.018, 0.988, 1.009];
 const LAND_GAIN_SOFT: f32 = 0.3;
@@ -158,8 +159,11 @@ impl Director {
                 self.jumps = self.jumps.wrapping_add(1);
                 out.push(play(Cue::Jump, JUMP_GAIN, 0.0, pitch, 0.0));
             }
-            // Silent until the dash gets a cue.
-            GameEvent::DashStarted { .. } | GameEvent::DashEnded { .. } => {}
+            GameEvent::DashStarted { x, .. } => {
+                out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            // The end of a dash is a visual puff only.
+            GameEvent::DashEnded { .. } => {}
             GameEvent::Landed { speed } => {
                 self.combo = 0;
                 // A NaN speed is no impact: silent too.

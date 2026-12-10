@@ -7,14 +7,13 @@ use nicolo_bros::game::{Character, World};
 
 use super::hud::{padded, ui_scale};
 use super::palette::{self, faded, to_color, Rgba};
-use super::sprites::Sprites;
+use super::sprites::{HeroSprites, Sprites};
 use super::text::PixelFont;
 
 /// What the title screen needs besides the backdrop.
 pub struct TitleInfo {
     pub high_score: u32,
     /// The character picked for the run.
-    #[allow(dead_code)] // read by the character-select title (nb-5d8)
     pub character: Character,
     /// Seconds since the program started (animation).
     pub secs: f32,
@@ -104,7 +103,8 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     let cast_px = (5.0 * u).round();
     let ground = (440.0 * u).round();
     let tick = (info.secs * 120.0) as u64;
-    let hero = &sprites.hero_walk[super::entities::cycle(tick, 10, 4, 0)];
+    let hero =
+        &HeroSprites::of(sprites, info.character).walk[super::entities::cycle(tick, 10, 4, 0)];
     let walker = &sprites.walker[super::entities::cycle(tick, 14, 2, 0)];
     let hopper = if super::entities::cycle(tick, 50, 3, 0) == 1 {
         &sprites.hopper_crouch
@@ -126,6 +126,18 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
         spacing * 3.0 + 180.0 * u,
         (4.0 * u).round(),
         to_color([26, 28, 44, 160]),
+    );
+
+    centred(
+        font,
+        &format!(
+            "< {} >  LEFT RIGHT: CHOOSE",
+            info.character.name().to_uppercase()
+        ),
+        cx,
+        ground + 14.0 * u,
+        (2.0 * u).round().max(1.0),
+        palette::TEXT_GOLD,
     );
 
     if blink(info.secs, 1.0) {

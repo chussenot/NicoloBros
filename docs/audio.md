@@ -125,6 +125,8 @@ held screen costs nothing and no loop is ever restarted by repetition.
 | `Landed { speed }` | `land` | silent under `LAND_MIN_SPEED` (180 px/s); 0.3 rising to 0.75 at `LAND_HEAVY_SPEED` (900 px/s) | 1.05 falling to 0.93: heavier is lower | centre | no |
 | `CoinCollected { x, .. }` | `coin` | 0.55 | 1.0 | with `x` | no |
 | `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since the player last landed, up to five steps | with `x` | no |
+| `DashStarted { x, .. }` | `dash` | 0.55 | 1.0 | with `x` | no |
+| `DashEnded` | none (a visual puff only) | | | | |
 | `PlayerHurt` | `hurt` | 0.7 | 1.0 | centre | 0.25 s |
 | `PlayerDied` | `die` | 0.8 | 1.0 | centre | its length |
 | `CheckpointReached { x, .. }` | `checkpoint` | 0.65 | 1.0 | with `x` | 0.4 s |
@@ -182,6 +184,7 @@ trim). Peaks are below full scale in every cue; the mixer's gains and
 | `LevelClear` | `audio/music/level_clear.abc` | Victory stinger, holds the music | 3.399 s | 3.400 s | -2.27 dBFS | -15.4 dBFS |
 | `GameOver` | `audio/music/game_over.abc` | Last life lost: descending stinger, holds the music | 3.831 s | 3.875 s | -4.06 dBFS | -17.3 dBFS |
 | `Jump` | `audio/sfx/jump.abc` | Rising blip | 0.107 s | 0.160 s | -4.58 dBFS | -15.7 dBFS |
+| `Dash` | `audio/sfx/dash.abc` | Lola's dash: a noise whoosh over a pulse zip (not yet measured; budget 0.25 s in the tests) | n/a | n/a | n/a |
 | `Land` | `audio/sfx/land.abc` | Soft low thud | 0.059 s | 0.100 s | -3.10 dBFS | -15.5 dBFS |
 | `Coin` | `audio/sfx/coin.abc` | Bright two-note chime, D6 up a major sixth to B6 | 0.367 s | 0.400 s | -3.19 dBFS | -14.4 dBFS |
 | `Stomp` | `audio/sfx/stomp.abc` | Enemy squashed: squelch, then pop | 0.119 s | 0.160 s | -6.30 dBFS | -13.2 dBFS |

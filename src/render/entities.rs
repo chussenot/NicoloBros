@@ -9,7 +9,7 @@ use super::art::ART_PX;
 use super::camera::View;
 use super::palette::{faded, to_color, Rgba};
 use super::particles::Feedback;
-use super::sprites::{Sprite, Sprites};
+use super::sprites::{HeroSprites, Sprite, Sprites};
 
 const POLE_DARK: Rgba = [26, 28, 44, 255];
 const POLE_LIGHT: Rgba = [214, 220, 232, 255];
@@ -189,28 +189,29 @@ fn draw_hopper(
 }
 
 /// The hero frame for `anim` at `tick`.
-pub fn hero_frame(sprites: &Sprites, anim: PlayerAnim, tick: u64) -> &Sprite {
+pub fn hero_frame(hero: &HeroSprites, anim: PlayerAnim, tick: u64) -> &Sprite {
     match anim {
-        PlayerAnim::Idle => &sprites.hero_idle[cycle(tick, 40, 2, 0)],
-        PlayerAnim::Walk => &sprites.hero_walk[cycle(tick, 9, 4, 0)],
+        PlayerAnim::Idle => &hero.idle[cycle(tick, 40, 2, 0)],
+        PlayerAnim::Walk => &hero.walk[cycle(tick, 9, 4, 0)],
         PlayerAnim::Run => {
             // Contact, passing, other contact, passing.
             const ORDER: [usize; 4] = [0, 1, 2, 1];
-            &sprites.hero_run[ORDER[cycle(tick, 6, 4, 0)]]
+            &hero.run[ORDER[cycle(tick, 6, 4, 0)]]
         }
-        PlayerAnim::Skid => &sprites.hero_skid,
-        PlayerAnim::Jump => &sprites.hero_jump,
-        PlayerAnim::Fall => &sprites.hero_fall,
-        PlayerAnim::Hurt => &sprites.hero_hurt,
-        PlayerAnim::Dead => &sprites.hero_dead,
-        PlayerAnim::Dash => &sprites.hero_run[0],
+        PlayerAnim::Skid => &hero.skid,
+        PlayerAnim::Jump => &hero.jump,
+        PlayerAnim::Fall => &hero.fall,
+        PlayerAnim::Hurt => &hero.hurt,
+        PlayerAnim::Dead => &hero.dead,
+        // A run contact, stretched along the dash when drawn.
+        PlayerAnim::Dash => &hero.run[0],
     }
 }
 
 fn draw_player(player: &Player, view: &View, sprites: &Sprites, tick: u64) {
     let feet = player.feet();
     let anim = player.anim();
-    let sprite = hero_frame(sprites, anim, tick);
+    let sprite = hero_frame(HeroSprites::of(sprites, player.character()), anim, tick);
     // Blink while invulnerable: every other few steps, mostly see-through.
     let alpha = if player.is_invulnerable() && anim != PlayerAnim::Dead && cycle(tick, 5, 2, 0) == 1
     {
@@ -219,10 +220,17 @@ fn draw_player(player: &Player, view: &View, sprites: &Sprites, tick: u64) {
         1.0
     };
     let flip = anim != PlayerAnim::Dead && flip_for(player.facing());
-    sprite.draw_at_feet(
+    let (sx, sy) = if anim == PlayerAnim::Dash {
+        (1.2, 0.92)
+    } else {
+        (1.0, 1.0)
+    };
+    sprite.draw_at_feet_scaled(
         view,
         feet.x,
         feet.y,
+        sx,
+        sy,
         flip,
         faded([255, 255, 255, 255], alpha),
     );

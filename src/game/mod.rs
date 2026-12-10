@@ -54,6 +54,7 @@
 //! Tuning constants live next to what they tune: [`player`], [`enemy`],
 //! [`world`].
 
+pub mod autopilot;
 pub mod enemy;
 pub mod level;
 pub mod physics;

@@ -6,6 +6,7 @@
 //! reads the state and paints it; it changes nothing.
 
 use nicolo_bros::audio::{Audio, AudioSettings};
+use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::{Game, GameEvent, Input, Level, Screen, TICK};
 
 use super::camera::{Camera, CameraConfig, View};
@@ -29,6 +30,8 @@ pub struct App {
     game: Game,
     audio: Audio,
     controls: Controls,
+    /// With `--autoplay`, the bot that moves the hero.
+    autopilot: Option<Autopilot>,
     clock: FixedStep,
     camera: Camera,
     feedback: Feedback,
@@ -44,8 +47,8 @@ pub struct App {
 }
 
 impl App {
-    /// A new game on the title screen (or already playing with `--start`).
-    /// With `--mute` no audio device is ever opened.
+    /// A new game on the title screen (or already playing with `--start` or
+    /// `--autoplay`). With `--mute` no audio device is ever opened.
     pub fn new(options: &Options) -> Self {
         let audio = if options.mute {
             Audio::silent(AudioSettings {
@@ -56,7 +59,7 @@ impl App {
             Audio::new(AudioSettings::default())
         };
         let mut game = Game::new();
-        if options.start {
+        if options.start || options.autoplay {
             game.step(&Input {
                 start_pressed: true,
                 ..Input::default()
@@ -69,6 +72,7 @@ impl App {
             game,
             audio,
             controls: Controls::new(),
+            autopilot: options.autoplay.then(Autopilot::default),
             clock: FixedStep::new(TICK),
             camera: Camera::new(view_h * 16.0 / 9.0, view_h, CameraConfig::default()),
             feedback: Feedback::new(),
@@ -118,8 +122,16 @@ impl App {
         let score_before = self.game.world().map(|w| w.score());
         for _ in 0..self.clock.advance(frame_secs) {
             let before = self.game.screen();
-            self.game.step(&self.controls.input());
-            self.controls.stepped(before, self.game.screen());
+            let input = self.step_input();
+            self.game.step(&input);
+            let after = self.game.screen();
+            if before == Screen::Title && after == Screen::Playing {
+                // A fresh run: the bot forgets the last one.
+                if let Some(bot) = &mut self.autopilot {
+                    *bot = Autopilot::default();
+                }
+            }
+            self.controls.stepped(before, after);
         }
 
         // Events, once: to the sound, then to the visual feedback.
@@ -143,6 +155,22 @@ impl App {
         let (center_x, _) = self.camera.center();
         let (view_w, _) = self.camera.view_size();
         self.audio.set_view(center_x, view_w * 0.5);
+    }
+
+    /// The next step's input: the keys, or while playing with `--autoplay`
+    /// the bot's moves plus the keys' start and pause presses, so the demo
+    /// can still be paused and left.
+    fn step_input(&mut self) -> Input {
+        let keys = self.controls.input();
+        let playing = self.game.screen() == Screen::Playing;
+        match (&mut self.autopilot, self.game.world()) {
+            (Some(bot), Some(world)) if playing => Input {
+                start_pressed: keys.start_pressed,
+                pause_pressed: keys.pause_pressed,
+                ..bot.input(world)
+            },
+            _ => keys,
+        }
     }
 
     /// Camera and feedback for the world in play.
@@ -339,6 +367,52 @@ mod tests {
         idle(&mut app, 240);
         let ticks = app.game.world().expect("playing").tick();
         assert_eq!(ticks, 480);
+    }
+
+    #[test]
+    fn autoplay_finishes_the_level_through_the_frame_loop() {
+        let mut app = App::new(&Options {
+            mute: true,
+            autoplay: true,
+            ..Options::default()
+        });
+        assert_eq!(
+            app.game.screen(),
+            Screen::Playing,
+            "--autoplay implies --start"
+        );
+        // The bot needs 52.2 s of game time; give it a minute of 1/60 s frames.
+        for _ in 0..60 * 60 {
+            idle(&mut app, 1);
+            if app.game.screen() != Screen::Playing {
+                break;
+            }
+        }
+        assert_eq!(app.game.screen(), Screen::LevelComplete);
+    }
+
+    #[test]
+    fn autoplay_can_still_be_paused() {
+        let mut app = App::new(&Options {
+            mute: true,
+            autoplay: true,
+            ..Options::default()
+        });
+        let x0 = app.game.world().expect("playing").player().aabb().x;
+        idle(&mut app, 30);
+        let x1 = app.game.world().expect("playing").player().aabb().x;
+        assert!(x1 > x0, "the bot walks right on its own: {x0} -> {x1}");
+        press(
+            &mut app,
+            Pressed {
+                pause: true,
+                ..Pressed::default()
+            },
+        );
+        assert_eq!(app.game.screen(), Screen::Paused);
+        let frozen = app.game.world().expect("paused").tick();
+        idle(&mut app, 30);
+        assert_eq!(app.game.world().expect("paused").tick(), frozen);
     }
 
     #[test]

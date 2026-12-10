@@ -106,6 +106,8 @@ pub struct Game {
     ticks: u64,
     high_score: u32,
     character: Character,
+    /// Left/right held at the last step, to turn them into title-screen edges.
+    prev_dir: (bool, bool),
 }
 
 impl Default for Game {
@@ -130,16 +132,25 @@ impl Game {
             ticks: 0,
             high_score: 0,
             character: Character::default(),
+            prev_dir: (false, false),
         }
     }
 
     /// Advance the game by one [`TICK`].
     pub fn step(&mut self, input: &Input) {
         self.ticks += 1;
+        let prev = std::mem::replace(&mut self.prev_dir, (input.left, input.right));
         match self.screen {
             Screen::Title => {
+                let all = Character::ALL;
+                let at = all.iter().position(|c| *c == self.character).unwrap_or(0);
+                if input.right && !prev.1 {
+                    self.character = all[(at + 1) % all.len()];
+                } else if input.left && !prev.0 {
+                    self.character = all[(at + all.len() - 1) % all.len()];
+                }
                 if input.start_pressed {
-                    self.world = Some(World::new(self.level.clone()));
+                    self.world = Some(World::with_character(self.level.clone(), self.character));
                     self.screen = Screen::Playing;
                 }
             }
@@ -196,9 +207,14 @@ impl Game {
         self.ticks
     }
 
-    /// The character picked for the next run (Nico until a selection exists).
+    /// The character picked for the next run.
     pub fn character(&self) -> Character {
         self.character
+    }
+
+    /// Picks the character for the next run (what the title screen does).
+    pub fn set_character(&mut self, character: Character) {
+        self.character = character;
     }
 
     /// Best final score of any finished run (goal or game over) since start.

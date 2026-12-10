@@ -1,6 +1,7 @@
 //! One play session in a level: the player, enemies, pickups, score, lives
 //! and the rules that tie them together.
 
+use super::character::Character;
 use super::enemy::Enemy;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Vec2};
@@ -166,9 +167,14 @@ impl World {
     /// A fresh session at the level's start: full lives and hearts, no
     /// score, every coin and enemy in place.
     pub fn new(level: Level) -> World {
+        World::with_character(level, Character::default())
+    }
+
+    /// Like [`World::new`], playing as `character` (kept through respawns).
+    pub fn with_character(level: Level, character: Character) -> World {
         let respawn = level.player_start().floor();
         World {
-            player: Player::spawn(respawn),
+            player: Player::spawn_as(respawn, character),
             enemies: spawn_enemies(&level),
             coins: level
                 .coin_cells()
@@ -434,6 +440,7 @@ impl World {
         }
         if self.hearts > 1 {
             self.hearts -= 1;
+            self.player.end_dash(events);
             self.player.hurt(source_x);
             events.push(GameEvent::PlayerHurt);
         } else {
@@ -445,6 +452,7 @@ impl World {
         if self.player.is_dead() {
             return;
         }
+        self.player.end_dash(events);
         self.player.die(cause);
         self.hearts = 0;
         self.lives = self.lives.saturating_sub(1);
@@ -456,7 +464,7 @@ impl World {
     /// and a full timer. Enemies return to their spawns; coins stay collected
     /// and the score stays.
     fn respawn(&mut self) {
-        self.player = Player::spawn(self.respawn);
+        self.player = Player::spawn_as(self.respawn, self.player.character());
         self.hearts = MAX_HEARTS;
         self.time_left_ticks = TIME_LIMIT_TICKS;
         self.stomp_chain = 0;

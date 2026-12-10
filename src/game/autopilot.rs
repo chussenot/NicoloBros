@@ -14,8 +14,9 @@
 //! frontend's `--autoplay` demo, which is how the README's gameplay
 //! screenshots are made.
 
+use super::character::DASH_DISTANCE;
 use super::physics::tile_coord;
-use super::{Enemy, EnemyKind, EnemyState, Input, Level, Tile, World, TILE};
+use super::{Character, Enemy, EnemyKind, EnemyState, Input, Level, Tile, World, TILE};
 
 /// How far past the front foot the bot looks for the end of the ground.
 const GAP_LOOKAHEAD: f32 = 6.0;
@@ -153,6 +154,22 @@ impl Autopilot {
             input.jump = true;
             input.jump_pressed = true;
             self.holding_jump = true;
+        } else if p.character() == Character::Lola {
+            // Dash only along a long, plain stretch: the dash is flat, ends
+            // at run speed and is no shield, so nothing may be in reach.
+            let reach = DASH_DISTANCE + 96.0;
+            let clear = (0..=(reach / 16.0) as i32).all(|i| {
+                let x = front + i as f32 * 16.0;
+                let col = tile_coord(x);
+                level.supports(col, feet_row + 1)
+                    && level.tile(col, feet_row) != Tile::Spikes
+                    && (head_row..=feet_row).all(|ty| !level.is_solid(col, ty))
+            });
+            let enemies_clear = world.enemies().iter().all(|e| {
+                let a = e.aabb();
+                !(e.is_harmful() && a.right() > b.left() && a.left() - front < reach + TILE)
+            });
+            input.dash_pressed = clear && enemies_clear;
         }
         input
     }

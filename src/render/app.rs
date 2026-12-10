@@ -59,6 +59,9 @@ impl App {
             Audio::new(AudioSettings::default())
         };
         let mut game = Game::new();
+        if let Some(character) = options.character {
+            game.set_character(character);
+        }
         if options.start || options.autoplay {
             game.step(&Input {
                 start_pressed: true,

@@ -438,7 +438,7 @@ impl Debris {
 /// How thick the solid top of `tile` is in px; `None` if pieces pass.
 fn thickness(tile: Tile) -> Option<f32> {
     match tile {
-        Tile::Ground | Tile::Brick | Tile::Ice => Some(TILE),
+        Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring => Some(TILE),
         Tile::OneWay => Some(PLANK),
         Tile::Air | Tile::Spikes | Tile::Hidden => None,
     }

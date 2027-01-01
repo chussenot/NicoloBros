@@ -11,6 +11,7 @@ mod labs;
 mod momentum;
 mod reach;
 mod replay;
+mod springs;
 mod worlds;
 
 use super::*;

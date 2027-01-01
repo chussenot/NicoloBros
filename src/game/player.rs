@@ -69,6 +69,9 @@ pub const STOMP_BOUNCE_SPEED: f32 = 460.0;
 /// Upward speed after stomping an enemy with jump held.
 pub const STOMP_BOUNCE_HELD_SPEED: f32 = 760.0;
 
+/// Upward speed off a spring, whatever the player does with jump: about 7 tiles.
+pub const SPRING_SPEED: f32 = 1150.0;
+
 /// Knockback when hurt: away from what hit, and up.
 pub const KNOCKBACK_X: f32 = 220.0;
 pub const KNOCKBACK_Y: f32 = 380.0;
@@ -271,8 +274,8 @@ impl Player {
     }
 
     /// One step of control and physics. Pushes [`GameEvent::Jumped`],
-    /// [`GameEvent::Landed`], [`GameEvent::DashStarted`] and
-    /// [`GameEvent::DashEnded`].
+    /// [`GameEvent::Landed`], [`GameEvent::DashStarted`],
+    /// [`GameEvent::DashEnded`] and [`GameEvent::Sprung`].
     pub(crate) fn update(&mut self, level: &Level, input: &Input, events: &mut Vec<GameEvent>) {
         if self.death.is_some() {
             self.update_dead();
@@ -414,6 +417,10 @@ impl Player {
                 self.dash_left -= 1;
             }
         }
+        if self.on_ground && on_spring(level, self.body) {
+            self.spring(events);
+            return;
+        }
         if self.on_ground && !was_on_ground {
             events.push(GameEvent::Landed { speed: impact });
         }
@@ -434,6 +441,22 @@ impl Player {
         self.dash_cooldown = DASH_COOLDOWN_TICKS;
         let c = self.body.center();
         events.push(GameEvent::DashEnded { x: c.x, y: c.y });
+    }
+
+    /// Off a spring: up at a fixed speed, a dash over, its horizontal speed kept.
+    /// A jump pressed around now counts for nothing, so it cannot cut the launch.
+    fn spring(&mut self, events: &mut Vec<GameEvent>) {
+        self.end_dash(events);
+        self.vel.y = -SPRING_SPEED;
+        self.on_ground = false;
+        self.coyote = 0;
+        self.jump_buffer = 0;
+        self.jump_rising = false;
+        let feet = self.body.feet();
+        events.push(GameEvent::Sprung {
+            x: feet.x,
+            y: feet.y,
+        });
     }
 
     fn update_dead(&mut self) {
@@ -503,6 +526,13 @@ fn on_ice(level: &Level, body: Aabb) -> bool {
         return middle == Tile::Ice;
     }
     at(body.left()) == Tile::Ice || at(body.right()) == Tile::Ice
+}
+
+/// A spring under any part of a standing `body`.
+fn on_spring(level: &Level, body: Aabb) -> bool {
+    let (c0, c1) = body.tile_cols();
+    let row = tile_coord(body.bottom() + 1.0);
+    (c0..=c1).any(|col| level.tile(col, row) == Tile::Spring)
 }
 
 /// Moves `v` toward `target` by at most `step`.

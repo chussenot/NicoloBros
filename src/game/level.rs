@@ -21,6 +21,7 @@
 //! | `b`  | bat: flies back and forth in waves around this tile |
 //! | `s`  | hedgehog: walks; cannot be stomped |
 //! | `i`  | ice (solid, slippery) |
+//! | `~`  | spring (solid): throws up whoever touches its top |
 //! | `%`  | false wall: looks like ground, but anyone can walk through it |
 //! | `S`  | secret exit flag, its base on the bottom of this tile (at most one) |
 //! | `K`  | boss: the beetle king |
@@ -61,6 +62,8 @@ pub enum Tile {
     Spikes,
     /// Solid and slippery.
     Ice,
+    /// Solid, and throws up a player who touches its top.
+    Spring,
     /// A false wall: draw it as ground, but it stops nobody.
     Hidden,
 }
@@ -68,7 +71,7 @@ pub enum Tile {
 impl Tile {
     /// Blocks movement from every side.
     pub fn is_solid(self) -> bool {
-        matches!(self, Tile::Ground | Tile::Brick | Tile::Ice)
+        matches!(self, Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring)
     }
 
     /// Looks solid: a solid tile, or a false wall.
@@ -278,6 +281,7 @@ impl Level {
                     '=' => Tile::OneWay,
                     '^' => Tile::Spikes,
                     'i' => Tile::Ice,
+                    '~' => Tile::Spring,
                     '%' => Tile::Hidden,
                     'o' => {
                         coins.push(cell);

@@ -166,6 +166,10 @@ impl Feel {
         for event in events {
             match *event {
                 GameEvent::Jumped => self.kick(3.6),
+                GameEvent::Sprung { x, y } => {
+                    self.kick(6.0);
+                    self.wave(x, y, 0.3, 90.0, 5.0);
+                }
                 GameEvent::Landed { speed } => {
                     self.kick(-(speed / 900.0).clamp(0.0, 1.0) * 6.0);
                     if speed > 780.0 {

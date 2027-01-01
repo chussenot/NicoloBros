@@ -133,7 +133,7 @@ impl MoodTracker {
 fn deed(event: &GameEvent) -> f32 {
     match event {
         GameEvent::CoinCollected { .. } => 0.07,
-        GameEvent::DashStarted { .. } => 0.06,
+        GameEvent::DashStarted { .. } | GameEvent::Sprung { .. } => 0.06,
         GameEvent::EnemyStomped { .. } | GameEvent::CatStruck { .. } => 0.22,
         GameEvent::CheckpointReached { .. } => 0.3,
         GameEvent::BossHit { .. } => 0.35,

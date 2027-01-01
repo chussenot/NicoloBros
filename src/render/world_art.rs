@@ -352,6 +352,26 @@ pub const ICE: Art = &[
     "$$$$$$$$$$$$$$$$",
 ];
 
+/// A spring: a gold plate on a steel coil, in a dark well.
+pub const SPRING: Art = &[
+    "kyuuuuuuuuuuuuyk",
+    "kyyyyyyyyyyyyyyk",
+    "kYYYYYYYYYYYYYYk",
+    "kkkkkkkkkkkkkkkk",
+    "KKKk88888888kKKK",
+    "KKKKkkkkkk99KKKK",
+    "KKKK9999999kKKKK",
+    "KKK88kkkkkkkKKKK",
+    "KKKk88888888kKKK",
+    "KKKKkkkkkk99KKKK",
+    "KKKK9999999kKKKK",
+    "KKK88kkkkkkkKKKK",
+    "KKKk88888888kKKK",
+    "kkkkkkkkkkkkkkkk",
+    "KggggggggggggggK",
+    "kkkkkkkkkkkkkkkk",
+];
+
 /// The world map: scenery, places and stars.
 pub const MAP_TREE: Art = &[
     "......kkkk......",
@@ -508,6 +528,7 @@ pub const ALL: &[(&str, Art)] = &[
     ("bit_spike", BIT_SPIKE),
     ("bit_crown", BIT_CROWN),
     ("ice", ICE),
+    ("spring", SPRING),
     ("map_tree", MAP_TREE),
     ("map_peak", MAP_PEAK),
     ("map_water", MAP_WATER),

@@ -381,7 +381,7 @@ fn can_dash(world: &World) -> bool {
     let clear = (0..=(reach / 16.0) as i32).all(|i| {
         let col = tile_coord(front + i as f32 * 16.0);
         level.supports(col, feet + 1)
-            && level.tile(col, feet + 1) != Tile::Ice
+            && !matches!(level.tile(col, feet + 1), Tile::Ice | Tile::Spring)
             && level.tile(col, feet) != Tile::Spikes
             && (head..=feet).all(|ty| !level.is_solid(col, ty))
     });

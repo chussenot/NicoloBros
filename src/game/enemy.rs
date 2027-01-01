@@ -1,4 +1,4 @@
-//! Enemies: the walker and the hopper.
+//! Enemies: the walker, the hopper, the bat and the hedgehog.
 //!
 //! - **Walker** patrols at a slow, steady pace and turns round at walls, at
 //!   spikes and at the edge of whatever it walks on. It falls if it is
@@ -7,6 +7,11 @@
 //!   [`HOPPER_CROUCH_TICKS`] (the telegraph: draw it squashing down, see
 //!   [`Enemy::crouch_progress`]), then hops toward the player and lands with
 //!   gravity. It rests a moment after every landing.
+//!
+//! - **Bat** flies back and forth up to [`BAT_RANGE`] from where it was placed,
+//!   in waves; walls turn it back.
+//! - **Hedgehog** patrols like a walker, slower; landing on it hurts. Jump over
+//!   it, or send the cat.
 //!
 //! Every enemy sleeps ([`EnemyState::Dormant`]) until the player is within
 //! [`ACTIVATION_RANGE`], so encounters play out the same however long the
@@ -19,6 +24,20 @@ use super::TICK;
 pub const WALKER_W: f32 = 26.0;
 pub const WALKER_H: f32 = 24.0;
 pub const WALKER_SPEED: f32 = 60.0;
+
+pub const HEDGEHOG_W: f32 = 28.0;
+pub const HEDGEHOG_H: f32 = 22.0;
+pub const HEDGEHOG_SPEED: f32 = 45.0;
+
+pub const BAT_W: f32 = 26.0;
+pub const BAT_H: f32 = 20.0;
+pub const BAT_SPEED: f32 = 85.0;
+/// How far a bat flies from its spawn before turning back.
+pub const BAT_RANGE: f32 = 5.0 * TILE;
+/// Half the height of its waves.
+pub const BAT_WAVE: f32 = 26.0;
+/// One wave, in steps (2 s).
+pub const BAT_WAVE_TICKS: u32 = 240;
 
 pub const HOPPER_W: f32 = 26.0;
 pub const HOPPER_H: f32 = 26.0;
@@ -45,14 +64,23 @@ pub const ACTIVATION_RANGE: f32 = 26.0 * TILE;
 pub enum EnemyKind {
     Walker,
     Hopper,
+    Bat,
+    Hedgehog,
 }
 
 impl EnemyKind {
+    /// Landing on it defeats it (otherwise it hurts).
+    pub fn stompable(self) -> bool {
+        self != EnemyKind::Hedgehog
+    }
+
     /// Collision box size (width, height).
     pub fn size(self) -> (f32, f32) {
         match self {
             EnemyKind::Walker => (WALKER_W, WALKER_H),
             EnemyKind::Hopper => (HOPPER_W, HOPPER_H),
+            EnemyKind::Bat => (BAT_W, BAT_H),
+            EnemyKind::Hedgehog => (HEDGEHOG_W, HEDGEHOG_H),
         }
     }
 }
@@ -62,8 +90,10 @@ impl EnemyKind {
 pub enum EnemyState {
     /// Asleep until the player comes within [`ACTIVATION_RANGE`]. Does not move.
     Dormant,
-    /// Walker patrolling (also while falling).
+    /// Walker or hedgehog patrolling (also while falling).
     Walking,
+    /// Bat on the wing, `ticks` into its wave.
+    Flying { ticks: u32 },
     /// Hopper on the ground; `ticks` left before it may start a telegraph.
     Resting { ticks: u32 },
     /// Hopper telegraphing; it leaves the ground when `ticks` reaches 0.
@@ -86,6 +116,8 @@ pub struct Enemy {
     pub(crate) on_ground: bool,
     /// The box at the start of the last step (for stomps).
     pub(crate) prev_body: Aabb,
+    /// Where it was placed (feet).
+    home: Vec2,
 }
 
 impl Enemy {
@@ -103,6 +135,7 @@ impl Enemy {
             state: EnemyState::Dormant,
             on_ground: true,
             prev_body: body,
+            home: cell.floor(),
         }
     }
 
@@ -193,7 +226,8 @@ impl Enemy {
                     return true;
                 }
                 self.state = match self.kind {
-                    EnemyKind::Walker => EnemyState::Walking,
+                    EnemyKind::Walker | EnemyKind::Hedgehog => EnemyState::Walking,
+                    EnemyKind::Bat => EnemyState::Flying { ticks: 0 },
                     EnemyKind::Hopper => EnemyState::Resting { ticks: 0 },
                 };
             }
@@ -207,7 +241,9 @@ impl Enemy {
             _ => {}
         }
         match self.kind {
-            EnemyKind::Walker => self.update_walker(level),
+            EnemyKind::Walker => self.update_walker(level, WALKER_SPEED),
+            EnemyKind::Hedgehog => self.update_walker(level, HEDGEHOG_SPEED),
+            EnemyKind::Bat => self.update_bat(level),
             EnemyKind::Hopper => self.update_hopper(level, target),
         }
         self.body.top() <= level.height_px()
@@ -217,8 +253,32 @@ impl Enemy {
         self.vel.y = (self.vel.y + ENEMY_GRAVITY * TICK).min(ENEMY_MAX_FALL);
     }
 
-    fn update_walker(&mut self, level: &Level) {
-        self.vel.x = self.facing.sign() * WALKER_SPEED;
+    fn update_bat(&mut self, level: &Level) {
+        let EnemyState::Flying { ticks } = self.state else {
+            return;
+        };
+        let ticks = (ticks + 1) % BAT_WAVE_TICKS;
+        self.state = EnemyState::Flying { ticks };
+        let speed = BAT_SPEED * level.rules().enemy_speed;
+        let phase = ticks as f32 / BAT_WAVE_TICKS as f32 * std::f32::consts::TAU;
+        let y = self.home.y - self.body.h + phase.sin() * BAT_WAVE;
+        self.vel = Vec2::new(self.facing.sign() * speed, 0.0);
+        let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
+        // Up and down by hand: planks are floors to `move_body`, not to a bat.
+        let wave = Aabb { y, ..self.body };
+        let (rows, cols) = (wave.tile_rows(), wave.tile_cols());
+        if !(rows.0..=rows.1).any(|ty| (cols.0..=cols.1).any(|tx| level.is_solid(tx, ty))) {
+            self.vel.y = (y - self.body.y) / TICK;
+            self.body = wave;
+        }
+        let out = (self.body.center_x() - self.home.x) * self.facing.sign() > BAT_RANGE;
+        if hit.left || hit.right || out {
+            self.facing = self.facing.flipped();
+        }
+    }
+
+    fn update_walker(&mut self, level: &Level, speed: f32) {
+        self.vel.x = self.facing.sign() * speed * level.rules().enemy_speed;
         self.fall();
         let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
         self.on_ground = hit.down;
@@ -502,5 +562,65 @@ P....
             }
         }
         assert!(gone);
+    }
+
+    #[test]
+    fn bat_flies_its_beat_through_planks_and_turns_at_walls() {
+        let level = level(
+            "\
+P.............
+..............
+#......b...===
+..........====
+..............
+##############",
+        );
+        let mut bat = first_enemy(&level);
+        let home = bat.position();
+        let (mut low, mut high, mut left, mut right) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        let mut turns = 0;
+        for _ in 0..1200 {
+            let before = bat.facing();
+            assert!(bat.update(&level, home));
+            turns += u32::from(bat.facing() != before);
+            let a = bat.aabb();
+            (low, high) = (low.min(a.y), high.max(a.y));
+            (left, right) = (left.min(a.x), right.max(a.right()));
+        }
+        assert!(high - low > BAT_WAVE, "it bobs: {}", high - low);
+        assert!(left >= TILE, "never into the wall: {left}");
+        assert!(right > 11.5 * TILE, "past the first plank: {right}");
+        assert!(turns >= 2);
+    }
+
+    #[test]
+    fn only_the_hedgehog_cannot_be_stomped() {
+        for kind in [EnemyKind::Walker, EnemyKind::Hopper, EnemyKind::Bat] {
+            assert!(kind.stompable(), "{kind:?}");
+        }
+        assert!(!EnemyKind::Hedgehog.stompable());
+    }
+
+    #[test]
+    fn the_level_sets_how_fast_enemies_walk() {
+        let distance = |enemy_speed: f32| {
+            let level = level("w........P\n##########").with_rules(crate::game::Rules {
+                enemy_speed,
+                ..Default::default()
+            });
+            let mut walker = first_enemy(&level);
+            walker.facing = Facing::Right;
+            let from = walker.position().x;
+            for _ in 0..120 {
+                walker.update(&level, from_start());
+            }
+            (walker.position().x - from).abs()
+        };
+        let (slow, fast) = (distance(1.0), distance(1.5));
+        assert!((fast / slow - 1.5).abs() < 0.05, "{slow} then {fast}");
+    }
+
+    fn from_start() -> Vec2 {
+        Vec2::new(0.0, 0.0)
     }
 }

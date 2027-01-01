@@ -11,7 +11,8 @@
 use std::collections::VecDeque;
 
 use nicolo_bros::game::{
-    Character, EnemyKind, EnemyState, GameEvent, Level, PlayerAnim, Tile, World, TICK, TILE,
+    BossKind, Character, EnemyKind, EnemyState, GameEvent, Level, PlayerAnim, Tile, World, TICK,
+    TILE,
 };
 use rapier2d::prelude::*;
 
@@ -46,6 +47,9 @@ pub enum Kind {
     Blob,
     Spring,
     Coin,
+    Wing,
+    Spike,
+    Crown,
     /// A link of the scarf, in its owner's colours.
     Scarf(Character),
 }
@@ -60,6 +64,9 @@ impl Kind {
             Kind::Blob => (6.0, 5.0),
             Kind::Spring => (6.0, 5.0),
             Kind::Coin => (2.0, 2.0),
+            Kind::Wing => (7.0, 5.0),
+            Kind::Spike => (3.0, 6.0),
+            Kind::Crown => (8.0, 5.0),
             Kind::Scarf(_) => (5.0, 3.0),
         };
         (w * ART_PX, h * ART_PX)
@@ -71,7 +78,8 @@ impl Kind {
             Kind::Blob => 0.75,
             Kind::Spring => 0.65,
             Kind::Coin => 0.55,
-            Kind::Shell | Kind::Head | Kind::Leg => 0.35,
+            Kind::Crown => 0.6,
+            Kind::Shell | Kind::Head | Kind::Leg | Kind::Wing | Kind::Spike => 0.35,
             Kind::Scarf(_) => 0.0,
         }
     }
@@ -80,7 +88,7 @@ impl Kind {
     fn life(self) -> f32 {
         match self {
             Kind::Coin => 1.6,
-            Kind::Scarf(_) => 5.0,
+            Kind::Scarf(_) | Kind::Crown => 5.0,
             _ => 3.5,
         }
     }
@@ -168,6 +176,8 @@ impl Debris {
         for event in events {
             match *event {
                 GameEvent::EnemyStomped { x, y } => self.break_enemy(world, x, y, 0.0),
+                GameEvent::BossHit { x, y } => self.chip_boss(world, x, y, 1),
+                GameEvent::BossDefeated { x, y } => self.chip_boss(world, x, y, 3),
                 GameEvent::CatStruck { x, y } => {
                     // Knocked away from Lola, the way the cat was flying.
                     let away = (x - world.player().center().x).signum();
@@ -284,9 +294,46 @@ impl Debris {
                 (Kind::Blob, (-4.0, 3.0), (-80.0, -370.0)),
                 (Kind::Blob, (5.0, 2.0), (90.0, -220.0)),
             ],
+            EnemyKind::Bat => &[
+                (Kind::Head, (0.0, 0.0), (20.0, -120.0)),
+                (Kind::Wing, (-9.0, -2.0), (-150.0, -260.0)),
+                (Kind::Wing, (9.0, -2.0), (150.0, -290.0)),
+            ],
+            // Only the cat gets one.
+            EnemyKind::Hedgehog => &[
+                (Kind::Blob, (2.0, 2.0), (60.0, -200.0)),
+                (Kind::Spike, (-9.0, -4.0), (-190.0, -240.0)),
+                (Kind::Spike, (-4.0, -6.0), (-90.0, -350.0)),
+                (Kind::Spike, (1.0, -6.0), (20.0, -400.0)),
+                (Kind::Spike, (6.0, -4.0), (130.0, -310.0)),
+            ],
         };
         for &(kind, (dx, dy), (vx, vy)) in parts {
             self.throw(kind, x + dx * ahead, y + dy, vx * ahead + push, vy);
+        }
+    }
+
+    /// Pieces fly off the boss at (`x`, `y`): `rounds` handfuls, and the crown
+    /// with the last hit.
+    fn chip_boss(&mut self, world: &World, x: f32, y: f32, rounds: usize) {
+        let Some(boss) = world.boss() else {
+            return;
+        };
+        let kinds = match boss.kind() {
+            BossKind::Beetle => [Kind::Shell, Kind::Leg],
+            BossKind::Bat => [Kind::Wing, Kind::Blob],
+            BossKind::Hedgehog => [Kind::Spike, Kind::Spike],
+        };
+        for round in 0..rounds {
+            for i in 0..6 {
+                let side = i as f32 - 2.5;
+                let lift = 260.0 + 70.0 * round as f32 + 40.0 * (i % 3) as f32;
+                let vx = side * (70.0 + 25.0 * round as f32);
+                self.throw(kinds[i % 2], x + side * 8.0, y - 6.0, vx, -lift);
+            }
+        }
+        if boss.is_defeated() {
+            self.throw(Kind::Crown, x, y - 20.0, 60.0, -520.0);
         }
     }
 
@@ -361,9 +408,9 @@ impl Debris {
 /// How thick the solid top of `tile` is in px; `None` if pieces pass.
 fn thickness(tile: Tile) -> Option<f32> {
     match tile {
-        Tile::Ground | Tile::Brick => Some(TILE),
+        Tile::Ground | Tile::Brick | Tile::Ice => Some(TILE),
         Tile::OneWay => Some(PLANK),
-        Tile::Air | Tile::Spikes => None,
+        Tile::Air | Tile::Spikes | Tile::Hidden => None,
     }
 }
 
@@ -388,6 +435,9 @@ pub fn draw(debris: &Debris, view: &View, sprites: &Sprites) {
             Kind::Blob => &bits.blob,
             Kind::Spring => &bits.spring,
             Kind::Coin => &bits.coin,
+            Kind::Wing => &bits.wing,
+            Kind::Spike => &bits.spike,
+            Kind::Crown => &bits.crown,
             Kind::Scarf(Character::Nico) => &bits.scarf_nico,
             Kind::Scarf(Character::Lola) => &bits.scarf_lola,
         };

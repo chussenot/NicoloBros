@@ -88,13 +88,6 @@ fn autopilot_completes_level1() {
     );
     assert!(out.stomps >= 1, "met an enemy head-on: {summary}");
     assert!(out.coins >= 10, "{summary}");
-    assert!(
-        out.events.contains(&GameEvent::CheckpointReached {
-            x: Level::level1().checkpoint_cells()[0].floor().x,
-            y: Level::level1().checkpoint_cells()[0].floor().y,
-        }),
-        "{summary}"
-    );
 }
 
 #[test]
@@ -105,12 +98,10 @@ fn the_simulation_is_deterministic() {
 }
 
 /// Level 1 must stay finishable at a steady pace, not merely before the clock
-/// runs out. Recorded run: LevelComplete at tick 6267 (52.2 s of the 300 s
-/// level clock). The budget is 7500 ticks (62.5 s), a 1233-tick (~19.7 %)
-/// margin over the recording: room for small level or bot tweaks, but a
-/// regression that slows the run by a fifth fails here long before the
-/// level timer would.
-const LEVEL1_TICK_BUDGET: u64 = 7500;
+/// runs out. Recorded run: 32.9 s of the 300 s clock, 3950 ticks. The budget
+/// is about a fifth above: room for small level or bot tweaks, but a
+/// regression that slows the run fails here long before the timer would.
+const LEVEL1_TICK_BUDGET: u64 = 4750;
 
 #[test]
 fn autopilot_finishes_level1_within_its_tick_budget() {

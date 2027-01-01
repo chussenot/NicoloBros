@@ -10,8 +10,8 @@
 //! - **Music follows the screen**, and a command goes out only when the
 //!   wanted track or level changes: the frontend calls
 //!   [`Director::screen`] every frame, and a repeated screen returns nothing.
-//!   Title plays the title loop; Playing the level loop; Paused the level
-//!   loop at [`PAUSED_MUSIC_LEVEL`]; LevelComplete and GameOver fade the
+//!   Title plays the title loop; Map the map loop; Playing the loop of the
+//!   [`Tune`] the level asks for ([`Director::tune`]); Paused the same loop at [`PAUSED_MUSIC_LEVEL`]; LevelComplete and GameOver fade the
 //!   music out under their stinger and leave silence until the next screen.
 //! - **A stinger plays once per ending**, whether the game reports the
 //!   ending as an event, as a screen, or both, in either order.
@@ -33,6 +33,28 @@ use sonomorph::chip8::Command;
 use super::cue::Cue;
 use super::AudioSettings;
 use crate::events::{GameEvent, Screen};
+
+/// What plays during a level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tune {
+    #[default]
+    Meadow,
+    Cave,
+    Glacier,
+    /// Whatever the world, while its boss is awake.
+    Boss,
+}
+
+impl Tune {
+    fn cue(self) -> Cue {
+        match self {
+            Tune::Meadow => Cue::Level,
+            Tune::Cave => Cue::Caverns,
+            Tune::Glacier => Cue::Glacier,
+            Tune::Boss => Cue::Boss,
+        }
+    }
+}
 
 /// What the director asks of the mixer, in the game's cues.
 pub type Commands = Vec<Command<Cue>>;
@@ -68,6 +90,9 @@ const HURT_DUCK: f32 = 0.25;
 const DIE_GAIN: f32 = 0.8;
 const CHECKPOINT_GAIN: f32 = 0.65;
 const CHECKPOINT_DUCK: f32 = 0.4;
+const BOSS_GAIN: f32 = 0.8;
+const BOSS_DUCK: f32 = 0.5;
+const MAP_GAIN: f32 = 0.3;
 const STINGER_GAIN: f32 = 0.85;
 
 /// The sound director. See the module documentation for its rules.
@@ -76,6 +101,8 @@ pub struct Director {
     settings: AudioSettings,
     /// The screen last seen; `None` before the first.
     screen: Option<Screen>,
+    /// What plays during the level.
+    tune: Tune,
     /// The track last asked of the mixer; `None` before the first request.
     music: Option<Option<Cue>>,
     /// The music level last asked of the mixer (the mixer starts at 1).
@@ -100,6 +127,7 @@ impl Director {
         Self {
             settings: AudioSettings { volume, ..settings },
             screen: None,
+            tune: Tune::default(),
             music: None,
             music_level: 1.0,
             stinger: None,
@@ -114,6 +142,18 @@ impl Director {
         vec![Command::Volume(self.output_volume())]
     }
 
+    /// What the level in play asks for. In a level the music changes with it
+    /// at once; elsewhere it is remembered for the next level.
+    pub fn tune(&mut self, tune: Tune) -> Commands {
+        let mut out = Vec::new();
+        if std::mem::replace(&mut self.tune, tune) != tune
+            && matches!(self.screen, Some(Screen::Playing | Screen::Paused))
+        {
+            self.music_to(Some(tune.cue()), &mut out);
+        }
+        out
+    }
+
     /// The screen showing now. Returns nothing unless it changed.
     pub fn screen(&mut self, screen: Screen) -> Commands {
         let mut out = Vec::new();
@@ -122,7 +162,7 @@ impl Director {
             return out;
         }
         let moving_on = match screen {
-            Screen::Title => true,
+            Screen::Title | Screen::Map => true,
             Screen::Playing => previous != Some(Screen::Paused),
             _ => false,
         };
@@ -138,13 +178,17 @@ impl Director {
                 self.music_level_to(1.0, &mut out);
                 self.music_to(Some(Cue::Title), &mut out);
             }
+            Screen::Map => {
+                self.music_level_to(1.0, &mut out);
+                self.music_to(Some(Cue::Map), &mut out);
+            }
             Screen::Playing => {
                 self.music_level_to(1.0, &mut out);
-                self.music_to(Some(Cue::Level), &mut out);
+                self.music_to(Some(self.tune.cue()), &mut out);
             }
             Screen::Paused => {
                 self.music_level_to(PAUSED_MUSIC_LEVEL, &mut out);
-                self.music_to(Some(Cue::Level), &mut out);
+                self.music_to(Some(self.tune.cue()), &mut out);
             }
             Screen::LevelComplete => self.ending(Cue::LevelClear, &mut out),
             Screen::GameOver => self.ending(Cue::GameOver, &mut out),
@@ -172,6 +216,20 @@ impl Director {
             // The player's stomp combo is not the cat's: its pitch is fixed.
             GameEvent::CatStruck { x, .. } => {
                 out.push(play(Cue::Swipe, SWIPE_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            // A growl: the same hit, low.
+            GameEvent::BossWoke { x, .. } => {
+                out.push(play(Cue::BossHit, BOSS_GAIN, self.pan(x), 0.6, 0.0))
+            }
+            GameEvent::BossHit { x, .. } => {
+                out.push(play(Cue::BossHit, BOSS_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            GameEvent::BossDefeated { x, .. } => {
+                out.push(play(Cue::BossDown, BOSS_GAIN, self.pan(x), 1.0, BOSS_DUCK))
+            }
+            GameEvent::MapMoved => out.push(play(Cue::Jump, MAP_GAIN, 0.0, 1.2, 0.0)),
+            GameEvent::PathOpened => {
+                out.push(play(Cue::Checkpoint, CHECKPOINT_GAIN, 0.0, 1.0, 0.0))
             }
             // Visual only.
             GameEvent::CatPuffed { .. } | GameEvent::CatIdle { .. } => {}

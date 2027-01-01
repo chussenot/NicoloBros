@@ -4,7 +4,7 @@
 //! simulation. [`Feedback`] is pure and tested; [`draw`] paints it.
 
 use macroquad::prelude::{draw_rectangle, screen_height, screen_width};
-use nicolo_bros::game::world::{CAT_SCORE, COIN_SCORE};
+use nicolo_bros::game::world::{BOSS_SCORE, CAT_SCORE, COIN_SCORE};
 use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
 
 use super::camera::View;
@@ -284,7 +284,19 @@ impl Feedback {
                     }
                     self.set_flash([255, 240, 180, 255], 0.4, 0.4);
                 }
-                GameEvent::GameOver => {}
+                GameEvent::BossWoke { .. } => self.shake(0.5, 4.0),
+                GameEvent::BossHit { x, y } => {
+                    self.shake(0.25, 5.0);
+                    self.burst(x, y, 16, 240.0, &[palette::TEXT, palette::TEXT_GOLD]);
+                }
+                GameEvent::BossDefeated { x, y } => {
+                    self.shake(0.7, 7.0);
+                    self.set_flash([255, 255, 255, 255], 0.5, 0.4);
+                    self.confetti(x, y);
+                    self.popup(x, y - 40.0, BOSS_SCORE.to_string(), palette::TEXT_GOLD);
+                }
+                // Shown by the map itself.
+                GameEvent::MapMoved | GameEvent::PathOpened | GameEvent::GameOver => {}
             }
         }
     }
@@ -562,7 +574,7 @@ impl Feedback {
 }
 
 /// What a frame's stomps scored: the frame's score change less what its
-/// coins, its cat kills and any time bonus account for (the score moves for
+/// coins, its cat kills, a boss and any time bonus account for (the score moves for
 /// nothing else).
 pub fn stomp_points(score_delta: u32, events: &[GameEvent], time_bonus: u32) -> u32 {
     let coins = events
@@ -573,11 +585,16 @@ pub fn stomp_points(score_delta: u32, events: &[GameEvent], time_bonus: u32) -> 
         .iter()
         .filter(|e| matches!(e, GameEvent::CatStruck { .. }))
         .count() as u32;
+    let boss = events
+        .iter()
+        .filter(|e| matches!(e, GameEvent::BossDefeated { .. }))
+        .count() as u32;
     let completed = events.iter().any(|e| matches!(e, GameEvent::LevelComplete));
     let bonus = if completed { time_bonus } else { 0 };
     score_delta
         .saturating_sub(coins.saturating_mul(COIN_SCORE))
         .saturating_sub(cat.saturating_mul(CAT_SCORE))
+        .saturating_sub(boss.saturating_mul(BOSS_SCORE))
         .saturating_sub(bonus)
 }
 

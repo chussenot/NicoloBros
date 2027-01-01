@@ -1,0 +1,48 @@
+X:1
+T:NicoloBros - On the Map
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=120
+K:C
+% MAP: walking between levels, played on a loop. C major, 120 BPM, 16 bars
+% (32 s a pass).
+% Form: A (bars 1-8), a strolling tune over an oom-pah bass; B (bars 9-16)
+% lifts to F and comes back through a G that leads into the first note.
+% Light on purpose: short plucks, soft drums, room for the player to think.
+%%hold on
+%%loop on
+%%bandlimit on
+%%master 50
+%%instrument lead wave=pulse amp=30 duty=40 attack=2 decay=120 sustain=50 release=90 gate=80 vibrato=6 vibrato_delay=160 accents=marked fx=1
+%%instrument pluck wave=triangle amp=30 attack=0 decay=90 sustain=10 release=60 gate=60 accents=marked fx=1
+%%instrument bass wave=triangle amp=58 attack=1 decay=120 sustain=40 release=70 gate=70 accents=marked fx=0
+%%instrument block wave=square amp=14 attack=0 decay=24 sustain=0 release=14 gate=40 accents=marked fx=0
+%%instrument hat wave=noise amp=7 attack=0 decay=14 sustain=0 release=12 gate=25 noise=metal accents=marked fx=0
+%%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=20 mix=100
+%%effect 1 delay_steps=3 delay_feedback=25 delay_mix=18 drive=0 lowpass=26 reverb=10 reverb_size=40 reverb_damp=50 mix=90
+V:lead instrument=lead
+| !mf!c2 e2 g2 e2 c'4 g4 | a2 g2 f2 a2 g6 z2 | e2 a2 c'2 a2 b2 a2 g2 e2 | d4 g4 B4 z4 |
+| c2 e2 g2 e2 c'4 g4 | a2 b2 c'2 a2 g6 z2 | f2 e2 d2 f2 g2 f2 e2 d2 | c6 e2 c4 z4 |
+| a6 g2 f4 a4 | g6 f2 e4 g4 | f4 a4 d'4 c'2 a2 | b6 a2 g4 z4 |
+| c'4 b2 a2 e4 a4 | c'2 a2 f2 a2 c'4 d'4 | b2 g2 d2 g2 b2 c'2 d'2 b2 | g4 f2 e2 d2 e2 f2 d2 |
+V:pluck instrument=pluck
+| !mp!z4 [EGc]2 z6 [EGc]2 z2 | z4 [FAc]2 z6 [FAc]2 z2 | z4 [EAc]2 z6 [EAc]2 z2 | z4 [DGB]2 z6 [DGB]2 z2 |
+| z4 [EGc]2 z6 [EGc]2 z2 | z4 [FAc]2 z6 [FAc]2 z2 | z4 [FAd]2 z6 [FAd]2 z2 | z4 [EGc]2 z6 [EGc]2 z2 |
+| z4 [FAc]2 z6 [FAc]2 z2 | z4 [EGc]2 z6 [EGc]2 z2 | z4 [FAd]2 z6 [FAd]2 z2 | z4 [DGB]2 z6 [DGB]2 z2 |
+| z4 [EAc]2 z6 [EAc]2 z2 | z4 [FAc]2 z6 [FAc]2 z2 | z4 [DGB]2 z6 [DGB]2 z2 | z4 [DGB]2 z6 [DGB]2 z2 |
+V:bass instrument=bass
+| !f!C,3 z5 G,3 z5 | F,,3 z5 C,3 z5 | A,,3 z5 E,3 z5 | G,,3 z5 D,3 z5 |
+| C,3 z5 G,3 z5 | F,,3 z5 C,3 z5 | D,3 z5 A,3 z5 | C,3 z5 G,3 z5 |
+| F,,3 z5 C,3 z5 | C,3 z5 G,3 z5 | D,3 z5 A,3 z5 | G,,3 z5 D,3 z5 |
+| A,,3 z5 E,3 z5 | F,,3 z5 C,3 z5 | G,,3 z5 D,3 z5 | G,,3 z5 D,3 z5 |
+V:block instrument=block
+| !mp!a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 |
+| a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 |
+| a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 |
+| a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 | a2 z4 a2 z2 e2 z4 |
+V:hat instrument=hat
+| !mp!z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 |
+| z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 |
+| z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 |
+| z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 | z4 c''2 z2 z4 c''2 c''2 |

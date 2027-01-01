@@ -1,0 +1,17 @@
+name = "The Green Meadow"
+theme = "meadow"
+
+[levels.1]
+name = "First Steps"
+enemy_speed = 0.8
+
+[levels.2]
+name = "Brick Hills"
+
+[levels.3]
+name = "The Beetle's Keep"
+
+[levels.star]
+name = "Cloud Garden"
+time = 200
+enemy_speed = 1.2

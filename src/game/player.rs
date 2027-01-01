@@ -5,8 +5,8 @@
 //! ([`TICK`] = 1/120 s).
 
 use super::character::{Character, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS};
-use super::level::Level;
-use super::physics::{move_body, Aabb, Facing, Vec2};
+use super::level::{Level, Tile};
+use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
 use super::{Input, TICK};
 use crate::events::GameEvent;
 
@@ -33,6 +33,10 @@ pub const AIR_TURN_ACCEL: f32 = 1800.0;
 pub const AIR_DECEL: f32 = 250.0;
 /// Slowing from run speed to walk speed when run is let go.
 pub const OVERSPEED_DECEL: f32 = 700.0;
+/// On ice, the share of the ground's acceleration that is left...
+pub const ICE_ACCEL: f32 = 0.4;
+/// ...and of its braking, with no direction held or reversing.
+pub const ICE_BRAKE: f32 = 0.16;
 /// Below this speed a reversing player is turning, not skidding.
 pub const SKID_MIN_SPEED: f32 = 60.0;
 
@@ -307,6 +311,11 @@ impl Player {
             }
         };
         self.skidding = false;
+        let (grip, brake) = if self.on_ground && on_ice(level, self.body) {
+            (ICE_ACCEL, ICE_BRAKE)
+        } else {
+            (1.0, 1.0)
+        };
         if dashing {
             self.vel.x = DASH_SPEED * self.facing.sign();
         } else if dir != 0.0 {
@@ -318,8 +327,8 @@ impl Player {
             let max = if input.run { RUN_SPEED } else { WALK_SPEED };
             let reversing = self.vel.x * dir < 0.0;
             let accel = match (self.on_ground, reversing) {
-                (true, false) => GROUND_ACCEL,
-                (true, true) => TURN_ACCEL,
+                (true, false) => GROUND_ACCEL * grip,
+                (true, true) => TURN_ACCEL * brake,
                 (false, false) => AIR_ACCEL,
                 (false, true) => AIR_TURN_ACCEL,
             };
@@ -332,7 +341,7 @@ impl Player {
             self.skidding = self.on_ground && reversing && self.vel.x.abs() > SKID_MIN_SPEED;
         } else {
             let decel = if self.on_ground {
-                GROUND_DECEL
+                GROUND_DECEL * brake
             } else {
                 AIR_DECEL
             };
@@ -477,6 +486,17 @@ impl Player {
         self.jump_rising = false;
         self.skidding = false;
     }
+}
+
+/// Standing on ice: under the middle of `body`, or under an edge over air.
+fn on_ice(level: &Level, body: Aabb) -> bool {
+    let row = tile_coord(body.bottom() + 1.0);
+    let at = |x: f32| level.tile(tile_coord(x), row);
+    let middle = at(body.center_x());
+    if middle.supports() {
+        return middle == Tile::Ice;
+    }
+    at(body.left()) == Tile::Ice || at(body.right()) == Tile::Ice
 }
 
 /// Moves `v` toward `target` by at most `step`.

@@ -30,7 +30,7 @@ pub mod director;
 mod tests;
 
 pub use cue::{Cue, CueKind, SAMPLE_RATE};
-pub use director::Director;
+pub use director::{Director, Tune};
 
 use sonomorph::chip8::MixerConfig;
 
@@ -132,6 +132,13 @@ impl Audio {
     /// Plays the music for `screen`. Idempotent: safe to call every frame.
     pub fn on_screen(&mut self, screen: Screen) {
         let commands = self.director.screen(screen);
+        self.send(commands);
+    }
+
+    /// What plays during the level. Idempotent: safe to call every frame, and
+    /// before [`Audio::on_screen`] when a level starts.
+    pub fn on_tune(&mut self, tune: Tune) {
+        let commands = self.director.tune(tune);
         self.send(commands);
     }
 

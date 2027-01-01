@@ -18,6 +18,17 @@
 //! | `G`  | goal flag, its base on the bottom of this tile (exactly one in a playable level) |
 //! | `w`  | walker enemy, standing on the bottom of this tile |
 //! | `h`  | hopper enemy, standing on the bottom of this tile |
+//! | `b`  | bat: flies back and forth in waves around this tile |
+//! | `s`  | hedgehog: walks; cannot be stomped |
+//! | `i`  | ice (solid, slippery) |
+//! | `%`  | false wall: looks like ground, but anyone can walk through it |
+//! | `S`  | secret exit flag, its base on the bottom of this tile (at most one) |
+//! | `K`  | boss: the beetle king |
+//! | `V`  | boss: the bat queen |
+//! | `Z`  | boss: the hedgehog king |
+//!
+//! A boss fights between the walls or edges around it ([`super::boss`]), and
+//! the goal stays locked until it is beaten. At most one per level.
 //!
 //! Outside the map, columns left of the first and right of the last are
 //! solid walls (the level's boundaries, at every height); rows above the top
@@ -25,14 +36,15 @@
 
 use std::fmt;
 
+use super::boss::BossKind;
 use super::enemy::EnemyKind;
 use super::physics::Vec2;
 
 /// The side of a square tile, in pixels.
 pub const TILE: f32 = 32.0;
 
-/// The level shipped with the game, in the [map format](self).
-pub const LEVEL1: &str = include_str!("levels/level1.txt");
+/// The level the single-level game plays ([`super::Game::new`]): world 1-2.
+pub const LEVEL1: &str = include_str!("../../worlds/1-meadow/2.txt");
 
 /// What fills one cell of the map.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -47,12 +59,21 @@ pub enum Tile {
     OneWay,
     /// A spike strip sitting on the bottom half of the cell. Not solid.
     Spikes,
+    /// Solid and slippery.
+    Ice,
+    /// A false wall: draw it as ground, but it stops nobody.
+    Hidden,
 }
 
 impl Tile {
     /// Blocks movement from every side.
     pub fn is_solid(self) -> bool {
-        matches!(self, Tile::Ground | Tile::Brick)
+        matches!(self, Tile::Ground | Tile::Brick | Tile::Ice)
+    }
+
+    /// Looks solid: a solid tile, or a false wall.
+    pub fn looks_solid(self) -> bool {
+        self.is_solid() || self == Tile::Hidden
     }
 
     pub fn is_one_way(self) -> bool {
@@ -96,6 +117,43 @@ pub struct EnemySpawn {
     pub cell: Cell,
 }
 
+/// A boss placed in the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BossSpawn {
+    pub kind: BossKind,
+    pub cell: Cell,
+}
+
+/// What a world looks and sounds like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Meadow,
+    Cave,
+    Glacier,
+}
+
+/// A level's settings beyond its map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rules {
+    /// The level timer, in seconds.
+    pub time_secs: u32,
+    /// Multiplies how fast enemies walk and fly.
+    pub enemy_speed: f32,
+    pub theme: Theme,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            time_secs: super::world::TIME_LIMIT_SECS,
+            enemy_speed: 1.0,
+            theme: Theme::default(),
+        }
+    }
+}
+
 /// Why a map was rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LevelError {
@@ -113,6 +171,8 @@ pub enum LevelError {
     NoPlayerStart,
     MultiplePlayerStarts,
     MultipleGoals,
+    MultipleSecrets,
+    MultipleBosses,
     NoGoal,
     NoCheckpoint,
     /// A spawn with nothing to stand on.
@@ -137,6 +197,8 @@ impl fmt::Display for LevelError {
             LevelError::NoPlayerStart => write!(f, "no player start `P`"),
             LevelError::MultiplePlayerStarts => write!(f, "more than one player start `P`"),
             LevelError::MultipleGoals => write!(f, "more than one goal `G`"),
+            LevelError::MultipleSecrets => write!(f, "more than one secret exit `S`"),
+            LevelError::MultipleBosses => write!(f, "more than one boss"),
             LevelError::NoGoal => write!(f, "no goal `G`"),
             LevelError::NoCheckpoint => write!(f, "no checkpoint `C`"),
             LevelError::Unsupported { what, cell } => write!(
@@ -160,14 +222,17 @@ pub struct Level {
     coins: Vec<Cell>,
     checkpoints: Vec<Cell>,
     goal: Option<Cell>,
+    secret: Option<Cell>,
     enemies: Vec<EnemySpawn>,
+    boss: Option<BossSpawn>,
+    rules: Rules,
 }
 
 impl Level {
     /// The level shipped with the game.
     pub fn level1() -> Level {
         // Validated by `level1_map_is_valid` and the end-to-end tests.
-        Level::parse(LEVEL1).expect("levels/level1.txt is a valid map")
+        Level::parse(LEVEL1).expect("worlds/1-meadow/2.txt is a valid map")
     }
 
     /// Parses a map in the [map format](self). Checks the shape and the
@@ -191,6 +256,8 @@ impl Level {
         let mut coins = Vec::new();
         let mut checkpoints = Vec::new();
         let mut goal = None;
+        let mut secret = None;
+        let mut boss = None;
         let mut enemies = Vec::new();
 
         for (ty, row) in rows.iter().enumerate() {
@@ -210,6 +277,8 @@ impl Level {
                     'B' => Tile::Brick,
                     '=' => Tile::OneWay,
                     '^' => Tile::Spikes,
+                    'i' => Tile::Ice,
+                    '%' => Tile::Hidden,
                     'o' => {
                         coins.push(cell);
                         Tile::Air
@@ -230,11 +299,29 @@ impl Level {
                         }
                         Tile::Air
                     }
-                    'w' | 'h' => {
-                        let kind = if ch == 'w' {
-                            EnemyKind::Walker
-                        } else {
-                            EnemyKind::Hopper
+                    'S' => {
+                        if secret.replace(cell).is_some() {
+                            return Err(LevelError::MultipleSecrets);
+                        }
+                        Tile::Air
+                    }
+                    'K' | 'V' | 'Z' => {
+                        let kind = match ch {
+                            'K' => BossKind::Beetle,
+                            'V' => BossKind::Bat,
+                            _ => BossKind::Hedgehog,
+                        };
+                        if boss.replace(BossSpawn { kind, cell }).is_some() {
+                            return Err(LevelError::MultipleBosses);
+                        }
+                        Tile::Air
+                    }
+                    'w' | 'h' | 'b' | 's' => {
+                        let kind = match ch {
+                            'w' => EnemyKind::Walker,
+                            'h' => EnemyKind::Hopper,
+                            'b' => EnemyKind::Bat,
+                            _ => EnemyKind::Hedgehog,
                         };
                         enemies.push(EnemySpawn { kind, cell });
                         Tile::Air
@@ -261,7 +348,10 @@ impl Level {
             coins,
             checkpoints,
             goal,
+            secret,
             enemies,
+            boss,
+            rules: Rules::default(),
         })
     }
 
@@ -286,7 +376,13 @@ impl Level {
             standing("a checkpoint", c)?;
         }
         standing("the goal", goal)?;
-        for e in &self.enemies {
+        if let Some(secret) = self.secret {
+            standing("the secret exit", secret)?;
+        }
+        if let Some(boss) = self.boss {
+            standing("the boss", boss.cell)?;
+        }
+        for e in self.enemies.iter().filter(|e| e.kind != EnemyKind::Bat) {
             let below = (e.cell.y + 1..self.height)
                 .map(|ty| self.tile(e.cell.x, ty))
                 .find(|t| *t != Tile::Air);
@@ -355,6 +451,23 @@ impl Level {
 
     pub fn goal_cell(&self) -> Option<Cell> {
         self.goal
+    }
+
+    pub fn secret_cell(&self) -> Option<Cell> {
+        self.secret
+    }
+
+    pub fn boss_spawn(&self) -> Option<BossSpawn> {
+        self.boss
+    }
+
+    pub fn rules(&self) -> Rules {
+        self.rules
+    }
+
+    /// The same map under other rules.
+    pub fn with_rules(self, rules: Rules) -> Level {
+        Level { rules, ..self }
     }
 
     pub fn enemy_spawns(&self) -> &[EnemySpawn] {

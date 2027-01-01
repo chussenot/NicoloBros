@@ -18,6 +18,9 @@ pub struct Held {
     pub right: bool,
     pub jump: bool,
     pub run: bool,
+    /// Up and Down walk the map.
+    pub up: bool,
+    pub down: bool,
 }
 
 /// Keys that went down this frame (edges).
@@ -30,6 +33,10 @@ pub struct Pressed {
     pub familiar: bool,
     /// Enter.
     pub start: bool,
+    /// Space or Z: enters a level from the map.
+    pub confirm: bool,
+    /// Backspace: from the pause screen to the map.
+    pub leave: bool,
     /// Esc or P.
     pub pause: bool,
     /// Esc alone (quits from the title screen).
@@ -45,6 +52,9 @@ pub struct Pressed {
 const LEFT: [KeyCode; 2] = [KeyCode::Left, KeyCode::A];
 const RIGHT: [KeyCode; 2] = [KeyCode::Right, KeyCode::D];
 const JUMP: [KeyCode; 4] = [KeyCode::Space, KeyCode::Z, KeyCode::W, KeyCode::Up];
+const UP: [KeyCode; 2] = [KeyCode::Up, KeyCode::W];
+const DOWN: [KeyCode; 2] = [KeyCode::Down, KeyCode::S];
+const CONFIRM: [KeyCode; 2] = [KeyCode::Space, KeyCode::Z];
 const DASH: [KeyCode; 1] = [KeyCode::C];
 const FAMILIAR: [KeyCode; 1] = [KeyCode::V];
 const RUN: [KeyCode; 3] = [KeyCode::LeftShift, KeyCode::RightShift, KeyCode::X];
@@ -68,12 +78,16 @@ pub fn read_keys() -> (Held, Pressed) {
         right: any_down(&RIGHT),
         jump: any_down(&JUMP),
         run: any_down(&RUN),
+        up: any_down(&UP),
+        down: any_down(&DOWN),
     };
     let pressed = Pressed {
         jump: any_pressed(&JUMP),
         dash: any_pressed(&DASH),
         familiar: any_pressed(&FAMILIAR),
         start: any_pressed(&START),
+        confirm: any_pressed(&CONFIRM),
+        leave: is_key_pressed(KeyCode::Backspace),
         pause: any_pressed(&PAUSE),
         escape: is_key_pressed(KeyCode::Escape),
         mute: is_key_pressed(KeyCode::M),
@@ -91,8 +105,9 @@ struct Pending {
     familiar: bool,
     start: bool,
     pause: bool,
+    back: bool,
     /// Enter on the game-over screen means "play again": after the step
-    /// that goes back to the title, press start once more.
+    /// that goes back to the map (or the title), press start once more.
     retry: bool,
 }
 
@@ -114,9 +129,11 @@ impl Controls {
     ///
     /// What a key means depends on the screen:
     /// - title: Enter starts, Esc quits;
-    /// - playing / paused: Esc or P pauses and resumes, Enter resumes;
-    /// - victory: Enter (or Esc) returns to the title;
-    /// - game over: Enter plays again at once, Esc returns to the title.
+    /// - map: Enter, Space or Z enters a level, Esc goes back to the title;
+    /// - playing / paused: Esc or P pauses and resumes, Enter resumes,
+    ///   Backspace on the pause screen leaves the level;
+    /// - victory: Enter (or Esc) returns to the map;
+    /// - game over: Enter plays again at once, Esc returns to the map.
     pub fn frame(&mut self, screen: Screen, held: Held, pressed: Pressed) {
         self.held = held;
         self.pending.jump |= pressed.jump;
@@ -127,9 +144,14 @@ impl Controls {
                 self.pending.start |= pressed.start;
                 self.quit |= pressed.escape;
             }
+            Screen::Map => {
+                self.pending.start |= pressed.start || pressed.confirm;
+                self.pending.back |= pressed.escape;
+            }
             Screen::Playing | Screen::Paused => {
                 self.pending.start |= pressed.start;
                 self.pending.pause |= pressed.pause;
+                self.pending.back |= pressed.leave && screen == Screen::Paused;
             }
             Screen::LevelComplete => {
                 self.pending.start |= pressed.start || pressed.pause;
@@ -153,6 +175,9 @@ impl Controls {
             pause_pressed: self.pending.pause,
             dash_pressed: self.pending.dash,
             familiar_pressed: self.pending.familiar,
+            up: self.held.up,
+            down: self.held.down,
+            back_pressed: self.pending.back,
         }
     }
 
@@ -162,7 +187,7 @@ impl Controls {
     pub fn stepped(&mut self, before: Screen, after: Screen) {
         let retry = self.pending.retry;
         self.pending = Pending::default();
-        if retry && before == Screen::GameOver && after == Screen::Title {
+        if retry && before == Screen::GameOver && matches!(after, Screen::Title | Screen::Map) {
             self.pending.start = true;
         }
     }
@@ -301,6 +326,37 @@ mod tests {
         assert!(c.input().start_pressed, "Esc leaves the game-over screen");
         c.stepped(Screen::GameOver, Screen::Title);
         assert!(!c.input().start_pressed, "but does not start a run");
+    }
+
+    #[test]
+    fn keys_on_the_map_and_out_of_a_level() {
+        let pressed = |pressed: Pressed, screen: Screen| {
+            let mut c = Controls::new();
+            c.frame(screen, Held::default(), pressed);
+            let input = c.input();
+            (input.start_pressed, input.back_pressed, c.wants_quit())
+        };
+        let confirm = Pressed {
+            confirm: true,
+            jump: true,
+            ..Pressed::default()
+        };
+        assert_eq!(pressed(confirm, Screen::Map), (true, false, false));
+        assert_eq!(pressed(confirm, Screen::Paused), (false, false, false));
+        // Up jumps in a level; on the map it only walks.
+        assert_eq!(pressed(jump(), Screen::Map), (false, false, false));
+        let escape = Pressed {
+            escape: true,
+            pause: true,
+            ..Pressed::default()
+        };
+        assert_eq!(pressed(escape, Screen::Map), (false, true, false));
+        let leave = Pressed {
+            leave: true,
+            ..Pressed::default()
+        };
+        assert_eq!(pressed(leave, Screen::Paused), (false, true, false));
+        assert_eq!(pressed(leave, Screen::Playing), (false, false, false));
     }
 
     #[test]

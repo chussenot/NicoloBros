@@ -1,0 +1,9 @@
+lives = 4
+score = 23400
+coins = 37
+high_score = 23400
+character = "Lola"
+world = "1-meadow"
+place = "2"
+cleared = ["1-meadow/1","1-meadow/2"]
+secrets = ["1-meadow/2"]

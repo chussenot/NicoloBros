@@ -5,9 +5,13 @@
 //! arguments, so it runs (and is tested) without a window. [`App::draw`]
 //! reads the state and paints it; it changes nothing.
 
-use nicolo_bros::audio::{Audio, AudioSettings};
+use std::sync::Arc;
+
+use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
-use nicolo_bros::game::{Game, GameEvent, Input, Level, Screen, TICK};
+use nicolo_bros::game::{
+    Campaign, Game, GameEvent, Input, Level, Screen, Theme, World, TICK, TILE,
+};
 
 use super::camera::{Camera, CameraConfig, View};
 use super::cli::Options;
@@ -16,9 +20,10 @@ use super::hud::{self, SoundStatus};
 use super::input::{Controls, Held, Pressed};
 use super::palette;
 use super::particles::{self, Feedback};
+use super::save::{self, Saver};
 use super::screens::{self, TitleInfo};
 use super::timestep::FixedStep;
-use super::{entities, tiles, Graphics};
+use super::{entities, overworld, tiles, Graphics};
 
 /// How much one press of `-` or `=` changes the volume.
 pub const VOLUME_STEP: f32 = 0.1;
@@ -44,6 +49,10 @@ pub struct App {
     screen_secs: f32,
     /// Seconds since the program started.
     secs: f32,
+    /// Keeps the progress in a file; `None` when this run must not.
+    saver: Option<Saver>,
+    /// The way the hero last walked on the map.
+    map_facing_left: bool,
     /// The level, for the title screen's scrolling backdrop.
     title_level: Level,
 }
@@ -60,16 +69,29 @@ impl App {
         } else {
             Audio::new(AudioSettings::default())
         };
-        let mut game = Game::new();
+        let campaign = Arc::new(Campaign::shipped());
+        let loaded = options.save.as_deref().and_then(save::load);
+        let saver = options
+            .save
+            .clone()
+            .zip(loaded.clone())
+            .map(|(path, loaded)| Saver::new(path, loaded));
+        let progress = loaded.filter(|_| !options.new_game).unwrap_or_default();
+        let start = options.level.as_deref().unwrap_or("1-1");
+        let start = campaign.find(start);
+        let mut game = Game::campaign(campaign, progress);
         if let Some(character) = options.character {
             game.set_character(character);
         }
-        if options.start || options.autoplay {
+        if options.map {
             game.step(&Input {
                 start_pressed: true,
                 ..Input::default()
             });
             game.drain_events();
+        } else if options.start || options.autoplay || options.level.is_some() {
+            let (world, level) = start.unwrap_or((0, 0));
+            game.play_level(world, level);
         }
         let view_h = super::camera::VIEW_HEIGHT;
         Self {
@@ -85,6 +107,8 @@ impl App {
             last_world_tick: None,
             screen_secs: 0.0,
             secs: 0.0,
+            saver,
+            map_facing_left: false,
             title_level: Level::level1(),
         }
     }
@@ -131,8 +155,8 @@ impl App {
             let input = self.step_input();
             self.game.step(&input);
             let after = self.game.screen();
-            if before == Screen::Title && after == Screen::Playing {
-                // A fresh run: the bot forgets the last one.
+            if before != after && after == Screen::Playing && before != Screen::Paused {
+                // Another level: the bot forgets the last one.
                 if let Some(bot) = &mut self.autopilot {
                     *bot = Autopilot::default();
                 }
@@ -143,9 +167,23 @@ impl App {
         // Events, once: to the sound, then to the visual feedback.
         let events = self.game.drain_events();
         let screen = self.game.screen();
+        if let Some(world) = self.game.world() {
+            self.audio.on_tune(tune(world));
+        }
         self.audio.on_screen(screen);
         for event in &events {
             self.audio.on_event(event);
+        }
+
+        if let Some(journey) = self.game.journey() {
+            if let (_, Some(dx)) = journey.hero() {
+                self.map_facing_left = dx < 0.0;
+            }
+            // Not on the title: `--new-game` may still be thought better of.
+            let saves = !matches!(screen, Screen::Title | Screen::Playing);
+            if let (Some(saver), true) = (&mut self.saver, saves) {
+                saver.keep(journey.progress());
+            }
         }
 
         if screen != self.last_screen {
@@ -221,14 +259,30 @@ impl App {
         if world.player().is_dead() {
             self.camera.hold(level_w, level_h);
         } else {
-            self.camera.follow(feet.x, feet.y, level_w, level_h, dt);
+            // In a fight, a high jump must not push the boss out of view.
+            let low = match world.boss().filter(|b| b.is_fighting()) {
+                Some(boss) => feet.y.max(boss.feet().y),
+                None => feet.y,
+            };
+            self.camera.follow(feet.x, low, level_w, level_h, dt);
         }
     }
 
     /// Paints the frame on a `screen_w` x `screen_h` window.
     pub fn draw(&self, gfx: &Graphics, screen_w: f32, screen_h: f32) {
         let Some(world) = self.game.world() else {
-            self.draw_title(gfx, screen_w, screen_h);
+            match self.game.journey() {
+                Some(journey) if self.game.screen() == Screen::Map => overworld::draw(
+                    journey,
+                    self.map_facing_left,
+                    &gfx.sprites,
+                    &gfx.font,
+                    self.secs,
+                    screen_w,
+                    screen_h,
+                ),
+                _ => self.draw_title(gfx, screen_w, screen_h),
+            }
             return;
         };
         let view = View::of(
@@ -241,9 +295,12 @@ impl App {
             &gfx.sprites,
             &view,
             self.secs,
-            (palette::SKY_TOP, palette::SKY_BOTTOM),
+            world.level().height() as f32 * TILE,
+            world.level().rules().theme,
+            None,
         );
-        tiles::draw(world.level(), &view, &gfx.sprites);
+        let inside = tiles::inside(world.level(), world.player());
+        tiles::draw(world.level(), &view, &gfx.sprites, inside);
         debris::draw(&self.debris, &view, &gfx.sprites);
         entities::draw(world, &view, &gfx.sprites, &self.feedback);
         particles::draw(&self.feedback, &view, &gfx.font);
@@ -264,12 +321,39 @@ impl App {
             !blink,
         );
 
+        if let Some(boss) = world.boss() {
+            hud::draw_boss(boss, &gfx.font, screen_w, screen_h);
+        }
+        if let Some(journey) = self.game.journey() {
+            let level = journey.level();
+            let number = format!(
+                "WORLD {}-{}",
+                journey.world().1 + 1,
+                level.id.to_uppercase()
+            );
+            screens::draw_banner(
+                &gfx.font,
+                &number,
+                &level.name.to_uppercase(),
+                world.tick() as f32 * TICK,
+                screen_w,
+                screen_h,
+            );
+        }
+
         let high = self.game.high_score();
+        let to_map = self.game.journey().is_some();
         match self.game.screen() {
-            Screen::Paused => screens::draw_pause(&gfx.font, screen_w, screen_h),
-            Screen::LevelComplete => {
-                screens::draw_victory(&gfx.font, world, high, self.screen_secs, screen_w, screen_h)
-            }
+            Screen::Paused => screens::draw_pause(&gfx.font, to_map, screen_w, screen_h),
+            Screen::LevelComplete => screens::draw_victory(
+                &gfx.font,
+                world,
+                self.game.journey().and_then(|j| j.outcome()),
+                high,
+                self.screen_secs,
+                screen_w,
+                screen_h,
+            ),
             Screen::GameOver => screens::draw_game_over(
                 &gfx.font,
                 world,
@@ -278,7 +362,7 @@ impl App {
                 screen_w,
                 screen_h,
             ),
-            Screen::Title | Screen::Playing => {}
+            Screen::Title | Screen::Map | Screen::Playing => {}
         }
     }
 
@@ -303,15 +387,30 @@ impl App {
             &gfx.sprites,
             &view,
             self.secs,
-            (palette::DUSK_TOP, palette::DUSK_BOTTOM),
+            level.height() as f32 * TILE,
+            level.rules().theme,
+            Some((palette::DUSK_TOP, palette::DUSK_BOTTOM)),
         );
-        tiles::draw(level, &view, &gfx.sprites);
+        tiles::draw(level, &view, &gfx.sprites, None);
         let info = TitleInfo {
             high_score: self.game.high_score(),
             character: self.game.character(),
+            under_way: self.game.journey().is_some_and(|j| !j.progress().is_new()),
             secs: self.secs,
         };
         screens::draw_title(&gfx.font, &gfx.sprites, &info, screen_w, screen_h);
+    }
+}
+
+/// The music `world` asks for.
+fn tune(world: &World) -> Tune {
+    if world.boss().is_some_and(|b| b.is_fighting()) {
+        return Tune::Boss;
+    }
+    match world.level().rules().theme {
+        Theme::Meadow => Tune::Meadow,
+        Theme::Cave => Tune::Cave,
+        Theme::Glacier => Tune::Glacier,
     }
 }
 
@@ -340,18 +439,59 @@ mod tests {
     }
 
     #[test]
-    fn starts_on_the_title_and_enter_starts_a_run() {
+    fn enter_goes_from_the_title_to_the_map_to_the_first_level() {
         let mut app = muted(false);
+        let enter = Pressed {
+            start: true,
+            ..Pressed::default()
+        };
         idle(&mut app, 30);
         assert_eq!(app.game.screen(), Screen::Title);
-        press(
-            &mut app,
-            Pressed {
-                start: true,
-                ..Pressed::default()
-            },
-        );
+        press(&mut app, enter);
+        assert_eq!(app.game.screen(), Screen::Map);
+        idle(&mut app, 30);
+        // Walk right, to the first level.
+        let right = Held {
+            right: true,
+            ..Held::default()
+        };
+        for _ in 0..5 {
+            app.update(DT, right, Pressed::default(), 1280.0, 720.0);
+        }
+        idle(&mut app, 240);
+        press(&mut app, enter);
         assert_eq!(app.game.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn a_finished_level_is_saved_and_found_again() {
+        let folder = std::env::temp_dir().join(format!("nicolo-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let options = |autoplay| Options {
+            mute: true,
+            autoplay,
+            save: Some(folder.join("save.toml")),
+            ..Options::default()
+        };
+        let mut app = App::new(&options(true));
+        for _ in 0..6000 {
+            idle(&mut app, 1);
+            if app.game.screen() == Screen::LevelComplete {
+                break;
+            }
+        }
+        assert_eq!(app.game.screen(), Screen::LevelComplete);
+        // Not even back on the map: the window could close here.
+        drop(app);
+        let app = App::new(&options(false));
+        let journey = app.game.journey().expect("a campaign");
+        assert!(journey.progress().cleared.contains("1-meadow/1"));
+        let app = App::new(&Options {
+            new_game: true,
+            ..options(false)
+        });
+        assert!(app.game.journey().expect("a campaign").progress().is_new());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

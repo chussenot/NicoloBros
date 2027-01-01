@@ -4,12 +4,13 @@
 
 use macroquad::prelude::{draw_texture_ex, Color, DrawTextureParams, FilterMode, Texture2D, Vec2};
 
-use nicolo_bros::game::Character;
+use nicolo_bros::game::{BossKind, Character, Theme};
 
 use super::art::{self, Art, ART_PX};
 use super::camera::View;
 use super::palette;
 use super::pixmap::PixelMap;
+use super::world_art as world;
 
 /// One picture on the GPU, and its size in art pixels.
 pub struct Sprite {
@@ -243,6 +244,9 @@ pub struct BitSprites {
     pub blob: Sprite,
     pub spring: Sprite,
     pub coin: Sprite,
+    pub wing: Sprite,
+    pub spike: Sprite,
+    pub crown: Sprite,
     pub scarf_nico: Sprite,
     pub scarf_lola: Sprite,
 }
@@ -257,8 +261,79 @@ impl BitSprites {
             blob: s("bit_blob", art::BIT_BLOB),
             spring: s("bit_spring", art::BIT_SPRING),
             coin: s("bit_coin", art::BIT_COIN),
+            wing: s("bit_wing", world::BIT_WING),
+            spike: s("bit_spike", world::BIT_SPIKE),
+            crown: s("bit_crown", world::BIT_CROWN),
             scarf_nico: s("bit_scarf", art::BIT_SCARF),
             scarf_lola: Sprite::from_art_with("bit_scarf", art::BIT_SCARF, art::lola_lookup),
+        }
+    }
+}
+
+/// What the levels of one world are built of.
+pub struct TileSprites {
+    pub ground_top: Sprite,
+    pub ground_fill: [Sprite; 2],
+    pub brick: Sprite,
+    pub one_way: Sprite,
+}
+
+impl TileSprites {
+    fn load(theme: Theme) -> Self {
+        let lookup = palette::theme_lookup(theme);
+        let s = |name, art| Sprite::from_art_with(name, art, lookup);
+        Self {
+            ground_top: s("ground_top", art::GROUND_TOP),
+            ground_fill: [
+                s("ground_fill_a", art::GROUND_FILL_A),
+                s("ground_fill_b", art::GROUND_FILL_B),
+            ],
+            brick: s("brick", art::BRICK),
+            one_way: s("one_way", art::ONE_WAY),
+        }
+    }
+}
+
+/// A boss's two moving frames, and the one it attacks or rests in.
+pub struct BossSprites {
+    pub walk: [Sprite; 2],
+    pub other: Sprite,
+}
+
+impl BossSprites {
+    fn load(walk: [Art; 2], other: Art) -> Self {
+        let s = |art| Sprite::from_art("boss", art);
+        Self {
+            walk: walk.map(s),
+            other: s(other),
+        }
+    }
+}
+
+/// The world map's pictures.
+pub struct MapSprites {
+    pub tree: Sprite,
+    pub peak: Sprite,
+    pub water: Sprite,
+    pub gate: Sprite,
+    pub shut: Sprite,
+    pub open: Sprite,
+    pub done: Sprite,
+    pub star: Sprite,
+}
+
+impl MapSprites {
+    fn load() -> Self {
+        let s = Sprite::from_art;
+        Self {
+            tree: s("map_tree", world::MAP_TREE),
+            peak: s("map_peak", world::MAP_PEAK),
+            water: s("map_water", world::MAP_WATER),
+            gate: s("map_gate", world::MAP_GATE),
+            shut: s("node_shut", world::NODE_SHUT),
+            open: s("node_open", world::NODE_OPEN),
+            done: s("node_done", world::NODE_DONE),
+            star: s("node_star", world::NODE_STAR),
         }
     }
 }
@@ -277,11 +352,19 @@ pub struct Sprites {
     pub hopper_crouch: Sprite,
     pub hopper_air: Sprite,
     pub hopper_flat: Sprite,
+    pub bat: [Sprite; 2],
+    pub bat_flat: Sprite,
+    pub hedgehog: [Sprite; 2],
+    pub hedgehog_flat: Sprite,
+    beetle_king: BossSprites,
+    bat_queen: BossSprites,
+    spine_king: BossSprites,
+    pub map: MapSprites,
     pub coin: [Sprite; 3],
-    pub ground_top: Sprite,
-    pub ground_fill: [Sprite; 2],
-    pub brick: Sprite,
-    pub one_way: Sprite,
+    meadow: TileSprites,
+    cave: TileSprites,
+    glacier: TileSprites,
+    pub ice: Sprite,
     pub spikes: Sprite,
     pub pennant_off: Sprite,
     pub pennant_on: [Sprite; 2],
@@ -297,6 +380,23 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// The tiles of `theme`.
+    pub fn tiles(&self, theme: Theme) -> &TileSprites {
+        match theme {
+            Theme::Meadow => &self.meadow,
+            Theme::Cave => &self.cave,
+            Theme::Glacier => &self.glacier,
+        }
+    }
+
+    pub fn boss(&self, kind: BossKind) -> &BossSprites {
+        match kind {
+            BossKind::Beetle => &self.beetle_king,
+            BossKind::Bat => &self.bat_queen,
+            BossKind::Hedgehog => &self.spine_king,
+        }
+    }
+
     /// Builds every texture. Needs the window (a GL context).
     pub fn load() -> Self {
         let s = Sprite::from_art;
@@ -312,18 +412,35 @@ impl Sprites {
             hopper_crouch: s("hopper_crouch", art::HOPPER_CROUCH),
             hopper_air: s("hopper_air", art::HOPPER_AIR),
             hopper_flat: s("hopper_flat", art::HOPPER_FLAT),
+            bat: [s("bat_0", world::BAT_0), s("bat_1", world::BAT_1)],
+            bat_flat: s("bat_flat", world::BAT_FLAT),
+            hedgehog: [
+                s("hedgehog_0", world::HEDGEHOG_0),
+                s("hedgehog_1", world::HEDGEHOG_1),
+            ],
+            hedgehog_flat: s("hedgehog_flat", world::HEDGEHOG_FLAT),
+            beetle_king: BossSprites::load(
+                [world::BEETLE_KING_0, world::BEETLE_KING_1],
+                world::BEETLE_KING_0,
+            ),
+            bat_queen: BossSprites::load(
+                [world::BAT_QUEEN_0, world::BAT_QUEEN_1],
+                world::BAT_QUEEN_REST,
+            ),
+            spine_king: BossSprites::load(
+                [world::SPINE_KING_0, world::SPINE_KING_1],
+                world::SPINE_BALL,
+            ),
+            map: MapSprites::load(),
             coin: [
                 s("coin_0", art::COIN_0),
                 s("coin_1", art::COIN_1),
                 s("coin_2", art::COIN_2),
             ],
-            ground_top: s("ground_top", art::GROUND_TOP),
-            ground_fill: [
-                s("ground_fill_a", art::GROUND_FILL_A),
-                s("ground_fill_b", art::GROUND_FILL_B),
-            ],
-            brick: s("brick", art::BRICK),
-            one_way: s("one_way", art::ONE_WAY),
+            meadow: TileSprites::load(Theme::Meadow),
+            cave: TileSprites::load(Theme::Cave),
+            glacier: TileSprites::load(Theme::Glacier),
+            ice: s("ice", world::ICE),
             spikes: s("spikes", art::SPIKES),
             pennant_off: s("pennant_off", art::PENNANT_OFF),
             pennant_on: [

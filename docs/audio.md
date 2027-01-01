@@ -101,11 +101,14 @@ held screen costs nothing and no loop is ever restarted by repetition.
 | Screen | Music |
 |---|---|
 | `Title` | `title` loop, level 1. |
-| `Playing` | `level` loop, level 1. |
-| `Paused` | the same `level` loop, eased to `PAUSED_MUSIC_LEVEL` (0.3); resuming eases it back, no restart. |
+| `Map` | `map` loop, level 1. |
+| `Playing` | the loop of the level's theme, level 1: `level` (meadow), `caverns` or `glacier`; `boss` while a boss fight is on. |
+| `Paused` | the same loop, eased to `PAUSED_MUSIC_LEVEL` (0.3); resuming eases it back, no restart. |
 | `LevelComplete` | the music fades out and the `level_clear` stinger plays (once); silence after it. |
 | `GameOver` | the music fades out and the `game_over` stinger plays (once); silence after it. |
 
+- The frontend says which loop a level wants with `Audio::on_tune(tune)`, every
+  frame, before `on_screen`.
 - A stinger plays once per ending, whether the game reports the ending as an
   event (`GameEvent::LevelComplete`, `GameEvent::GameOver`), as a screen, or
   both, in either order.
@@ -133,6 +136,11 @@ held screen costs nothing and no loop is ever restarted by repetition.
 | `PlayerHurt` | `hurt` | 0.7 | 1.0 | centre | 0.25 s |
 | `PlayerDied` | `die` | 0.8 | 1.0 | centre | its length |
 | `CheckpointReached { x, .. }` | `checkpoint` | 0.65 | 1.0 | with `x` | 0.4 s |
+| `BossWoke { x, .. }` | `boss_hit` | `BOSS_GAIN` | 0.6: a growl | with `x` | no |
+| `BossHit { x, .. }` | `boss_hit` | `BOSS_GAIN` | 1.0 | with `x` | no |
+| `BossDefeated { x, .. }` | `boss_down` | `BOSS_GAIN` | 1.0 | with `x` | `BOSS_DUCK` |
+| `MapMoved` | `jump` | `MAP_GAIN` | 1.2 | centre | no |
+| `PathOpened` | `checkpoint` | 0.65 | 1.0 | centre | no |
 | `LevelComplete` | `level_clear` (stinger) | 0.85 | 1.0 | centre | its length |
 | `GameOver` | `game_over` (stinger) | 0.85 | 1.0 | centre | its length |
 
@@ -163,6 +171,7 @@ returns both, to save them.
 let mut audio = Audio::new(AudioSettings::default());   // once
 // every frame:
 audio.set_view(camera_center_x, screen_width_in_world_px / 2.0); // optional
+audio.on_tune(Tune::Cave); // while in a level: its loop
 audio.on_screen(game.screen());
 for event in game.drain_events() {
     audio.on_event(&event);
@@ -184,6 +193,10 @@ trim). Peaks are below full scale in every cue; the mixer's gains and
 |---|---|---|---|---|---|---|
 | `Title` | `audio/music/title.abc` | Main menu loop: F major, 120 BPM, 16 bars, A/B with a C7 turnaround | 32.000 s (loop) | 32.000 s | -5.65 dBFS | -18.5 dBFS |
 | `Level` | `audio/music/level.abc` | Gameplay loop: G major, 150 BPM, 16 bars, bouncing hook (A), relative-minor climb and D7 turnaround (B) | 25.600 s (loop) | 25.600 s | -3.93 dBFS | -18.1 dBFS |
+| `Map` | `audio/music/map.abc` | World map loop: C major, 120 BPM, 16 bars | 32.000 s (loop) | not measured | | |
+| `Caverns` | `audio/music/caverns.abc` | World 2 loop: A minor, 100 BPM, 12 bars, sparse and echoing | 28.800 s (loop) | not measured | | |
+| `Glacier` | `audio/music/glacier.abc` | World 3 loop: D major, 120 BPM, 16 bars, bells | 32.000 s (loop) | not measured | | |
+| `Boss` | `audio/music/boss.abc` | Boss fight loop: E minor, 160 BPM, 16 bars, driving bass | 24.000 s (loop) | not measured | | |
 | `LevelClear` | `audio/music/level_clear.abc` | Victory stinger, holds the music | 3.399 s | 3.400 s | -2.27 dBFS | -15.4 dBFS |
 | `GameOver` | `audio/music/game_over.abc` | Last life lost: descending stinger, holds the music | 3.831 s | 3.875 s | -4.06 dBFS | -17.3 dBFS |
 | `Jump` | `audio/sfx/jump.abc` | Rising blip | 0.107 s | 0.160 s | -4.58 dBFS | -15.7 dBFS |
@@ -196,6 +209,8 @@ trim). Peaks are below full scale in every cue; the mixer's gains and
 | `Hurt` | `audio/sfx/hurt.abc` | Player damaged: harsh, driven, descending tritone | 0.282 s | 0.320 s | -3.83 dBFS | -10.2 dBFS |
 | `Die` | `audio/sfx/die.abc` | Life lost: falling diminished arpeggio onto a drooping low A | 1.185 s | 1.200 s | -2.99 dBFS | -13.4 dBFS |
 | `Checkpoint` | `audio/sfx/checkpoint.abc` | Ascending flourish to a ringing A6 | 0.626 s | 0.700 s | -3.55 dBFS | -13.8 dBFS |
+| `BossHit` | `audio/sfx/boss_hit.abc` | A boss is stomped; lower, its growl as it wakes | 0.300 s | not measured | | |
+| `BossDown` | `audio/sfx/boss_down.abc` | A boss is beaten | 1.200 s | not measured | | |
 
 All material is original, written for this game.
 

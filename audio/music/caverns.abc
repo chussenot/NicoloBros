@@ -1,0 +1,49 @@
+X:1
+T:NicoloBros - The Hollow Caverns
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=100
+K:Am
+% CAVERNS: the second world's levels, played on a loop. A minor, 100 BPM,
+% 12 bars (28.8 s a pass).
+% A slow tune in a big room: the echo is half of the arrangement. Drips fall
+% off the beat, high and alone; the bass walks root, fifth, octave below.
+% The last bar is the dominant, E, so the seam is a cadence into A minor.
+%%hold on
+%%loop on
+%%bandlimit on
+%%master 56
+%%instrument lead wave=triangle amp=44 attack=12 decay=200 sustain=70 release=200 gate=90 vibrato=8 vibrato_delay=200 accents=marked fx=1
+%%instrument drip wave=pulse amp=15 duty=12 attack=0 decay=60 sustain=0 release=60 gate=50 accents=marked fx=2
+%%instrument bass wave=triangle amp=60 attack=4 decay=140 sustain=40 release=80 gate=70 accents=marked fx=0
+%%instrument pad wave=pulse amp=9 duty=50 attack=60 decay=300 sustain=70 release=300 gate=96 accents=marked fx=1
+%%instrument tick wave=noise amp=10 attack=0 decay=20 sustain=0 release=16 gate=30 noise=metal accents=marked fx=2
+%%instrument thud wave=triangle amp=66 attack=4 decay=90 sustain=0 release=40 gate=60 pitch=18 pitch_time=60 accents=marked fx=0
+%%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=20 mix=100
+%%effect 1 delay_steps=3 delay_feedback=40 delay_mix=30 drive=0 lowpass=30 reverb=25 reverb_size=80 reverb_damp=40 mix=90
+%%effect 2 delay_steps=5 delay_feedback=45 delay_mix=40 drive=0 lowpass=20 reverb=20 reverb_size=80 reverb_damp=40 mix=90
+V:lead instrument=lead
+| !mf!a6 e2 g4 e4 | c'6 b2 a8 | f4 a4 c'4 a4 | ^g8 e4 z4 |
+| a6 e2 g4 e4 | d'6 c'2 a8 | b4 a4 ^g4 b4 | a12 z4 |
+| c'4 a4 f4 a4 | b4 g4 d4 g4 | c'2 b2 a2 e2 a4 c'4 | b6 ^g2 e4 ^g2 z2 |
+V:drip instrument=drip
+| !mp!z6 a'1 z5 e'1 z3 | z6 e'1 z5 c''1 z3 | z6 c''1 z5 a'1 z3 | z6 b'1 z5 e'1 z3 |
+| z6 e'1 z5 c''1 z3 | z6 d''1 z5 a'1 z3 | z6 b'1 z5 e'1 z3 | z6 e'1 z5 c''1 z3 |
+| z6 c''1 z5 a'1 z3 | z6 b'1 z5 g'1 z3 | z6 e'1 z5 c''1 z3 | z6 ^g'1 z5 b'1 z3 |
+V:pad instrument=pad
+| !mp![aec]16 | [aec]16 | [afc]16 | [be^g]16 |
+| [aec]16 | [afd]16 | [be^g]16 | [aec]16 |
+| [afc]16 | [bgd]16 | [aec]16 | [be^g]12 z4 |
+V:bass instrument=bass
+| !f!A,,2 z2 E,2 A,2 z2 E,2 A,,2 z2 | A,,2 z2 E,2 A,2 z2 E,2 A,,2 z2 | F,,2 z2 C,2 F,2 z2 C,2 F,,2 z2 | E,,2 z2 B,,2 E,2 z2 B,,2 E,,2 z2 |
+| A,,2 z2 E,2 A,2 z2 E,2 A,,2 z2 | D,2 z2 A,2 D2 z2 A,2 D,2 z2 | E,,2 z2 B,,2 E,2 z2 B,,2 E,,2 z2 | A,,2 z2 E,2 A,2 z2 E,2 A,,2 z2 |
+| F,,2 z2 C,2 F,2 z2 C,2 F,,2 z2 | G,,2 z2 D,2 G,2 z2 D,2 G,,2 z2 | A,,2 z2 E,2 A,2 z2 E,2 A,,2 z2 | E,,2 z2 B,,2 E,2 z2 B,,2 E,,2 z2 |
+V:tick instrument=tick
+| !mp!z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 |
+| z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 |
+| z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 | z4 c''1 z7 c''1 z1 c''1 z1 |
+V:thud instrument=thud
+| !f!E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |
+| E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |
+| E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |

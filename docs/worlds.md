@@ -1,0 +1,150 @@
+# Worlds
+
+How worlds, levels, monsters and difficulty are described, and how to add
+more. Everything is a text file under `worlds/`; no code changes are needed for
+a new world or level, except one line in a test (see [Adding a level](#adding-a-level)).
+
+```
+worlds/
+  1-meadow/
+    world.toml   names, theme, and each level's rules
+    map.txt      the map: places, and the paths drawn between them
+    1.txt 2.txt  levels
+    3.txt        the boss
+    star.txt     the secret level
+  2-caverns/ ...
+  3-glacier/ ...
+```
+
+`build.rs` embeds every folder of `worlds/` in the game, in name order: the
+number in front sets the order. A mistake in a file (an unknown character, a
+path that leads nowhere, a level without a map) makes `cargo test` fail with
+the file's name and the reason.
+
+## `world.toml`
+
+```toml
+name = "The Green Meadow"
+theme = "meadow"          # meadow, cave or glacier
+
+[levels.1]                # 1.txt, and `1` on the map
+name = "First Steps"
+enemy_speed = 0.8         # 1 when left out; from 0.1 to 5
+time = 300                # seconds; 300 when left out
+
+[levels.star]             # star.txt, and `*` on the map
+name = "Cloud Garden"
+time = 200
+```
+
+The theme sets the tiles' colours, the background, the map's look and the
+music. Difficulty is these two numbers plus what is placed in the level.
+
+## Levels
+
+One character per 32-pixel tile; every row has the same width. Use at least 18
+rows; higher levels scroll.
+
+| Char | What |
+|---|---|
+| `.` | air |
+| `#` `B` `=` | ground, brick, one-way plank |
+| `i` | ice: solid, and slippery |
+| `%` | false wall: looks solid, is not; turns transparent with the player in it |
+| `^` | spikes |
+| `o` | coin |
+| `P` `C` `G` | start, checkpoint, goal (one `P`, one `G`, at least one `C`) |
+| `S` | secret exit, at most one; the map then needs a `:` path from the level |
+| `w` `h` `b` `s` | monsters, below |
+| `K` `V` `Z` | bosses, below; at most one. The goal stays shut until it is beaten |
+
+`P C G S` and bosses need a floor right under them; monsters may drop onto one,
+and bats need none.
+
+### Monsters
+
+| Char | Monster | Behaviour | Stomp it? |
+|---|---|---|---|
+| `w` | Beetle | walks, turns at walls and ledges | yes |
+| `h` | Jelly | crouches, then hops at the player | yes |
+| `b` | Bat | flies five tiles each way, in waves; passes through planks | yes |
+| `s` | Hedgehog | walks slowly | **no**: jump over it, or send Lola's cat |
+
+### Bosses
+
+Three stomps each. Each has one attack, and always shows it is coming for
+0.45 s. Lola's cat leaves bosses alone.
+
+| Char | Boss | Attack | When to stomp |
+|---|---|---|---|
+| `K` | Beetle king | charges, and is dazed when it hits the arena's edge | any time |
+| `V` | Bat queen | dives at the player, then rests on the ground | best while it rests |
+| `Z` | King of spines | rolls across the arena and back | only while it lies dazed on its back |
+
+The arena is the flat floor around the boss: walls or ledges end it, and it must
+end within 16 tiles of the boss on each side (a test checks).
+
+## Maps
+
+| Char | What |
+|---|---|
+| `<` | where the hero arrives; also the way back to the previous world |
+| `>` | the way to the next world |
+| `1`-`9` `*` | levels; `*` is the star |
+| `-` `\|` `+` | a path: straight, straight, corner |
+| `:` | the same, for a path only a secret exit opens; one cell of it is enough |
+| `t` `m` `w` `.` | tree, mountain, water, nothing |
+
+```
+..............*-----+.....
+..............:.....|.....
+......+---1...:.....|.....
+......|...|...:.....|.....
+.<----+...+---2.....+-->..
+..............|........|..
+..............+----3---+..
+```
+
+A path joins two places and never forks. Finishing a level opens every path
+that leaves it, except the `:` ones, which its secret exit opens. The level
+connections exist nowhere else: the drawing is the data.
+
+## Adding a level
+
+1. Draw `worlds/<world>/<n>.txt`, add `[levels.<n>]` to `world.toml`, and put
+   `<n>` with its paths on `map.txt`.
+2. Add its name to the `levels!` list in `src/game/tests/worlds.rs`. A test
+   fails until you do. From then on, `cargo test` plays it:
+   - a bot finishes it with both characters, by its goal and, if it has one, by
+     its secret exit, running the real simulation;
+   - a separate check walks it with a margin for human hands: the goal must be
+     reachable at walking speed with no dead ends, and so must every coin.
+3. Look at it: `cargo run --release -- --level 1-4`, or watch the bot with
+   `--autoplay --level 1-4`.
+
+The tests prove a level can be finished. They cannot say if it is fun, or too
+hard: play it.
+
+A new world is a new folder with the same files. The world before it needs an
+exit `>` on its map: the third one, now the last, has none yet. A new monster, boss or theme
+is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
+`src/game/level.rs`; the compiler then points at each place to complete.
+
+## The save
+
+The progress (lives, score, coins, best score, character, place, finished
+levels) is one TOML file:
+
+| System | File |
+|---|---|
+| Linux | `$XDG_DATA_HOME/nicolo_bros/save.toml`, by default `~/.local/share/...` |
+| macOS | `~/Library/Application Support/nicolo_bros/save.toml` |
+| Windows | `%APPDATA%\nicolo_bros\save.toml` |
+
+It is written when a level ends and as the hero moves on the map. Levels are
+named by folder and id (`1-meadow/2`), so renaming a world folder forgets the
+progress in it; adding levels or worlds does not. A file that makes no sense is
+renamed `save.toml.bad` (or `.bad2`...) and the game starts afresh.
+
+`--save PATH` uses another file and `--new-game` starts over. Runs with
+`--start`, `--level`, `--autoplay` or `--frames` leave the usual save alone.

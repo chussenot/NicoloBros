@@ -11,9 +11,11 @@ use macroquad::prelude::{
 
 mod render;
 
+use nicolo_bros::game::Campaign;
+
 use render::app::App;
 use render::cli::{self, Command, Options};
-use render::{input, Graphics};
+use render::{input, save, Graphics};
 
 /// With `--frames`, every frame advances the game by exactly this much, so
 /// a headless run is the same on any machine however fast it draws.
@@ -30,7 +32,7 @@ fn window_conf() -> Conf {
 }
 
 fn main() {
-    let options = match cli::parse(std::env::args().skip(1)) {
+    let mut options = match cli::parse(std::env::args().skip(1)) {
         Ok(Command::Run(options)) => options,
         Ok(Command::Help) => {
             // A closed pipe (`| head`) is not an error worth a panic.
@@ -42,6 +44,13 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(name) = &options.level {
+        if Campaign::shipped().find(name).is_none() {
+            eprintln!("nicolo_bros: there is no level {name}\n\n{}", cli::USAGE);
+            std::process::exit(2);
+        }
+    }
+    options.save = options.save_path(save::default_path());
     // Fail on an unwritable screenshot path now, before a window opens and
     // the run is spent.
     if let Some(path) = &options.screenshot {

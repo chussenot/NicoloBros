@@ -6,7 +6,9 @@ mod characters;
 mod dash;
 mod determinism;
 mod familiar;
+mod journey;
 mod reach;
+mod worlds;
 
 use super::*;
 
@@ -34,6 +36,9 @@ const RIGHT: Input = Input {
     run: false,
     start_pressed: false,
     pause_pressed: false,
+    up: false,
+    down: false,
+    back_pressed: false,
 };
 
 /// A coin, a walker, then a pit right after the start.

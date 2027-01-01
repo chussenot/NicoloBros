@@ -2,9 +2,11 @@
 //! enemies and the hero. Reads the world; changes nothing.
 
 use macroquad::prelude::{draw_rectangle, Color, WHITE};
+use nicolo_bros::game::boss::DEFEAT_TICKS;
 use nicolo_bros::game::world::{CHECKPOINT_H, GOAL_H};
 use nicolo_bros::game::{
-    Enemy, EnemyKind, EnemyState, Facing, Familiar, FamiliarAnim, Player, PlayerAnim, World,
+    Boss, BossKind, BossState, Enemy, EnemyKind, EnemyState, Facing, Familiar, FamiliarAnim, Goal,
+    Player, PlayerAnim, World,
 };
 
 use super::art::ART_PX;
@@ -15,6 +17,8 @@ use super::sprites::{HeroSprites, Sprite, Sprites};
 
 const POLE_DARK: Rgba = [26, 28, 44, 255];
 const POLE_LIGHT: Rgba = [214, 220, 232, 255];
+/// Tints the banner of a secret exit.
+const SECRET: Rgba = [255, 120, 220, 255];
 const KNOB: Rgba = [255, 214, 64, 255];
 
 /// How much of an enemy's squash shows it flat (0 to 1).
@@ -32,11 +36,14 @@ pub fn cycle(tick: u64, ticks_per_frame: u64, n: usize, phase: u64) -> usize {
 /// Draws the level's objects, back to front.
 pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) {
     let tick = world.tick();
-    draw_goal(world, view, sprites, tick);
+    draw_goals(world, view, sprites, tick);
     draw_checkpoints(world, view, sprites, feedback, tick);
     draw_coins(world, view, sprites, tick);
     for enemy in world.enemies() {
         draw_enemy(enemy, view, sprites, tick);
+    }
+    if let Some(boss) = world.boss() {
+        draw_boss(boss, view, sprites, tick);
     }
     if let Some(cat) = world.familiar().filter(|cat| !cat.is_gone()) {
         draw_cat(cat, view, sprites, tick);
@@ -69,10 +76,18 @@ fn draw_pole(view: &View, x: f32, base_y: f32, height: f32, width: f32) {
     draw_rectangle(ix0, iy0, ix1 - ix0, iy1 - iy0, to_color(POLE_LIGHT));
 }
 
-fn draw_goal(world: &World, view: &View, sprites: &Sprites, tick: u64) {
-    let Some(goal) = world.goal() else {
-        return;
-    };
+/// The goal, pale while a boss guards it, and the secret exit.
+fn draw_goals(world: &World, view: &View, sprites: &Sprites, tick: u64) {
+    let open = if world.goal_is_open() { 1.0 } else { 0.35 };
+    if let Some(goal) = world.goal() {
+        draw_goal(goal, view, sprites, tick, faded([255, 255, 255, 255], open));
+    }
+    if let Some(secret) = world.secret_exit() {
+        draw_goal(secret, view, sprites, tick, to_color(SECRET));
+    }
+}
+
+fn draw_goal(goal: &Goal, view: &View, sprites: &Sprites, tick: u64, colour: Color) {
     let base = goal.base();
     // Stone footing.
     let (bx0, by0) = view.to_screen(base.x - 10.0, base.y - 8.0);
@@ -91,11 +106,11 @@ fn draw_goal(world: &World, view: &View, sprites: &Sprites, tick: u64) {
     let top = base.y - GOAL_H;
     draw_pole(view, base.x, base.y - 6.0, GOAL_H - 10.0, 4.0);
     let banner = &sprites.goal_banner[cycle(tick, 18, 2, 0)];
-    banner.draw_world(view, base.x + 3.0, top + 14.0, false, WHITE);
+    banner.draw_world(view, base.x + 3.0, top + 14.0, false, colour);
     let (orb_w, orb_h) = sprites.goal_orb.world_size();
     sprites
         .goal_orb
-        .draw_world(view, base.x - orb_w * 0.5, top - orb_h + 6.0, false, WHITE);
+        .draw_world(view, base.x - orb_w * 0.5, top - orb_h + 6.0, false, colour);
 }
 
 fn draw_checkpoints(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback, tick: u64) {
@@ -173,6 +188,21 @@ fn draw_enemy(enemy: &Enemy, view: &View, sprites: &Sprites, tick: u64) {
             };
             sprite.draw_at_feet(view, feet.x, feet.y, flip, colour);
         }
+        EnemyKind::Bat => {
+            let sprite = match enemy.state() {
+                EnemyState::Squashed { .. } => &sprites.bat_flat,
+                _ => &sprites.bat[cycle(tick, 9, 2, u64::from(enemy.id()) * 3)],
+            };
+            sprite.draw_at_feet(view, feet.x, feet.y, flip, colour);
+        }
+        EnemyKind::Hedgehog => {
+            let sprite = match enemy.state() {
+                EnemyState::Squashed { .. } => &sprites.hedgehog_flat,
+                EnemyState::Dormant => &sprites.hedgehog[0],
+                _ => &sprites.hedgehog[cycle(tick, 14, 2, u64::from(enemy.id()) * 3)],
+            };
+            sprite.draw_at_feet(view, feet.x, feet.y, flip, colour);
+        }
         EnemyKind::Hopper => draw_hopper(enemy, view, sprites, feet.x, feet.y, flip, colour),
     }
 }
@@ -207,6 +237,68 @@ fn draw_hopper(
                 .draw_at_feet_scaled(view, x + jitter, y, sx, sy, flip, colour);
         }
         _ => sprites.hopper_idle.draw_at_feet(view, x, y, flip, colour),
+    }
+}
+
+/// A boss: it squeezes down before it attacks, sees stars when it may be
+/// stomped for free, blinks after a hit and sinks when it is beaten.
+fn draw_boss(boss: &Boss, view: &View, sprites: &Sprites, tick: u64) {
+    let set = sprites.boss(boss.kind());
+    let feet = boss.feet();
+    let flip = flip_for(boss.facing());
+    let blinking = boss.is_invulnerable() && !boss.is_defeated() && cycle(tick, 5, 2, 0) == 1;
+    let (mut sx, mut sy, mut alpha) = (1.0, 1.0, if blinking { 0.35 } else { 1.0 });
+    let (mut x, mut pace) = (feet.x, 12);
+    let mut sprite = None;
+    let mut turned = None;
+    match boss.state() {
+        BossState::Asleep => pace = u64::MAX,
+        BossState::Roaming { .. } => {}
+        BossState::WindingUp { .. } => {
+            let p = boss.windup_progress().unwrap_or(0.0);
+            (sx, sy) = (1.0 + 0.14 * p, 1.0 - 0.22 * p);
+            x += if cycle(tick, 4, 2, 0) == 0 { -2.0 } else { 2.0 } * p;
+        }
+        BossState::Attacking { .. } => {
+            pace = 4;
+            if boss.kind() == BossKind::Hedgehog {
+                turned = Some(boss.aabb().center_x() / 28.0);
+            }
+        }
+        BossState::Dazed { .. } => match boss.kind() {
+            BossKind::Hedgehog => turned = Some(std::f32::consts::PI),
+            BossKind::Bat => sprite = Some(&set.other),
+            BossKind::Beetle => pace = u64::MAX,
+        },
+        BossState::Defeated { ticks } => {
+            let left = ticks as f32 / DEFEAT_TICKS as f32;
+            (sy, alpha) = (left.max(0.1), left);
+            x += if cycle(tick, 3, 2, 0) == 0 { -3.0 } else { 3.0 };
+        }
+    }
+    let colour = faded([255, 255, 255, 255], alpha);
+    if let Some(angle) = turned {
+        // Rolled up, or on its back.
+        let picture = if matches!(boss.state(), BossState::Attacking { .. }) {
+            &set.other
+        } else {
+            &set.walk[cycle(tick, 8, 2, 0)]
+        };
+        let (_, h) = picture.world_size();
+        picture.draw_turned(view, feet.x, feet.y - h * 0.5 + 2.0, angle, colour);
+    } else {
+        let sprite = sprite.unwrap_or(&set.walk[cycle(tick, pace, 2, 0)]);
+        sprite.draw_at_feet_scaled(view, x, feet.y + 2.0, sx, sy, flip, colour);
+    }
+    if matches!(boss.state(), BossState::Dazed { .. }) {
+        // Stars going round over its head.
+        for i in 0..3 {
+            let a = tick as f32 * 0.07 + i as f32 * std::f32::consts::TAU / 3.0;
+            let (dx, dy) = (a.cos() * 24.0, a.sin() * 5.0);
+            let (px, py) = view.to_screen(feet.x + dx - 3.0, boss.aabb().top() - 16.0 + dy);
+            let size = view.scale(6.0);
+            draw_rectangle(px, py, size, size, to_color(KNOB));
+        }
     }
 }
 

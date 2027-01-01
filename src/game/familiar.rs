@@ -371,23 +371,36 @@ impl Familiar {
 
     fn follow(&mut self, level: &Level, player: &Player) {
         let from = self.here.feet;
+        // A platform carries Lola on, and the floor the cat would rest on away
+        // from under it: it joins her there.
+        let riding = player.is_riding();
+        if riding && self.here.grounded && self.trail.len() > 1 {
+            self.next_step();
+        }
         // Never stop in mid-air: a jump is followed to its landing, and a step
         // off a ledge to where there is floor again.
-        let due =
-            self.trail.len() > FOLLOW_STEPS || !self.here.grounded || !has_floor(level, self.feet);
+        let due = riding && !self.trail.is_empty()
+            || self.trail.len() > FOLLOW_STEPS
+            || !self.here.grounded
+            || !has_floor(level, self.feet);
         if due && self.next_step() {
             let dx = self.here.feet.x - from.x;
             let closing = self.offset.abs().min(dx.abs() * 0.5);
             self.offset -= closing * self.offset.signum();
             self.fit_offset(level);
-            if dx != 0.0 {
+            let joined = riding && self.trail.is_empty();
+            if joined {
+                self.facing = player.facing();
+            } else if dx != 0.0 {
                 self.facing = if dx < 0.0 {
                     Facing::Left
                 } else {
                     Facing::Right
                 };
             }
-            self.anim = if self.here.grounded {
+            self.anim = if joined && player.velocity().x.abs() < 5.0 {
+                FamiliarAnim::Sit
+            } else if self.here.grounded {
                 FamiliarAnim::Run
             } else {
                 FamiliarAnim::Leap

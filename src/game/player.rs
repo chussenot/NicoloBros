@@ -209,6 +209,11 @@ impl Player {
         self.on_ground
     }
 
+    /// Standing on a moving platform.
+    pub fn is_riding(&self) -> bool {
+        self.riding.is_some()
+    }
+
     /// Which character this is.
     pub fn character(&self) -> Character {
         self.character
@@ -460,8 +465,10 @@ impl Player {
     /// Goes where the platform underfoot goes, as far as the tiles let it.
     fn ride(&mut self, level: &Level, clock: u32) {
         if !self.on_ground {
-            // Thrown off it since the last step: hurt.
-            self.riding = None;
+            // Off it since the last step, by a stomp's bounce.
+            if let Some(i) = self.riding.take() {
+                self.vel.x += level.platforms()[i].motion(clock).x / TICK;
+            }
         }
         if let Some(platform) = self.riding.and_then(|i| level.platforms().get(i)) {
             let mut motion = platform.motion(clock);
@@ -472,7 +479,8 @@ impl Player {
     /// Lands on a platform, stays on it or leaves it, after the step's own motion
     /// (`landed`: onto a tile). Returns whether the hero stands on one.
     fn meet_platforms(&mut self, level: &Level, clock: u32, landed: bool) -> bool {
-        let on = level.platforms().iter().position(|p| {
+        let holds = |i: &usize| {
+            let p = &level.platforms()[*i];
             let (before, top) = (p.position(clock).y, p.position(clock + 1).y);
             let mut standing = self.body;
             standing.y = top - standing.h;
@@ -484,14 +492,22 @@ impl Player {
                 && !(landed && bottom <= top + 0.01)
                 // Never pushed into a ceiling: it goes by instead.
                 && !overlaps_solid(level, &standing)
-        });
+        };
+        // The one underfoot first: paths may cross.
+        let on = self
+            .riding
+            .filter(holds)
+            .or_else(|| (0..level.platforms().len()).find(holds));
         if on != self.riding {
             let speed =
                 |i: Option<usize>| i.map_or(Vec2::ZERO, |i| level.platforms()[i].motion(clock));
             let (left, met) = (speed(self.riding), speed(on));
             self.vel.x += (left.x - met.x) / TICK;
-            // Up only: a sinking platform takes nothing from a jump.
-            self.vel.y += left.y.min(0.0) / TICK;
+            // Up only: a sinking platform takes nothing from a jump. Stepping
+            // off onto a floor is no jump.
+            if !landed {
+                self.vel.y += left.y.min(0.0) / TICK;
+            }
             self.riding = on;
         }
         if let Some(i) = on {
@@ -561,6 +577,8 @@ impl Player {
         self.coyote = 0;
         self.jump_buffer = 0;
         self.jump_rising = false;
+        // The knockback is the whole of the speed.
+        self.riding = None;
         self.invuln = INVULN_TICKS;
         self.stun = HURT_STUN_TICKS;
     }

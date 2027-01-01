@@ -132,13 +132,17 @@ fn walking_off_keeps_the_speed_and_landing_back_gives_it_up() {
         step(&mut world, RIGHT);
     }
     let speed = world.player().velocity().x;
-    assert!(speed > GLIDE && speed <= WALK_SPEED + GLIDE, "{speed}");
+    assert!(
+        speed > WALK_SPEED + GLIDE - 20.0 && speed <= WALK_SPEED + GLIDE,
+        "{speed}"
+    );
 
     // A fall with the platform's own speed: standing still, once on it.
     let mut world = aboard(ACROSS);
     world.player.body.y -= 20.0;
     world.player.on_ground = false;
     world.player.coyote = 0;
+    world.player.riding = None;
     world.player.vel.x = GLIDE;
     while !world.player().on_ground() {
         step(&mut world, Input::default());
@@ -242,5 +246,96 @@ fn the_bot_rides_where_no_jump_goes() {
         }
         assert_eq!(world.exit(), Some(Exit::Goal), "{character:?}");
         assert_eq!(world.lives(), world::START_LIVES);
+    }
+}
+
+#[test]
+fn stepping_off_a_lift_at_the_top_is_no_hop() {
+    let map = "\
+..............
+..............
+..............
+.......#######
+.......#######
+.......#######
+.......#######
+.......#######
+....|||#######
+.......#######
+P......#######
+##############";
+    let mut world = aboard(map);
+    // Against the ledge, and up with the lift from the bottom of its path.
+    while platform(&world).y < 9.0 * TILE {
+        step(&mut world, RIGHT);
+    }
+    while world.player().is_riding() {
+        step(&mut world, RIGHT);
+        assert!(world.player().on_ground(), "at tick {}", world.tick());
+        assert!(world.tick() < 1000, "gets off");
+    }
+    for _ in 0..20 {
+        step(&mut world, RIGHT);
+        assert!(world.player().on_ground(), "at tick {}", world.tick());
+    }
+    assert_eq!(world.player().feet().y, 3.0 * TILE);
+}
+
+#[test]
+fn a_platform_that_crosses_another_takes_nobody_off_it() {
+    let map = "\
+......................
+......................
+......................
+#.---....---..........
+......................
+P.....................
+######################";
+    for first in [0, 1] {
+        let mut world = aboard(map);
+        world.player.riding = Some(first);
+        let start = world.level().platforms()[first].position(world.tick() as u32);
+        world.player.body.x = start.x + 40.0;
+        let mut crossed = false;
+        for _ in 0..1000 {
+            step(&mut world, Input::default());
+            assert_eq!(world.player().riding, Some(first), "tick {}", world.tick());
+            let other = world.platforms().nth(1 - first).unwrap().1.x;
+            crossed |= (world.player().feet().x - 48.0 - other).abs() < 16.0;
+        }
+        assert!(crossed, "they met");
+    }
+}
+
+#[test]
+fn a_bounce_keeps_the_platforms_speed_and_a_hit_does_not() {
+    let mut world = aboard(ACROSS);
+    world.player.bounce(false);
+    step(&mut world, Input::default());
+    let speed = world.player().velocity().x;
+    assert!((speed - GLIDE).abs() < 5.0, "{speed}");
+
+    let mut world = aboard(ACROSS);
+    world.player.hurt(0.0);
+    let knocked = world.player().velocity().x;
+    step(&mut world, Input::default());
+    assert!((world.player().velocity().x - knocked).abs() < 5.0);
+}
+
+#[test]
+fn the_cat_joins_lola_on_it() {
+    for map in [ACROSS, UP] {
+        let mut world = World::with_character(Level::parse(map).unwrap(), Character::Lola);
+        let (_, at) = world.platforms().next().unwrap();
+        world.player.body.x = at.x + 40.0;
+        world.player.body.y = at.y - PLAYER_H;
+        for tick in 0..1000 {
+            step(&mut world, Input::default());
+            if tick > 60 {
+                let (cat, lola) = (world.familiar().unwrap(), world.player());
+                assert_eq!(cat.feet(), lola.feet(), "tick {tick}");
+                assert_eq!(cat.anim(), FamiliarAnim::Sit);
+            }
+        }
     }
 }

@@ -69,6 +69,7 @@ pub mod character;
 pub mod enemy;
 pub mod familiar;
 pub mod journey;
+pub mod lab;
 pub mod level;
 pub mod overworld;
 pub mod physics;

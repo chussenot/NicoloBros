@@ -19,3 +19,5 @@
 {"id":"int-6dd6a9eb2e78778e03e3d29dfabcd189","kind":"field_change","created_at":"2027-01-01T22:41:58.932513111Z","actor":"claude","issue_id":"nb-cf8.1","extra":{"field":"status","new_value":"in_progress","old_value":"open"}}
 {"id":"int-9b655f098c716ac8fee02939c5670baf","kind":"field_change","created_at":"2027-01-01T22:41:58.932667091Z","actor":"claude","issue_id":"nb-cf8.1","extra":{"field":"assignee","new_value":"claude","old_value":""}}
 {"id":"int-1a0a940f32041d5cab88743ceea4b970","kind":"field_change","created_at":"2027-01-01T22:42:38.359574669Z","actor":"claude","issue_id":"nb-cf8.1","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Recorder, per-tick hash, comparison"}}
+{"id":"int-dd057fbcffd5251ca8c00c4254b6e921","kind":"field_change","created_at":"2027-01-01T22:43:07.892510375Z","actor":"claude","issue_id":"nb-cf8.2","extra":{"field":"status","new_value":"in_progress","old_value":"open"}}
+{"id":"int-910dccf02b79788feba3a5dac69bb28d","kind":"field_change","created_at":"2027-01-01T22:43:07.892667364Z","actor":"claude","issue_id":"nb-cf8.2","extra":{"field":"assignee","new_value":"claude","old_value":""}}

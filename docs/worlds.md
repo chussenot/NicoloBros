@@ -130,6 +130,12 @@ exit `>` on its map: the third one, now the last, has none yet. A new monster, b
 is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
 `src/game/level.rs`; the compiler then points at each place to complete.
 
+## Labs
+
+`labs/NAME.txt` is a room to try one idea in: the same format, no map, no save.
+Add it to `LABS` in `src/game/lab.rs` and start it with `--lab NAME`. What the
+momentum room measures is in [movement-lab.md](research/movement-lab.md).
+
 ## The save
 
 The progress (lives, score, coins, best score, character, place, finished
@@ -147,4 +153,4 @@ progress in it; adding levels or worlds does not. A file that makes no sense is
 renamed `save.toml.bad` (or `.bad2`...) and the game starts afresh.
 
 `--save PATH` uses another file and `--new-game` starts over. Runs with
-`--start`, `--level`, `--autoplay` or `--frames` leave the usual save alone.
+`--start`, `--level`, `--lab`, `--autoplay` or `--frames` leave the usual save alone.

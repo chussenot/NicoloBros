@@ -273,7 +273,9 @@ pub fn near_hills(scenery: &Scenery) -> PixelMap {
             scenery.near_dark
         } else if y < top + 3.0 {
             scenery.near_light
-        } else if (x * 7 + y as usize * 13) % 29 == 0 || (x * 7 + y as usize * 13 + 1) % 29 == 0 {
+        } else if (x * 7 + y as usize * 13).is_multiple_of(29)
+            || (x * 7 + y as usize * 13 + 1).is_multiple_of(29)
+        {
             scenery.near_dark
         } else {
             scenery.near

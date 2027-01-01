@@ -67,7 +67,7 @@ A dash into a wall comes back as a dash's speed.
 
 Jump pressed just before a heavy landing (`BOUNCE_MIN_IMPACT` = 780 px/s, the fall from
 a full jump): a jump of 5.4 tiles instead of 4, 6 at a run. The height does not depend on the
-fall, so bounces chain without growing. Pressed after the landing it is a plain jump.
+fall, so bounces chain without growing. Pressed later than the tick after the landing it is a plain jump.
 Emits `GameEvent::Bounced`, not `Jumped`.
 
 ## The cat (Lola only)

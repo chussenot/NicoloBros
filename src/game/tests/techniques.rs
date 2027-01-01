@@ -90,23 +90,59 @@ fn a_wall_met_at_dash_speed_gives_it_back() {
 
 #[test]
 fn a_slow_arrival_leaves_at_a_run_and_a_wall_left_behind_counts_for_a_while() {
-    for (wait, works) in [(REBOUND_TICKS - 1, true), (REBOUND_TICKS + 4, false)] {
+    let left = Input {
+        left: true,
+        ..NOTHING
+    };
+    for (after, works) in [(REBOUND_TICKS - 1, true), (REBOUND_TICKS, false)] {
         let mut world = shaft(Character::Lola, true);
         throw(&mut world, 7.0 * TILE - 22.0, Vec2::ZERO);
         step(&mut world, NOTHING);
-        // Away from the wall: the first ticks still graze it.
-        for _ in 0..wait {
-            let left = Input {
-                left: true,
-                ..NOTHING
-            };
+        // Away from the wall, until nothing touches it, then on to `after` ticks.
+        while world.player().aabb().right() + 0.5 >= 7.0 * TILE {
             step(&mut world, left);
         }
-        assert_eq!(rebounded(&step(&mut world, PRESS)), works, "{wait}");
+        for _ in 1..after {
+            step(&mut world, left);
+        }
+        assert_eq!(rebounded(&step(&mut world, PRESS)), works, "{after}");
         if works {
             assert_eq!(world.player().velocity().x, -RUN_SPEED);
         }
     }
+}
+
+#[test]
+fn a_wall_met_again_faster_gives_the_new_speed() {
+    let mut world = shaft(Character::Lola, true);
+    throw(&mut world, 7.0 * TILE - 22.0, Vec2::ZERO);
+    for _ in 0..REBOUND_TICKS {
+        step(&mut world, NOTHING);
+    }
+    // A few pixels off it, and back at dash speed.
+    world.player.body.x -= 6.0;
+    step(&mut world, NOTHING);
+    world.player.vel.x = DASH_SPEED;
+    step(&mut world, RUN);
+    step(&mut world, RUN);
+    assert!(rebounded(&step(&mut world, PRESS)));
+    assert!(world.player().velocity().x < -RUN_SPEED - 100.0);
+}
+
+#[test]
+fn a_press_meant_for_a_stomp_is_not_one_for_the_wall() {
+    let mut world = shaft(Character::Lola, true);
+    throw(&mut world, 7.0 * TILE - 22.0, Vec2::new(0.0, 300.0));
+    // Both rebounds are spent: the stomp gives them back.
+    world.player.rebounded = [true; 2];
+    step(&mut world, PRESS);
+    world.player.bounce(true);
+    let rise = world.player().velocity().y;
+    assert!(!rebounded(&step(&mut world, HOLD)));
+    assert!(
+        world.player().velocity().y < rise * 0.9,
+        "the stomp's bounce"
+    );
 }
 
 /// Presses jump whenever a wall is near, holding toward `dir`'s wall first and

@@ -532,11 +532,13 @@ impl Player {
             None
         };
         self.wall = match (side, self.wall) {
-            (Some(side), Some(wall)) if wall.side == side => Some(Wall {
-                left: REBOUND_TICKS,
-                speed_left: wall.speed_left.saturating_sub(1),
-                ..wall
-            }),
+            // Still there, not met again.
+            (Some(side), Some(wall)) if wall.side == side && wall.left == REBOUND_TICKS => {
+                Some(Wall {
+                    speed_left: wall.speed_left.saturating_sub(1),
+                    ..wall
+                })
+            }
             (Some(side), _) => Some(Wall {
                 side,
                 left: REBOUND_TICKS,
@@ -669,6 +671,8 @@ impl Player {
         };
         self.on_ground = false;
         self.coyote = 0;
+        // A press meant for the bounce is not one for a wall nearby.
+        self.jump_buffer = 0;
         self.jump_rising = false;
         self.rebounded = [false; 2];
     }

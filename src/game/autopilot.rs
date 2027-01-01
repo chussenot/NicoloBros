@@ -48,19 +48,36 @@ const BOSS_HIT: f32 = 2000.0;
 struct Keys {
     dir: i8,
     jump: bool,
+    /// Jump pressed again, off a wall.
+    off_wall: bool,
 }
 
-const CHOICES: [Keys; 6] = [
+const CHOICES: [Keys; 9] = [
     keys(1, false),
     keys(1, true),
     keys(0, false),
     keys(0, true),
     keys(-1, false),
     keys(-1, true),
+    off_wall(1),
+    off_wall(0),
+    off_wall(-1),
 ];
 
 const fn keys(dir: i8, jump: bool) -> Keys {
-    Keys { dir, jump }
+    Keys {
+        dir,
+        jump,
+        off_wall: false,
+    }
+}
+
+const fn off_wall(dir: i8) -> Keys {
+    Keys {
+        dir,
+        jump: true,
+        off_wall: true,
+    }
 }
 
 /// Tiles to the exit from every cell, around walls; [`FAR`] where there is no
@@ -225,10 +242,14 @@ impl Autopilot {
                 let airborne = !from.world.player().on_ground();
                 let rising = from.world.player().velocity().y < 0.0;
                 let held = from.from.is_some_and(|(_, k)| k.jump);
-                let off_wall = from.world.player().can_rebound();
-                // Jump does something from the ground, off a wall, or held on
-                // the way up.
-                if keys.jump && airborne && !off_wall && !(rising && held) {
+                // Jump does something from the ground, held on the way up, or
+                // pressed again off a wall.
+                let useful = if keys.off_wall {
+                    from.world.player().can_rebound()
+                } else {
+                    !keys.jump || !airborne || rising && held
+                };
+                if !useful {
                     continue;
                 }
                 let mut copy = from.world.clone();
@@ -327,7 +348,7 @@ fn left(world: &World, field: &Field, hearts: u32) -> f32 {
 }
 
 /// Two results this alike are one: only the first is followed up.
-fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, bool, u32, u32) {
+fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, u32) {
     let player = world.player();
     let (c, v) = (player.center(), player.velocity());
     let fighting = world.boss().is_some_and(|b| b.is_fighting());
@@ -336,7 +357,7 @@ fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, bool, u32, u32) 
         (c.y / 12.0) as i32,
         (v.x / 80.0).round() as i32,
         (v.y / 160.0).round() as i32,
-        player.on_ground(),
+        [player.on_ground(), player.can_rebound()],
         // Waiting is a move too: enemies go by meanwhile.
         ticks / if fighting { 48 } else { 96 },
         world.hearts(),
@@ -350,9 +371,7 @@ fn press(world: &World, keys: Keys, first: bool) -> Input {
         left: keys.dir < 0,
         right,
         jump: keys.jump,
-        jump_pressed: keys.jump
-            && first
-            && (world.player().on_ground() || world.player().can_rebound()),
+        jump_pressed: keys.jump && first && (keys.off_wall || world.player().on_ground()),
         dash_pressed: first && right && !keys.jump && can_dash(world),
         familiar_pressed: first && wants_cat(world),
         ..Input::default()

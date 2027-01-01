@@ -177,7 +177,7 @@ pub struct World {
     pub(crate) hearts: u32,
     pub(crate) time_left_ticks: u32,
     tick: u64,
-    stomp_chain: u32,
+    pub(crate) stomp_chain: u32,
     status: WorldStatus,
     time_bonus: u32,
 }

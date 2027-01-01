@@ -50,6 +50,7 @@ rows; higher levels scroll.
 | `.` | air |
 | `#` `B` `=` | ground, brick, one-way plank |
 | `i` | ice: solid, and slippery |
+| `~` | spring: solid; throws up whoever touches its top, about 7 tiles, with their speed along the ground kept. Not a landing: a chain of stomps goes on |
 | `%` | false wall: looks solid, is not; turns transparent with the player in it |
 | `^` | spikes |
 | `o` | coin |

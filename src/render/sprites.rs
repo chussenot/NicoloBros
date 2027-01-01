@@ -365,6 +365,7 @@ pub struct Sprites {
     cave: TileSprites,
     glacier: TileSprites,
     pub ice: Sprite,
+    pub spring: Sprite,
     pub spikes: Sprite,
     pub pennant_off: Sprite,
     pub pennant_on: [Sprite; 2],
@@ -441,6 +442,7 @@ impl Sprites {
             cave: TileSprites::load(Theme::Cave),
             glacier: TileSprites::load(Theme::Glacier),
             ice: s("ice", world::ICE),
+            spring: s("spring", world::SPRING),
             spikes: s("spikes", art::SPIKES),
             pennant_off: s("pennant_off", art::PENNANT_OFF),
             pennant_on: [

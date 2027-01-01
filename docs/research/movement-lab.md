@@ -41,3 +41,9 @@ as far, once in the air, as jumping without one.
 The decay is the existing `OVERSPEED_DECEL` on the ground: 26 ticks, about twice the
 jump buffer, so there is time to use the speed but not to coast on it. In the air it
 is `AIR_DECEL`, or letting go of the direction would have been the faster way to fly.
+
+## Springs
+
+A spring throws at 1150 px/s whatever the player does: 7 tiles up, against 4.5 for a
+held running jump. That opens a height no jump reaches, and a flight of about 8 tiles
+at a run. The room has a ledge 6 tiles high with two springs before it.

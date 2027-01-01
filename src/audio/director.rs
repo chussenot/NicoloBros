@@ -97,6 +97,7 @@ const HURRY_RATE: f32 = 1.06;
 const BLEND_STEP: f32 = 0.01;
 
 const JUMP_GAIN: f32 = 0.5;
+const SPRING_GAIN: f32 = 0.7;
 const DASH_GAIN: f32 = 0.55;
 const MEOW_GAIN: f32 = 0.5;
 const SWIPE_GAIN: f32 = 0.7;
@@ -235,6 +236,10 @@ impl Director {
                 let pitch = JUMP_PITCHES[self.jumps % JUMP_PITCHES.len()];
                 self.jumps = self.jumps.wrapping_add(1);
                 out.push(play(Cue::Jump, JUMP_GAIN, 0.0, pitch, 0.0));
+            }
+            // A jump, lower and louder: the same spring in the step, a bigger coil.
+            GameEvent::Sprung { x, .. } => {
+                out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.7, 0.0))
             }
             GameEvent::DashStarted { x, .. } => {
                 out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))

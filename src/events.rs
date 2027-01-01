@@ -19,6 +19,8 @@ pub enum GameEvent {
     /// The player touched down after being airborne. `speed` is the downward
     /// speed at impact in px/s, so a long fall can sound and look heavier.
     Landed { speed: f32 },
+    /// A spring threw the player up. (`x`, `y`) is where their feet were.
+    Sprung { x: f32, y: f32 },
     /// A coin was picked up.
     CoinCollected { x: f32, y: f32 },
     /// The player defeated an enemy by landing on it.

@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 1, momentum room (`openspec/changes/phase-1-momentum`). Phase 0 is done.
-- **Last result:** the dash keeps its speed (GD-026).
-- **Next bead:** `nb-cf8.4`, springs.
+- **Last result:** springs (`~`).
+- **Next bead:** `nb-cf8.5`, moving platforms.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

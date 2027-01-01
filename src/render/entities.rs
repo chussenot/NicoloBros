@@ -266,7 +266,7 @@ fn draw_hopper(
             let sy = 1.0 - 0.22 * p;
             let sx = 1.0 + 0.12 * p;
             // Trembles a pixel side to side in the last part of the crouch.
-            let jitter = if p > 0.6 && ((p * 40.0) as u32) % 2 == 0 {
+            let jitter = if p > 0.6 && ((p * 40.0) as u32).is_multiple_of(2) {
                 -1.0
             } else if p > 0.6 {
                 1.0

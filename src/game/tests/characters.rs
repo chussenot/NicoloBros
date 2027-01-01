@@ -122,11 +122,11 @@ fn nico_trace(hammer_dash: bool) -> Vec<(f32, f32)> {
     let mut game = started(FLAT, Character::Nico);
     let script = |t: u32| -> Input {
         Input {
-            right: t < 240 || t > 330,
+            right: !(240..=330).contains(&t),
             run: (120..240).contains(&t),
             jump: (300..330).contains(&t),
             jump_pressed: t == 300,
-            dash_pressed: hammer_dash && t % 7 == 0,
+            dash_pressed: hammer_dash && t.is_multiple_of(7),
             ..NONE
         }
     };
@@ -170,7 +170,7 @@ fn lola_walks_runs_and_jumps_exactly_like_nico() {
         (0..420)
             .map(|t| {
                 game.step(&Input {
-                    right: t < 240 || t > 330,
+                    right: !(240..=330).contains(&t),
                     run: (120..240).contains(&t),
                     jump: (300..330).contains(&t),
                     jump_pressed: t == 300,

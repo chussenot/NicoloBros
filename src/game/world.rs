@@ -369,6 +369,45 @@ impl World {
         self.time_bonus
     }
 
+    /// A hash of everything that decides how the run goes on: two worlds of
+    /// the same level with the same hash play the same. For tests and replays,
+    /// not for every frame: it prints the whole state.
+    pub fn state_hash(&self) -> u64 {
+        use std::fmt::Write;
+        // Every field by name: a new one does not compile until it is here.
+        let World {
+            // Shared by every clone, and never changed by a step.
+            level: _,
+            player,
+            enemies,
+            boss,
+            familiar,
+            coins,
+            checkpoints,
+            goal,
+            secret,
+            exit,
+            respawn,
+            score,
+            coin_count,
+            lives,
+            hearts,
+            time_left_ticks,
+            tick,
+            stomp_chain,
+            status,
+            time_bonus,
+        } = self;
+        let mut hasher = super::replay::Hasher::new();
+        let actors = (player, enemies, boss, familiar);
+        let places = (coins, checkpoints, goal, secret, exit, respawn);
+        let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
+        let clocks = (time_left_ticks, tick, status);
+        write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}")
+            .expect("a hasher takes everything");
+        hasher.finish()
+    }
+
     /// Where the player comes back after losing a life (feet, in pixels).
     pub fn respawn_point(&self) -> Vec2 {
         self.respawn

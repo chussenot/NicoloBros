@@ -2,9 +2,9 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** 0 done (discovery). Phase 1 is next, in `openspec/changes/phase-1-momentum`.
-- **Last result:** research, design, phase 1 scenarios, 15 beads.
-- **Next bead:** `nb-cf8.1`, replay harness.
+- **Phase:** 1, momentum room (`openspec/changes/phase-1-momentum`). Phase 0 is done.
+- **Last result:** replay harness (`src/game/replay.rs`).
+- **Next bead:** `nb-cf8.2`, movement lab.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

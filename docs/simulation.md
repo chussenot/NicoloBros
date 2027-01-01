@@ -58,3 +58,12 @@ never feeds back into the simulation.
 `*_pressed` fields of `Input` are edges. Set them for one step only, or a
 press is seen twice (a doubled `pause_pressed` would pause and unpause). `Controls::stepped` (`src/render/input.rs`) spends them after the first step
 of a frame.
+
+## Replays
+
+`src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per
+tick. `Recording::hashes` plays it and returns `World::state_hash` after every
+tick; `first_difference` names the first tick where two runs part. The hash
+covers every field of `World` but the level itself, which a recording fixes and no
+step changes: compare runs of the same level. A new field does not compile until someone
+decides how it is hashed.

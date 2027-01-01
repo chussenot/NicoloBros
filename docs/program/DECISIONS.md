@@ -32,4 +32,42 @@ Entries are added, never rewritten: to reverse one, add a new one that names it.
 ## Log
 
 Each entry: id, date, question, options, choice, evidence, and the observation
-that would reverse it. None yet.
+that would reverse it.
+
+### GD-022. OpenSpec holds requirements, Beads holds tasks (2027-01-01)
+
+- **Question:** OpenSpec wants a `tasks.md` per change; `AGENTS.md` forbids task
+  lists in markdown.
+- **Options:** both; tasks in OpenSpec only; requirements in OpenSpec and tasks in
+  Beads.
+- **Choice:** the last one. One OpenSpec change per phase, holding the proposal and
+  the scenarios, archived at the gate. No agent files are installed (`--tools none`).
+- **Evidence:** two task lists for the same work drift apart.
+- **Reversed if:** OpenSpec cannot validate or archive a change without tasks.
+
+### GD-023. Nico launches Lola in phase 2 (2027-01-01)
+
+- **Question:** phase 1 lists the launch, but `World` holds one hero until phase 2.
+- **Options:** a mock partner in phase 1; two heroes early; move the launch.
+- **Choice:** move it to the first beads of phase 2.
+- **Evidence:** gate 1 does not mention the launch. A mock would be thrown away.
+- **Reversed if:** phase 2 is cut.
+
+### GD-024. Rebound for Lola, bounce for Nico (2027-01-01)
+
+- **Question:** phase 1 asks for a wall rebound, and phase 2 gives the wall jump to
+  Lola. Who rebounds?
+- **Options:** both heroes now, Lola only later; Lola only from the start.
+- **Choice:** Lola only. Nico's answer to it is the bounce. The rebound works once per
+  side until landing, so nobody climbs a shaft; the bounce may chain, without growing.
+- **Evidence:** taking a technique away in phase 2 would be a loss for the player,
+  and GD-004 already makes the heroes asymmetric.
+- **Reversed if:** players as Nico miss it in the lab.
+
+### GD-025. Labs live outside `worlds/` (2027-01-01)
+
+- **Question:** where do prototype rooms go?
+- **Options:** a world in `worlds/`; a folder `labs/` started with `--lab NAME`.
+- **Choice:** `labs/`, same text format, not on any map, not in the save.
+- **Evidence:** `build.rs` turns every folder of `worlds/` into campaign.
+- **Reversed if:** labs become content worth shipping on a map.

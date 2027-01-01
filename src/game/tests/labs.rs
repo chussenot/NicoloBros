@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::character::DASH_TICKS;
+use crate::game::physics::Facing;
 use crate::game::player::RUN_SPEED;
 
 #[test]
@@ -17,6 +18,30 @@ fn every_lab_is_a_valid_level() {
             .unwrap_or_else(|err| panic!("labs/{name}.txt: {err}"));
     }
     assert!(lab::find("nowhere").is_none());
+}
+
+#[test]
+fn the_momentum_room_has_every_part() {
+    let level = lab::find("momentum").unwrap();
+    let count = |want: fn(Tile) -> bool| {
+        (0..level.height())
+            .flat_map(|y| (0..level.width()).map(move |x| (x, y)))
+            .filter(|(x, y)| want(level.tile(*x, *y)))
+            .count()
+    };
+    assert!(count(|t| t == Tile::Spring) > 0);
+    assert_eq!(level.platforms().len(), 2);
+    assert!(level.enemy_spawns().len() >= 4, "a chain to bounce on");
+    // Trenches in the floor, whose top row is 13: wider than a running jump, 7.
+    let floor: String = (0..level.width())
+        .map(|x| if level.is_solid(x, 13) { '#' } else { '.' })
+        .collect();
+    let gaps = floor.split('#').map(str::len);
+    assert!(gaps.filter(|w| *w > 8).count() >= 3, "{floor}");
+    // Two walls facing each other, four tiles apart, four rows high.
+    assert!((7..=10).all(|y| level.is_solid(40, y)
+        && level.is_solid(45, y)
+        && (41..45).all(|x| !level.is_solid(x, y))));
 }
 
 #[test]
@@ -37,6 +62,15 @@ fn the_bot_finishes_the_momentum_room_as_each_hero() {
         assert_eq!(world.lives(), world::START_LIVES, "{character:?}");
     }
 }
+
+/// Where the hero starts: room on both sides to run for three seconds.
+const START_COL: usize = 40;
+/// The row of the runway's floor.
+const START_ROW: usize = 13;
+/// The tick of the script when a dash meets the wall just in time.
+const DASH_AT: usize = 28;
+/// A running jump is down by then.
+const FIRST_LANDING: usize = 90;
 
 /// What a technique gives, in the order of `MEASURES`.
 type Measure = [f32; 7];
@@ -59,23 +93,38 @@ const MEASURES: [&str; 7] = [
     "back to a run",
 ];
 
-/// A long floor to run on.
-fn runway() -> Level {
-    let sky = ".".repeat(120);
-    let map = format!(
-        "{}{}P{}\n{}",
-        format!("{sky}\n").repeat(12),
-        ".".repeat(2),
-        ".".repeat(117),
-        "#".repeat(120)
-    );
+/// A long floor to run on, `part` in its place in the floor or on it.
+fn runway(part: Part) -> Level {
+    const WIDTH: usize = 160;
+    let mut air = ".".repeat(WIDTH);
+    let mut floor = "#".repeat(WIDTH);
+    match part {
+        Part::None => {}
+        Part::Spring(at) => floor.replace_range(at..=at, "~"),
+        Part::Wall(at) => air.replace_range(at..=at, "#"),
+    }
+    let start = format!("{}P{}", ".".repeat(START_COL), &air[START_COL + 1..]);
+    let map = format!("{}{start}\n{floor}", format!("{air}\n").repeat(12));
     Level::parse(&map).unwrap()
+}
+
+/// What stands in the way, at which column. A second's run-up ends ten
+/// columns after [`START_COL`].
+enum Part {
+    None,
+    Spring(usize),
+    Wall(usize),
+}
+
+/// [`measure`] as Lola on an empty floor.
+fn lola(script: impl Fn(usize) -> Input) -> Measure {
+    measure(Character::Lola, Part::None, |t, _| script(t))
 }
 
 /// Plays `script` for three seconds after a second's run-up and measures it. The
 /// script's tick 0 is the end of the run-up and the start of the technique.
-fn measure(script: impl Fn(usize) -> Input) -> Measure {
-    let mut world = World::with_character(runway(), Character::Lola);
+fn measure(who: Character, part: Part, script: impl Fn(usize, &World) -> Input) -> Measure {
+    let mut world = World::with_character(runway(part), who);
     let mut events = Vec::new();
     for _ in 0..120 {
         world.step(&RUN, &mut events);
@@ -85,20 +134,21 @@ fn measure(script: impl Fn(usize) -> Input) -> Measure {
     let (mut covered, mut flight, mut rise) = (None, 0.0_f32, 0.0_f32);
     let mut speeds = Vec::new();
     for t in 0..360 {
-        world.step(&script(t), &mut events);
+        let input = script(t, &world);
+        world.step(&input, &mut events);
         let player = world.player();
         let feet = player.feet();
         if player.on_ground() {
             left_at = feet.x;
         }
         if player.on_ground() && !player.is_dashing() {
-            covered.get_or_insert(feet.x - start.x);
+            covered.get_or_insert((feet.x - start.x).abs());
         } else {
             covered = None;
         }
-        flight = flight.max(feet.x - left_at);
+        flight = flight.max((feet.x - left_at).abs());
         rise = rise.max(start.y - feet.y);
-        speeds.push(player.velocity().x);
+        speeds.push(player.velocity().x.abs());
     }
     let top = speeds.iter().copied().fold(0.0, f32::max);
     let from = if top > RUN_SPEED {
@@ -144,7 +194,7 @@ fn check(name: &str, measured: Measure, expected: [RangeInclusive<f32>; 7]) {
 fn techniques_measure_what_the_document_says() {
     check(
         "running jump",
-        measure(|t| jump_at(0, t)),
+        lola(|t| jump_at(0, t)),
         [
             215.0..=240.0,
             210.0..=235.0,
@@ -157,7 +207,7 @@ fn techniques_measure_what_the_document_says() {
     );
     check(
         "dash",
-        measure(|t| Input {
+        lola(|t| Input {
             dash_pressed: t == 0,
             ..RUN
         }),
@@ -173,7 +223,7 @@ fn techniques_measure_what_the_document_says() {
     );
     check(
         "jump out of a dash",
-        measure(|t| Input {
+        lola(|t| Input {
             dash_pressed: t == 0,
             ..jump_at(DASH_TICKS as usize - 2, t)
         }),
@@ -185,6 +235,66 @@ fn techniques_measure_what_the_document_says() {
             445.0..=465.0,
             330.0..=330.0,
             60.0..=80.0,
+        ],
+    );
+    check(
+        "spring",
+        measure(Character::Lola, Part::Spring(START_COL + 12), |_, _| RUN),
+        [
+            305.0..=335.0,
+            245.0..=270.0,
+            205.0..=230.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            0.0..=0.0,
+        ],
+    );
+    check(
+        "dash into a wall and rebound",
+        measure(Character::Lola, Part::Wall(START_COL + 15), |t, world| {
+            let mut input = Input {
+                dash_pressed: t == DASH_AT,
+                ..jump_at(0, t)
+            };
+            if world.player().can_rebound() {
+                input.jump_pressed = true;
+            }
+            // Away from the wall once off it.
+            if world.player().facing() == Facing::Left {
+                (input.left, input.right) = (true, false);
+            }
+            input
+        }),
+        [
+            110.0..=130.0,
+            145.0..=170.0,
+            205.0..=235.0,
+            480.0..=480.0,
+            445.0..=465.0,
+            330.0..=330.0,
+            60.0..=85.0,
+        ],
+    );
+    check(
+        "bounce",
+        measure(Character::Nico, Part::None, |t, world| {
+            let player = world.player();
+            let low = START_ROW as f32 * TILE - player.feet().y < 40.0;
+            let due = t > 20 && player.velocity().y > 0.0 && low && player.jump_buffer == 0;
+            Input {
+                jump_pressed: t == 0 || due && t < FIRST_LANDING,
+                ..jump_at(0, t)
+            }
+        }),
+        [
+            460.0..=510.0,
+            245.0..=275.0,
+            180.0..=200.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            0.0..=0.0,
         ],
     );
 }

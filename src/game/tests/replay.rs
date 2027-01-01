@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::game::autopilot::Autopilot;
+use crate::game::physics::Facing;
 use crate::game::replay::{first_difference, Recording};
 
 /// The bot's run of level 1-1 as `character`, and the hashes it had live.
@@ -78,4 +79,49 @@ fn the_hash_sees_what_nothing_displays() {
     let mut other = world;
     other.player.body.x += f32::EPSILON * 64.0;
     assert_ne!(hash, other.state_hash(), "the last bit of a position");
+}
+
+#[test]
+fn a_chain_of_techniques_replays_into_the_same_states() {
+    // A dash, onto a spring, into a wall, and off it.
+    let air = format!("{}#{}\n", ".".repeat(16), ".".repeat(13));
+    let map = format!(
+        "{}{}P{}#{}\n{}~{}",
+        air.repeat(12),
+        ".".repeat(2),
+        ".".repeat(13),
+        ".".repeat(13),
+        "#".repeat(10),
+        "#".repeat(19)
+    );
+    let level = Arc::new(Level::parse(&map).unwrap());
+    let mut recording = Recording::new(level, Character::Lola, Carry::default());
+    let mut live = Vec::new();
+    let last = recording.record(240, |world| {
+        live.push(world.state_hash());
+        let player = world.player();
+        Some(Input {
+            right: player.facing() == Facing::Right,
+            left: player.facing() == Facing::Left,
+            run: true,
+            jump: true,
+            jump_pressed: player.can_rebound(),
+            dash_pressed: player.feet().x > 7.0 * TILE && player.facing() == Facing::Right,
+            ..Input::default()
+        })
+    });
+    live.remove(0);
+    live.push(last.state_hash());
+
+    let mut chain = Vec::new();
+    recording.replay(|_, events| {
+        chain.extend(events.iter().filter_map(|e| match e {
+            GameEvent::DashStarted { .. } => Some("dash"),
+            GameEvent::Sprung { .. } => Some("spring"),
+            GameEvent::Rebounded { .. } => Some("rebound"),
+            _ => None,
+        }))
+    });
+    assert_eq!(chain[..3], ["dash", "spring", "rebound"], "{chain:?}");
+    assert_eq!(first_difference(&live, &recording.hashes()), None);
 }

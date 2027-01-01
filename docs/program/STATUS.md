@@ -2,9 +2,9 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** 1, momentum room (`openspec/changes/phase-1-momentum`). Phase 0 is done.
-- **Last result:** wall rebound (Lola) and bounce (Nico).
-- **Next bead:** `nb-cf8.7`, gate 1.
+- **Phase:** 2, two heroes (`openspec/changes/phase-2-two-heroes`). Phases 0 and 1 are done.
+- **Last result:** gate 1 passes (GD-027).
+- **Next bead:** the first ready child of `nb-2iz`.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

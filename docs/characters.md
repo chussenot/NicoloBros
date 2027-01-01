@@ -62,7 +62,7 @@ Part of the simulation, so it is as deterministic as the rest.
 - **Following** replays Lola's own path `FOLLOW_STEPS` (22) moving steps late.
   It therefore jumps where she jumped, and cannot get stuck or need
   pathfinding. When she stops it finishes any jump, then sits at least
-  `REST_GAP` (24 px) from her.
+  `REST_GAP` (24 px) from her if there is floor to sit on.
 - **V, in order**: the nearest enemy ahead of Lola; else the nearest coins on any
   side; else a "?" and no cooldown. Targets need a straight line clear of solid
   tiles; planks do not block it. If the cat has no clear line but Lola does, it
@@ -75,7 +75,7 @@ Part of the simulation, so it is as deterministic as the rest.
   stomps stays the better-paid, riskier way. Coins count as usual.
 - It cannot be hurt and does not trigger checkpoints or the goal. When Lola
   loses a life it sits, or vanishes if it was in the air, and is back at her
-  side when she respawns.
+  side when she respawns. At the goal, a cat in the air joins her.
 - Events: `CatSent`, `CatStruck`, `CatPuffed`, `CatIdle`.
 
 ## Debris

@@ -214,7 +214,9 @@ impl App {
         }
         self.feedback.ambient(world, dt);
         self.feedback.update(dt);
-        self.debris.stir(world);
+        if self.game.screen() == Screen::Playing {
+            self.debris.stir(world);
+        }
         self.debris.update(dt);
         if world.player().is_dead() {
             self.camera.hold(level_w, level_h);

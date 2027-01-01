@@ -460,3 +460,200 @@ fn it_stays_out_of_solid_tiles_for_a_whole_run() {
     assert_eq!(game.screen(), Screen::LevelComplete);
     assert!(struck >= 3, "the bot used the cat: {struck}");
 }
+
+fn jump_up() -> Input {
+    Input {
+        jump: true,
+        jump_pressed: true,
+        ..NONE
+    }
+}
+
+const HOLD_JUMP: Input = Input { jump: true, ..NONE };
+
+/// The cat's box overlaps a solid tile.
+fn in_a_wall(game: &Game) -> bool {
+    let body = cat(game).aabb();
+    let (c0, c1) = body.tile_cols();
+    let (r0, r1) = body.tile_rows();
+    let level = game.world().unwrap().level();
+    (r0..=r1).any(|ty| (c0..=c1).any(|tx| level.is_solid(tx, ty)))
+}
+
+/// Some floor right under the cat's box.
+fn has_floor(game: &Game) -> bool {
+    let body = cat(game).aabb();
+    let (c0, c1) = body.tile_cols();
+    let below = physics::tile_coord(body.bottom() + 1.0);
+    (c0..=c1).any(|tx| game.world().unwrap().level().supports(tx, below))
+}
+
+#[test]
+fn an_enemy_only_lola_can_reach_still_comes_before_a_coin() {
+    // She jumps and sees over the wall; the cat, below, sees only the coin.
+    let mut game = lola(
+        "\
+..............................
+..............................
+..............................
+..............................
+.oP.#....w....................
+##############################",
+    );
+    steps(&mut game, RIGHT, 5);
+    game.step(&jump_up());
+    while !cat(&game).sees_enemy(
+        game.world().unwrap().level(),
+        player(&game),
+        game.world().unwrap().enemies(),
+    ) {
+        game.step(&HOLD_JUMP);
+        assert!(!player(&game).on_ground(), "she sees over the wall");
+    }
+    game.drain_events();
+    game.step(&Input { jump: true, ..CALL });
+    assert!(cat(&game).is_pouncing());
+    steps(&mut game, NONE, 600);
+    let events = game.drain_events();
+    assert_eq!(
+        count(&events, |e| matches!(e, GameEvent::CatStruck { .. })),
+        1
+    );
+    assert_eq!(game.world().unwrap().coin_count(), 0);
+}
+
+#[test]
+fn it_does_not_rest_in_the_air_beside_a_plank() {
+    for tap in 0..30 {
+        let mut game = lola(
+            "\
+..............................
+..............................
+..............................
+.....===......................
+..............................
+....P.........................
+##############################",
+        );
+        steps(&mut game, RIGHT, tap);
+        steps(&mut game, NONE, 100);
+        game.step(&jump_up());
+        steps(&mut game, HOLD_JUMP, 60);
+        steps(&mut game, NONE, 300);
+        assert_eq!(cat(&game).anim(), FamiliarAnim::Sit);
+        assert!(has_floor(&game), "tap {tap}: {:?}", cat(&game).feet());
+    }
+}
+
+#[test]
+fn a_hop_under_a_low_ceiling_keeps_it_out_of_the_bricks() {
+    let mut game = lola(
+        "\
+..............................
+..............................
+BBB...........................
+..............................
+...P..........................
+##############################",
+    );
+    game.step(&jump_up());
+    for t in 0..200 {
+        assert!(!in_a_wall(&game), "step {t}: {:?}", cat(&game).feet());
+        game.step(&HOLD_JUMP);
+    }
+}
+
+#[test]
+fn it_follows_her_down_a_small_step() {
+    for run in 0..60 {
+        let mut game = lola(
+            "\
+..............................
+..............................
+...P..........................
+######........................
+##############################",
+        );
+        steps(&mut game, RIGHT, run);
+        steps(&mut game, NONE, 300);
+        assert!(has_floor(&game), "run {run}: {:?}", cat(&game).feet());
+        let centre = cat(&game).feet();
+        let below = physics::tile_coord(centre.y + 1.0);
+        let over = game
+            .world()
+            .unwrap()
+            .level()
+            .supports(physics::tile_coord(centre.x), below);
+        let on_the_lip_with_her = player(&game).feet().y == centre.y;
+        assert!(over || on_the_lip_with_her, "run {run}: {centre:?}");
+    }
+}
+
+#[test]
+fn it_is_not_frozen_in_the_air_when_the_goal_is_reached() {
+    // Mid-pounce as Lola walks into the goal.
+    let mut game = lola(
+        "\
+..............................
+..............................
+....P.G....w..................
+##############################",
+    );
+    let mut called = false;
+    while game.screen() == Screen::Playing {
+        let near = player(&game).feet().x > 5.0 * TILE + 10.0;
+        game.step(&Input {
+            familiar_pressed: near && !called,
+            ..RIGHT
+        });
+        called |= near;
+    }
+    assert_eq!(game.screen(), Screen::LevelComplete);
+    assert!(!cat(&game).is_gone());
+    assert!(!cat(&game).is_pouncing());
+    assert_eq!(cat(&game).anim(), FamiliarAnim::Sit);
+    assert!(has_floor(&game));
+}
+
+#[test]
+fn whatever_lola_does_in_level_1_it_rests_on_floor_and_outside_walls() {
+    // The bot's moves, interrupted by a fixed scramble of stops, hops and calls.
+    let mut game = Game::new();
+    game.set_character(Character::Lola);
+    game.step(&press_start());
+    let mut bot = crate::game::autopilot::Autopilot::default();
+    let mut seed = 0x9E37_79B9u32;
+    let mut scramble = NONE;
+    for t in 0..60_000u32 {
+        if t % 24 == 0 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            scramble = Input {
+                left: seed & 7 == 0,
+                right: seed & 3 == 1,
+                jump: seed & 16 != 0,
+                run: seed & 32 != 0,
+                ..NONE
+            };
+        }
+        let input = if (t / 240) % 2 == 0 {
+            bot.input(game.world().unwrap())
+        } else {
+            Input {
+                jump_pressed: t % 24 == 0 && scramble.jump,
+                familiar_pressed: t % 97 == 0,
+                ..scramble
+            }
+        };
+        game.step(&input);
+        if game.screen() != Screen::Playing {
+            break;
+        }
+        let cat = cat(&game);
+        if cat.anim() == FamiliarAnim::Sit && !cat.is_gone() {
+            assert!(has_floor(&game), "tick {t}: no floor at {:?}", cat.feet());
+            assert!(!in_a_wall(&game), "tick {t}: in a wall at {:?}", cat.feet());
+        }
+    }
+}

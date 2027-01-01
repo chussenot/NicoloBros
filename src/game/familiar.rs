@@ -36,6 +36,8 @@ pub const RETURN_TICKS: u32 = 240;
 
 /// Speed of making room, px/s.
 const SIDESTEP_SPEED: f32 = 120.0;
+/// How fast the cat closes in on Lola's path in the air, px per step.
+const CLOSE_IN: f32 = 2.0;
 /// Height of a leap's arc, as a share of its length, and its cap in px.
 const ARC_RATIO: f32 = 0.2;
 const ARC_MAX: f32 = 36.0;
@@ -219,11 +221,33 @@ impl Familiar {
         self.leap = None;
     }
 
+    /// The goal is reached, and the world holds still for good: a cat in the
+    /// air joins Lola, or vanishes if she is in the air too.
+    pub(crate) fn celebrate(
+        &mut self,
+        level: &Level,
+        player: &Player,
+        events: &mut Vec<GameEvent>,
+    ) {
+        let leaping = self.anim == FamiliarAnim::Leap;
+        self.mourn(events);
+        if leaping && player.on_ground() {
+            *self = Familiar::beside(player, level);
+            self.puff(events);
+        }
+    }
+
     /// A command now would be for an enemy.
     pub(crate) fn sees_enemy(&self, level: &Level, player: &Player, enemies: &[Enemy]) -> bool {
+        self.prey(level, player, enemies).is_some()
+    }
+
+    /// The enemy to go for and where to start from: the cat's own place, or
+    /// Lola's if only she has a clear line.
+    fn prey(&self, level: &Level, player: &Player, enemies: &[Enemy]) -> Option<(Vec2, u32)> {
         [self.center(), player.center()]
-            .iter()
-            .any(|from| nearest_enemy(level, player, enemies, *from).is_some())
+            .into_iter()
+            .find_map(|from| Some((from, nearest_enemy(level, player, enemies, from)?)))
     }
 
     /// One step, after the player and the enemies have moved.
@@ -347,12 +371,15 @@ impl Familiar {
 
     fn follow(&mut self, level: &Level, player: &Player) {
         let from = self.here.feet;
-        // Never stop in mid-air: a jump is always followed to its landing.
-        let due = self.trail.len() > FOLLOW_STEPS || !self.here.grounded;
+        // Never stop in mid-air: a jump is followed to its landing, and a step
+        // off a ledge to where there is floor again.
+        let due =
+            self.trail.len() > FOLLOW_STEPS || !self.here.grounded || !has_floor(level, self.feet);
         if due && self.next_step() {
             let dx = self.here.feet.x - from.x;
             let closing = self.offset.abs().min(dx.abs() * 0.5);
             self.offset -= closing * self.offset.signum();
+            self.fit_offset(level);
             if dx != 0.0 {
                 self.facing = if dx < 0.0 {
                     Facing::Left
@@ -375,7 +402,29 @@ impl Familiar {
         }
     }
 
-    /// Resting on top of Lola: one step aside, if there is floor there.
+    /// The cat is beside Lola's path, not on it, so there may be a wall there,
+    /// or no floor where she landed: then it closes in on the path.
+    fn fit_offset(&mut self, level: &Level) {
+        let beside = |step: &Step| Vec2::new(step.feet.x + self.offset, step.feet.y);
+        if in_solid(level, beside(&self.here)) {
+            self.offset = 0.0;
+            return;
+        }
+        let landing = std::iter::once(&self.here)
+            .chain(&self.trail)
+            .find(|step| step.grounded);
+        if landing.is_some_and(|step| !has_floor(level, beside(step))) {
+            self.offset = if self.here.grounded {
+                0.0
+            } else {
+                // In time for the landing, a few steps ahead.
+                let step = CLOSE_IN.min(self.offset.abs());
+                self.offset - step * self.offset.signum()
+            };
+        }
+    }
+
+    /// Resting on top of Lola: one step aside, where there is floor.
     fn make_room(&mut self, level: &Level, player: &Player) -> bool {
         let gap = self.feet.x - player.feet().x;
         if gap.abs() >= REST_GAP || (self.feet.y - player.feet().y).abs() > 1.0 {
@@ -388,16 +437,23 @@ impl Familiar {
         } else {
             -player.facing().sign()
         };
-        let feet = Vec2::new(self.feet.x + away * SIDESTEP_SPEED * TICK, self.feet.y);
-        let edge = feet.x + away * CAT_W * 0.5;
-        let clear = !level.is_solid(tile_coord(edge), tile_coord(feet.y - 1.0))
-            && level.supports(tile_coord(edge), tile_coord(feet.y + 1.0));
-        if !clear {
+        let aside = |dir: f32| {
+            let feet = Vec2::new(self.feet.x + dir * SIDESTEP_SPEED * TICK, self.feet.y);
+            let edge = feet.x + dir * CAT_W * 0.5;
+            let clear = !level.is_solid(tile_coord(edge), tile_coord(feet.y - 1.0))
+                && level.supports(tile_coord(edge), tile_coord(feet.y + 1.0));
+            clear.then_some((dir, feet))
+        };
+        // Past Lola only from her very spot, or from over the edge of a ledge:
+        // otherwise it would pace to and fro.
+        let may_cross = gap == 0.0 || !has_floor(level, self.feet);
+        let step = aside(away).or_else(|| may_cross.then(|| aside(-away)).flatten());
+        let Some((dir, feet)) = step else {
             return false;
-        }
+        };
         self.feet = feet;
         self.offset = feet.x - self.here.feet.x;
-        self.facing = if away < 0.0 {
+        self.facing = if dir < 0.0 {
             Facing::Left
         } else {
             Facing::Right
@@ -417,19 +473,18 @@ impl Familiar {
     ) {
         // Where Lola just jumped past something the cat is still behind it:
         // then it starts from her side instead, in a puff.
-        for from in [self.center(), player.center()] {
-            let errand = nearest_enemy(level, player, enemies, from)
-                .map(|enemy| Errand::Pounce { enemy })
-                .or_else(|| {
-                    let coin = self.nearest_coin(level, player, coins, from, None)?;
-                    Some(Errand::Fetch {
-                        coin,
-                        left: CAT_MAX_COINS - 1,
-                    })
-                });
-            let Some(errand) = errand else {
-                continue;
-            };
+        let starts = [self.center(), player.center()];
+        let prey = self
+            .prey(level, player, enemies)
+            .map(|(from, enemy)| (from, Errand::Pounce { enemy }));
+        let plan = prey.or_else(|| {
+            starts.iter().find_map(|&from| {
+                let coin = self.nearest_coin(level, player, coins, from, None)?;
+                let left = CAT_MAX_COINS - 1;
+                Some((from, Errand::Fetch { coin, left }))
+            })
+        });
+        if let Some((from, errand)) = plan {
             if from != self.center() {
                 self.puff(events);
                 self.feet = Vec2::new(from.x, from.y + CAT_H * 0.5);
@@ -575,6 +630,19 @@ fn fits(level: &Level, c: Vec2) -> bool {
     ]
     .iter()
     .all(|(dx, dy)| !level.is_solid(tile_coord(c.x + dx), tile_coord(c.y + dy)))
+}
+
+/// The cat's box, standing at `feet`, overlaps a solid tile.
+fn in_solid(level: &Level, feet: Vec2) -> bool {
+    let body = Aabb::standing_on(feet, CAT_W, CAT_H);
+    let (c0, c1) = body.tile_cols();
+    let (r0, r1) = body.tile_rows();
+    (r0..=r1).any(|ty| (c0..=c1).any(|tx| level.is_solid(tx, ty)))
+}
+
+/// There is floor under the middle of `feet`.
+fn has_floor(level: &Level, feet: Vec2) -> bool {
+    level.supports(tile_coord(feet.x), tile_coord(feet.y + 1.0))
 }
 
 /// Points every few pixels from `a` to `b`, both included.

@@ -432,6 +432,9 @@ impl World {
         self.score += self.time_bonus;
         self.status = WorldStatus::Complete;
         events.push(GameEvent::LevelComplete);
+        if let Some(cat) = self.familiar.as_mut() {
+            cat.celebrate(&self.level, &self.player, events);
+        }
         true
     }
 

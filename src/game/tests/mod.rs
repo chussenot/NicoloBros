@@ -13,6 +13,7 @@ mod platforms;
 mod reach;
 mod replay;
 mod springs;
+mod techniques;
 mod worlds;
 
 use super::*;

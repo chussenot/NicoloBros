@@ -4,7 +4,10 @@
 //! Timers that need exact, testable lengths are counted in ticks
 //! ([`TICK`] = 1/120 s).
 
-use super::character::{Character, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS};
+use super::character::{
+    Character, BOUNCE_MIN_IMPACT, BOUNCE_SPEED, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS,
+    REBOUND_SPEED, REBOUND_TICKS,
+};
 use super::level::{Level, Tile};
 use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
 use super::{Input, TICK};
@@ -145,6 +148,25 @@ pub struct Player {
     /// The moving platform under the feet, by its place in the level's list.
     /// While there, `vel` is relative to it.
     pub(crate) riding: Option<usize>,
+    /// The wall Lola touches, or just touched, in the air.
+    pub(crate) wall: Option<Wall>,
+    /// Sides she rebounded off since she last stood, stomped or took a spring:
+    /// a wall on her left, a wall on her right.
+    pub(crate) rebounded: [bool; 2],
+    /// Nico landed hard on the last step: a jump taken now is a bounce.
+    pub(crate) heavy_landing: bool,
+}
+
+/// A wall touched in the air.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wall {
+    /// Which side of the hero it is on.
+    side: Facing,
+    /// Ticks it still counts.
+    left: u32,
+    /// The speed the hero met it with, and the ticks that still counts.
+    speed: f32,
+    speed_left: u32,
 }
 
 impl Player {
@@ -173,6 +195,9 @@ impl Player {
             dash_left: 0,
             dash_cooldown: 0,
             riding: None,
+            wall: None,
+            rebounded: [false; 2],
+            heavy_landing: false,
         }
     }
 
@@ -212,6 +237,16 @@ impl Player {
     /// Standing on a moving platform.
     pub fn is_riding(&self) -> bool {
         self.riding.is_some()
+    }
+
+    /// A jump pressed now, in the air, goes off a wall.
+    pub fn can_rebound(&self) -> bool {
+        !self.on_ground
+            && self.coyote == 0
+            && self.stun == 0
+            && self
+                .wall
+                .is_some_and(|w| !self.rebounded[usize::from(w.side == Facing::Right)])
     }
 
     /// Which character this is.
@@ -283,6 +318,7 @@ impl Player {
     }
 
     /// One step of control and physics. Pushes [`GameEvent::Jumped`],
+    /// [`GameEvent::Bounced`], [`GameEvent::Rebounded`],
     /// [`GameEvent::Landed`], [`GameEvent::DashStarted`],
     /// [`GameEvent::DashEnded`] and [`GameEvent::Sprung`]. `clock` is where the
     /// platforms are before the step.
@@ -381,15 +417,29 @@ impl Player {
         }
         if self.jump_buffer > 0 && !stunned && !dashing && (self.on_ground || self.coyote > 0) {
             let bonus = RUN_JUMP_BONUS * (self.vel.x.abs() / RUN_SPEED).min(1.0);
-            self.vel.y = -(JUMP_SPEED + bonus);
+            let bounces = self.heavy_landing && self.on_ground;
+            let speed = if bounces { BOUNCE_SPEED } else { JUMP_SPEED };
+            self.vel.y = -(speed + bonus);
             self.on_ground = false;
             self.coyote = 0;
             self.jump_buffer = 0;
             self.jump_rising = true;
-            events.push(GameEvent::Jumped);
+            let feet = self.body.feet();
+            events.push(if bounces {
+                GameEvent::Bounced {
+                    x: feet.x,
+                    y: feet.y,
+                }
+            } else {
+                GameEvent::Jumped
+            });
+        } else if self.jump_buffer > 0 && !stunned && !dashing && self.can_rebound() {
+            self.rebound(events);
         } else {
             self.jump_buffer = self.jump_buffer.saturating_sub(1);
         }
+
+        self.heavy_landing = false;
 
         // Variable height: releasing jump while rising cuts the rise short.
         if self.jump_rising && !dashing {
@@ -419,6 +469,7 @@ impl Player {
 
         let impact = self.vel.y;
         let was_on_ground = self.on_ground;
+        let speed = self.vel.x.abs();
         let mut hit = move_body(level, &mut self.body, &mut self.vel, TICK);
         hit.down |= self.meet_platforms(level, clock, hit.down);
         if hit.up {
@@ -442,9 +493,12 @@ impl Player {
         }
         if self.on_ground && !was_on_ground {
             events.push(GameEvent::Landed { speed: impact });
+            self.heavy_landing = self.character == Character::Nico && impact >= BOUNCE_MIN_IMPACT;
         }
+        self.touch_wall(level, speed);
         if self.on_ground {
             self.coyote = COYOTE_TICKS;
+            self.rebounded = [false; 2];
         } else {
             self.coyote = self.coyote.saturating_sub(1);
         }
@@ -460,6 +514,59 @@ impl Player {
         self.dash_cooldown = DASH_COOLDOWN_TICKS;
         let c = self.body.center();
         events.push(GameEvent::DashEnded { x: c.x, y: c.y });
+    }
+
+    /// Remembers the wall beside Lola in the air; `speed` is what she came with.
+    fn touch_wall(&mut self, level: &Level, speed: f32) {
+        if self.character != Character::Lola || self.on_ground {
+            self.wall = None;
+            return;
+        }
+        let (r0, r1) = self.body.tile_rows();
+        let solid = |x: f32| (r0..=r1).any(|row| level.is_solid(tile_coord(x), row));
+        let side = if solid(self.body.right() + 0.5) {
+            Some(Facing::Right)
+        } else if solid(self.body.left() - 0.5) {
+            Some(Facing::Left)
+        } else {
+            None
+        };
+        self.wall = match (side, self.wall) {
+            (Some(side), Some(wall)) if wall.side == side => Some(Wall {
+                left: REBOUND_TICKS,
+                speed_left: wall.speed_left.saturating_sub(1),
+                ..wall
+            }),
+            (Some(side), _) => Some(Wall {
+                side,
+                left: REBOUND_TICKS,
+                speed,
+                speed_left: REBOUND_TICKS,
+            }),
+            (None, Some(wall)) if wall.left > 1 => Some(Wall {
+                left: wall.left - 1,
+                speed_left: wall.speed_left.saturating_sub(1),
+                ..wall
+            }),
+            (None, _) => None,
+        };
+    }
+
+    /// Off the wall: up, and away at a run or as fast as she came.
+    fn rebound(&mut self, events: &mut Vec<GameEvent>) {
+        let Some(wall) = self.wall.take() else {
+            return;
+        };
+        let came = if wall.speed_left > 0 { wall.speed } else { 0.0 };
+        self.facing = wall.side.flipped();
+        self.vel = Vec2::new(self.facing.sign() * came.max(RUN_SPEED), -REBOUND_SPEED);
+        self.rebounded[usize::from(wall.side == Facing::Right)] = true;
+        self.jump_buffer = 0;
+        self.jump_rising = true;
+        events.push(GameEvent::Rebounded {
+            x: self.body.center_x() + wall.side.sign() * self.body.w * 0.5,
+            y: self.body.center_y(),
+        });
     }
 
     /// Goes where the platform underfoot goes, as far as the tiles let it.
@@ -526,6 +633,8 @@ impl Player {
         self.coyote = 0;
         self.jump_buffer = 0;
         self.jump_rising = false;
+        self.rebounded = [false; 2];
+        self.wall = None;
         let feet = self.body.feet();
         events.push(GameEvent::Sprung {
             x: feet.x,
@@ -561,6 +670,7 @@ impl Player {
         self.on_ground = false;
         self.coyote = 0;
         self.jump_rising = false;
+        self.rebounded = [false; 2];
     }
 
     /// Lose a heart: knockback away from `source_x`, stun, invulnerability.

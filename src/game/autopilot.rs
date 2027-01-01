@@ -225,8 +225,10 @@ impl Autopilot {
                 let airborne = !from.world.player().on_ground();
                 let rising = from.world.player().velocity().y < 0.0;
                 let held = from.from.is_some_and(|(_, k)| k.jump);
-                // Jump does something from the ground, or held on the way up.
-                if keys.jump && airborne && !(rising && held) {
+                let off_wall = from.world.player().can_rebound();
+                // Jump does something from the ground, off a wall, or held on
+                // the way up.
+                if keys.jump && airborne && !off_wall && !(rising && held) {
                     continue;
                 }
                 let mut copy = from.world.clone();
@@ -348,7 +350,9 @@ fn press(world: &World, keys: Keys, first: bool) -> Input {
         left: keys.dir < 0,
         right,
         jump: keys.jump,
-        jump_pressed: keys.jump && first && world.player().on_ground(),
+        jump_pressed: keys.jump
+            && first
+            && (world.player().on_ground() || world.player().can_rebound()),
         dash_pressed: first && right && !keys.jump && can_dash(world),
         familiar_pressed: first && wants_cat(world),
         ..Input::default()

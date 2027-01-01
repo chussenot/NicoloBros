@@ -165,7 +165,11 @@ impl Feel {
         let feet = world.player().feet();
         for event in events {
             match *event {
-                GameEvent::Jumped => self.kick(3.6),
+                GameEvent::Jumped | GameEvent::Rebounded { .. } => self.kick(3.6),
+                GameEvent::Bounced { x, y } => {
+                    self.kick(5.0);
+                    self.wave(x, y, 0.3, 90.0, 5.0);
+                }
                 GameEvent::Sprung { x, y } => {
                     self.kick(6.0);
                     self.wave(x, y, 0.3, 90.0, 5.0);

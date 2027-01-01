@@ -16,21 +16,26 @@
 
 pub mod app;
 pub mod art;
+pub mod atmosphere;
 pub mod background;
 pub mod camera;
 pub mod cli;
 pub mod debris;
 pub mod entities;
+pub mod feel;
 pub mod font;
 pub mod hud;
 pub mod input;
+pub mod lights;
 pub mod overworld;
 pub mod palette;
 pub mod particles;
 pub mod pixmap;
+pub mod recorder;
 pub mod save;
 pub mod screens;
 pub mod sprites;
+pub mod stage;
 pub mod text;
 pub mod tiles;
 pub mod timestep;
@@ -41,6 +46,7 @@ pub struct Graphics {
     pub sprites: sprites::Sprites,
     pub font: text::PixelFont,
     pub background: background::Background,
+    pub stage: stage::Stage,
 }
 
 impl Graphics {
@@ -50,6 +56,7 @@ impl Graphics {
             sprites: sprites::Sprites::load(),
             font: text::PixelFont::load(),
             background: background::Background::load(),
+            stage: stage::Stage::load(),
         }
     }
 }

@@ -1,12 +1,13 @@
 //! Headless tests: the embedded cues as `build.rs` rendered them, and the
-//! director's commands played by a real `sonomorph::chip8::Mixer` with no
-//! device behind it.
+//! director's commands played by the real band (Sonomorph's mixer and the
+//! layered music) with no device behind it.
 
-use sonomorph::chip8::{mulaw, Command, Mixer, MixerConfig, Sound};
+use sonomorph::chip8::{mulaw, Command, MixerConfig, Sound};
 
 use super::director::{Commands, Director, LAND_HEAVY_SPEED, LAND_MIN_SPEED, PAUSED_MUSIC_LEVEL};
 use super::*;
 use crate::events::{GameEvent, Screen};
+use crate::game::Character;
 
 /// The rate the test mixer writes at: the cues' own, so a frame is a sample.
 const RATE: u32 = SAMPLE_RATE;
@@ -14,22 +15,22 @@ const RATE: u32 = SAMPLE_RATE;
 /// The director and a mixer that hears everything it says.
 struct Rig {
     director: Director,
-    mixer: Mixer<Cue>,
+    mixer: Band,
 }
 
 impl Rig {
     fn new(settings: AudioSettings) -> Self {
         let director = Director::new(settings);
-        let mut mixer = Mixer::with_config(mixer_config(), RATE);
+        let mut mixer = Band::new(mixer_config(), RATE, Clock::default());
         for command in director.start() {
-            mixer.apply(command);
+            mixer.apply(Order::Mix(command));
         }
         Self { director, mixer }
     }
 
     fn apply(&mut self, commands: Commands) -> Commands {
         for &command in &commands {
-            self.mixer.apply(command);
+            self.mixer.apply(Order::Mix(command));
         }
         commands
     }
@@ -104,7 +105,9 @@ const LOOPS: [Cue; 6] = [
     Cue::Boss,
 ];
 
-const EFFECTS: [Cue; 12] = [
+const EFFECTS: [Cue; 14] = [
+    Cue::Pluck,
+    Cue::Chime,
     Cue::BossHit,
     Cue::BossDown,
     Cue::Meow,
@@ -135,7 +138,13 @@ fn every_cue_is_embedded_and_audible() {
         assert!(!samples.is_empty(), "{cue:?} is empty");
         let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
-        assert!(peak > 0.25, "{cue:?} peaks at {peak}");
+        // A loop's cue is only its base layer: it need not fill the room.
+        let floor = if cue.kind() == CueKind::Music {
+            0.15
+        } else {
+            0.25
+        };
+        assert!(peak > floor, "{cue:?} peaks at {peak}");
         assert!(rms > 0.02, "{cue:?} has an RMS of {rms}");
         assert!(peak < 0.99, "{cue:?} reaches full scale: {peak}");
     }
@@ -146,6 +155,7 @@ fn effects_are_short_and_each_within_its_budget() {
     let budget = |cue: Cue| match cue {
         Cue::Jump => 0.2,
         Cue::Dash => 0.25,
+        Cue::Pluck | Cue::Chime => 0.6,
         Cue::Meow => 0.35,
         Cue::Swipe => 0.2,
         Cue::Land => 0.15,
@@ -184,7 +194,16 @@ fn loops_keep_their_exact_length_and_outlast_everything_else() {
         (Cue::Boss, 16, 160),
     ] {
         let samples = bars * 4 * 60 * RATE as usize / bpm;
-        assert_eq!(cue.pcm().len(), samples, "{cue:?}");
+        let score = cue.score().expect("a loop has a score");
+        assert_eq!(score.bpm, bpm as f32, "{cue:?}");
+        for layer in score.layers.iter().filter(|l| !l.is_empty()) {
+            assert_eq!(layer.len(), samples, "{cue:?}");
+        }
+        assert!(
+            score.chords.is_empty() || score.chords.len() == 2 * bars,
+            "{cue:?}: {} half bars of harmony",
+            score.chords.len()
+        );
     }
     let longest_other = Cue::ALL
         .iter()
@@ -199,13 +218,20 @@ fn loops_keep_their_exact_length_and_outlast_everything_else() {
 
 #[test]
 fn loops_wrap_without_a_click() {
-    for cue in LOOPS {
-        let s = decoded(cue);
+    let layers = LOOPS.iter().flat_map(|cue| {
+        let score = cue.score().expect("a loop has a score");
+        score.layers.iter().enumerate().map(move |l| (cue, l))
+    });
+    for (cue, (layer, data)) in layers.filter(|(_, (_, data))| !data.is_empty()) {
+        let s: Vec<f32> = data.iter().map(|&b| mulaw::sample(b)).collect();
         let mut steps: Vec<f32> = s.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
         steps.sort_by(f32::total_cmp);
         let typical = steps[steps.len() * 999 / 1000];
         let seam = (s[0] - s[s.len() - 1]).abs();
-        assert!(seam <= 2.0 * typical, "{cue:?}: seam {seam} vs {typical}");
+        assert!(
+            seam <= 2.0 * typical,
+            "{cue:?} {layer}: seam {seam} vs {typical}"
+        );
     }
 }
 
@@ -655,6 +681,7 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
     use std::collections::HashSet;
 
     let mut emitted = HashSet::new();
+    let mut notes = HashSet::new();
     let mut collect = |commands: &Commands| {
         for command in commands {
             match command {
@@ -714,7 +741,16 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
         let mut director = Director::new(AudioSettings::default());
         collect(&director.screen(Screen::Playing));
         collect(&director.event(event));
+        for character in Character::ALL {
+            let mood = Mood {
+                character,
+                ..Mood::default()
+            };
+            director.mood(&mood, false);
+            notes.extend(director.notes(event).iter().map(|n| n.sound));
+        }
     }
+    emitted.extend(notes);
 
     for cue in Cue::ALL {
         assert!(
@@ -756,4 +792,282 @@ fn the_tune_follows_the_level_and_its_boss() {
     assert_eq!(director.music(), Some(Cue::Boss));
     director.screen(Screen::Playing);
     assert_eq!(music(&director.tune(Tune::Cave)), [Some(Cue::Caverns)]);
+}
+
+// --- The music follows the game -------------------------------------------------
+
+/// A mood in the middle of a level: on the move, nothing wrong.
+fn running() -> Mood {
+    Mood {
+        pace: 1.0,
+        rest: 0.0,
+        ..Mood::default()
+    }
+}
+
+fn playing() -> Director {
+    let mut director = Director::new(AudioSettings::default());
+    director.screen(Screen::Playing);
+    director
+}
+
+fn blend(mood: Mood) -> Blend {
+    playing().mood(&mood, false).expect("the first is news")
+}
+
+fn level(blend: &Blend, layer: Layer) -> f32 {
+    blend.layers[layer as usize]
+}
+
+#[test]
+fn the_drums_come_with_the_pace_and_the_tune_with_them() {
+    let (still, run) = (blend(Mood::default()), blend(running()));
+    assert_eq!(level(&still, Layer::Base), 1.0, "the bass never stops");
+    assert_eq!(level(&still, Layer::Groove), 0.0);
+    assert!(level(&still, Layer::Lead) < 0.5);
+    assert_eq!(run.layers, [1.0, 1.0, 1.0, 0.0, 0.0], "the loop as written");
+    // A fight drums on even if the hero stands.
+    let mut director = playing();
+    director.tune(Tune::Boss);
+    let fight = director.mood(&Mood::default(), false).expect("news");
+    assert!(level(&fight, Layer::Groove) > 0.5);
+}
+
+#[test]
+fn each_feeling_has_its_sound() {
+    let with = |change: fn(&mut Mood)| {
+        let mut mood = running();
+        change(&mut mood);
+        blend(mood)
+    };
+    assert!(level(&with(|m| m.flow = 1.0), Layer::Spark) > 0.9);
+    assert!(level(&with(|m| m.danger = 1.0), Layer::Danger) > 0.8);
+    assert_eq!(with(|m| m.air = 0.2).lift, 0.0, "a hop keeps its bass");
+    assert_eq!(with(|m| m.air = 1.0).lift, 1.0);
+    let (hit, frail) = (with(|m| m.stun = 1.0).open, with(|m| m.frail = 1.0).open);
+    assert!(hit < frail && frail < 1.0, "{hit} {frail}");
+    assert!(with(|m| m.dead = true).rate < 0.7);
+    let hurry = playing().mood(&running(), true).expect("news");
+    assert!(hurry.rate > 1.0);
+}
+
+#[test]
+fn a_steady_mood_sends_nothing_more_and_other_screens_play_it_straight() {
+    let mut director = playing();
+    assert!(director.mood(&running(), false).is_some());
+    for _ in 0..100 {
+        assert!(director.mood(&running(), false).is_none());
+    }
+    director.screen(Screen::Paused);
+    let paused = director.mood(&running(), false).expect("muffled");
+    assert!(paused.open < 0.5 && paused.layers == blend(running()).layers);
+    assert!(director.mood(&running(), false).is_none());
+    director.screen(Screen::Title);
+    let title = director.mood(&Mood::default(), false);
+    assert_eq!(title, Some(Blend::PLAIN));
+}
+
+#[test]
+fn a_streak_climbs_the_chord_and_a_pause_or_a_hit_starts_it_over() {
+    let mut director = playing();
+    director.mood(&running(), false);
+    let coin = GameEvent::CoinCollected { x: 0.0, y: 0.0 };
+    let rung = |d: &mut Director| d.notes(&coin)[0].rung;
+    assert_eq!([rung(&mut director), rung(&mut director)], [0, 1]);
+    assert_eq!(director.notes(&GameEvent::Jumped)[0].rung, 2);
+    assert_eq!(rung(&mut director), 2, "a jump does not climb");
+    assert!(director.notes(&GameEvent::PlayerHurt).is_empty());
+    assert_eq!(rung(&mut director), 0);
+    let mut later = running();
+    later.rest = director::STREAK_SECS + 0.1;
+    director.mood(&later, false);
+    assert_eq!(rung(&mut director), 0);
+}
+
+#[test]
+fn notes_belong_to_the_chord_of_the_moment() {
+    let level = Cue::Level.score().expect("a loop");
+    let pitch = |semitones: i32| 2f32.powf(semitones as f32 / 12.0);
+    // Bar 1 is G (D, G, B from the lowest up), bar 2 is C.
+    assert_eq!(level.note(0.0, 0), pitch(2));
+    assert_eq!(level.note(0.0, 1), pitch(7));
+    assert_eq!(level.note(0.0, 3), pitch(14), "then the octave");
+    assert_eq!(level.note(4.0, 0), pitch(0));
+    for cue in LOOPS {
+        let score = cue.score().expect("a loop");
+        for rung in 0..40 {
+            let p = score.note(rung as f32 * 1.7, rung);
+            assert!((1.0..=4.0 * pitch(11)).contains(&p), "{cue:?} {rung}: {p}");
+        }
+    }
+}
+
+/// A band in the middle of the meadow's loop, its opening fade done.
+fn band(cue: Cue) -> Band {
+    let mut band = Band::new(mixer_config(), RATE, Clock::default());
+    band.apply(Order::Mix(Command::Music(Some(cue))));
+    hear(&mut band, 1.6);
+    band
+}
+
+/// `secs` of `band`, both sides added.
+fn hear(band: &mut Band, secs: f32) -> Vec<f32> {
+    let mut out = vec![0.0; 2 * (secs * RATE as f32) as usize];
+    for buffer in out.chunks_mut(2 * 441) {
+        band.render(buffer, 2);
+    }
+    out.chunks(2).map(|f| f[0] + f[1]).collect()
+}
+
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+#[test]
+fn a_layer_is_heard_when_asked_for_and_only_then() {
+    let mut quiet = band(Cue::Level);
+    let mut full = band(Cue::Level);
+    let (mut less, mut more) = (Blend::PLAIN, Blend::PLAIN);
+    less.layers = [1.0, 0.0, 0.0, 0.0, 0.0];
+    more.layers = [1.0; 5];
+    quiet.apply(Order::Blend(less));
+    full.apply(Order::Blend(more));
+    hear(&mut quiet, 4.0);
+    hear(&mut full, 4.0);
+    let (a, b) = (rms(&hear(&mut quiet, 3.0)), rms(&hear(&mut full, 3.0)));
+    assert!(a > 0.02 && b > 1.2 * a, "{a} {b}");
+}
+
+#[test]
+fn changes_never_click() {
+    let mut band = band(Cue::Boss);
+    let steepest = |s: &[f32]| {
+        s.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let plain = steepest(&hear(&mut band, 6.0));
+    for i in 0..40 {
+        let on = (i % 2) as f32;
+        band.apply(Order::Blend(Blend {
+            layers: [1.0, on, 1.0 - on, 0.0, 0.0],
+            open: on,
+            lift: 1.0 - on,
+            rate: 1.0,
+        }));
+        let s = steepest(&hear(&mut band, 0.15));
+        assert!(s <= plain * 1.5, "change {i}: {s} vs {plain}");
+    }
+}
+
+#[test]
+fn a_hit_muffles_the_music() {
+    let treble = |s: &[f32]| rms(&s.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
+    let (mut clear, mut muffled) = (band(Cue::Level), band(Cue::Level));
+    muffled.apply(Order::Blend(Blend {
+        open: 0.1,
+        ..Blend::PLAIN
+    }));
+    hear(&mut clear, 1.0);
+    hear(&mut muffled, 1.0);
+    let (a, b) = (hear(&mut clear, 3.0), hear(&mut muffled, 3.0));
+    assert!(treble(&b) < 0.3 * treble(&a));
+    assert!(rms(&b) > 0.2 * rms(&a), "the bass is still there");
+}
+
+#[test]
+fn the_tape_slows_down_and_the_clock_with_it() {
+    let clock = Clock::default();
+    assert_eq!(clock.beat(), None, "no music yet");
+    let mut band = Band::new(mixer_config(), RATE, clock.clone());
+    band.apply(Order::Mix(Command::Music(Some(Cue::Level))));
+    hear(&mut band, 2.0);
+    let beat = clock.beat().expect("playing");
+    assert!((beat - 5.0).abs() < 0.05, "2 s at 150 BPM: {beat}");
+    band.apply(Order::Blend(Blend {
+        rate: 0.5,
+        ..Blend::PLAIN
+    }));
+    hear(&mut band, 2.0);
+    let before = clock.beat().expect("playing");
+    hear(&mut band, 2.0);
+    let beats = clock.beat().expect("playing") - before;
+    assert!((beats - 2.5).abs() < 0.05, "half speed: {beats}");
+}
+
+#[test]
+fn notes_wait_for_the_sixteenth_and_the_mixer_plays_them() {
+    let note = |wait| {
+        Order::Note(Note {
+            sound: Cue::Pluck,
+            rung: 0,
+            wait,
+            gain: 0.3,
+            pan: 0.0,
+        })
+    };
+    // A sixteenth at 150 BPM is 0.1 s. Stop half-way through one.
+    let mut band = Band::new(mixer_config(), RATE, Clock::default());
+    band.apply(Order::Mix(Command::Music(Some(Cue::Level))));
+    hear(&mut band, 2.05);
+    band.apply(note(0));
+    assert_eq!(band.voice_count(), 0, "not in the middle of one");
+    hear(&mut band, 0.07);
+    assert_eq!(band.voice_count(), 1);
+    // Just after the sixteenth it is played at once.
+    band.apply(note(0));
+    assert_eq!(band.voice_count(), 2);
+    band.apply(note(1));
+    hear(&mut band, 0.1);
+    assert_eq!(band.voice_count(), 2, "one more sixteenth to wait");
+    hear(&mut band, 0.1);
+    assert_eq!(band.voice_count(), 3);
+    for _ in 0..200 {
+        band.apply(note(40));
+    }
+    hear(&mut band, 0.1);
+    // With no music there is no beat to wait for.
+    let mut silent = Band::new(mixer_config(), RATE, Clock::default());
+    silent.apply(note(0));
+    assert_eq!(silent.voice_count(), 1);
+}
+
+#[test]
+fn everything_at_once_stays_inside_full_scale() {
+    let mut band = band(Cue::Boss);
+    band.apply(Order::Blend(Blend {
+        layers: [1.0; 5],
+        ..Blend::PLAIN
+    }));
+    for cue in EFFECTS {
+        band.apply(Order::Mix(Command::Play {
+            sound: cue,
+            gain: 1.0,
+            pan: 0.0,
+            pitch: 1.0,
+            duck: 0.0,
+        }));
+    }
+    let mut out = vec![0.0; 2 * RATE as usize];
+    band.render(&mut out, 2);
+    assert!(out.iter().all(|s| s.abs() <= 1.0));
+    // And any layout of channels is filled.
+    for channels in [1, 6] {
+        let mut out = vec![9.0; channels * 1000];
+        band.render(&mut out, channels);
+        assert!(out.iter().all(|s| s.abs() <= 1.0), "{channels} channels");
+    }
+}
+
+#[test]
+fn without_a_device_the_beat_runs_at_the_tempo() {
+    let mut audio = Audio::silent(AudioSettings::default());
+    audio.on_screen(Screen::Playing);
+    let start = audio.beat(0.0);
+    for _ in 0..60 {
+        audio.beat(1.0 / 60.0);
+    }
+    let beats = audio.beat(0.0) - start;
+    assert!((beats - 2.5).abs() < 0.01, "150 BPM: {beats}");
+    audio.on_mood(&running(), false);
 }

@@ -11,9 +11,11 @@ use nicolo_bros::game::{
 
 use super::art::ART_PX;
 use super::camera::View;
+use super::feel::Feel;
 use super::palette::{faded, to_color, Rgba};
 use super::particles::Feedback;
 use super::sprites::{HeroSprites, Sprite, Sprites};
+use super::stage::Stage;
 
 const POLE_DARK: Rgba = [26, 28, 44, 255];
 const POLE_LIGHT: Rgba = [214, 220, 232, 255];
@@ -34,11 +36,20 @@ pub fn cycle(tick: u64, ticks_per_frame: u64, n: usize, phase: u64) -> usize {
 }
 
 /// Draws the level's objects, back to front.
-pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) {
+/// `feel` bends the hero and trails him; `pulse` is 1 on the music's beat.
+pub fn draw(
+    world: &World,
+    view: &View,
+    sprites: &Sprites,
+    feedback: &Feedback,
+    feel: &Feel,
+    stage: &Stage,
+    pulse: f32,
+) {
     let tick = world.tick();
     draw_goals(world, view, sprites, tick);
     draw_checkpoints(world, view, sprites, feedback, tick);
-    draw_coins(world, view, sprites, tick);
+    draw_coins(world, view, sprites, tick, pulse);
     for enemy in world.enemies() {
         draw_enemy(enemy, view, sprites, tick);
     }
@@ -48,7 +59,34 @@ pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) 
     if let Some(cat) = world.familiar().filter(|cat| !cat.is_gone()) {
         draw_cat(cat, view, sprites, tick);
     }
-    draw_player(world.player(), view, sprites, tick);
+    stage.in_shapes(|| draw_ghosts(world.player(), view, sprites, feel));
+    draw_player(world.player(), view, sprites, tick, feel.hero_scale());
+}
+
+/// The images the hero leaves behind: rose after a dash, all colours on a
+/// streak.
+fn draw_ghosts(player: &Player, view: &View, sprites: &Sprites, feel: &Feel) {
+    const STREAK: [Rgba; 4] = [
+        [255, 214, 64, 255],
+        [255, 140, 90, 255],
+        [255, 120, 220, 255],
+        [110, 200, 255, 255],
+    ];
+    let hero = HeroSprites::of(sprites, player.character());
+    for ghost in feel.ghosts() {
+        let colour = if ghost.dash {
+            [255, 150, 200, 255]
+        } else {
+            STREAK[(ghost.tick / 8 % 4) as usize]
+        };
+        hero_frame(hero, ghost.anim, ghost.tick).draw_at_feet(
+            view,
+            ghost.x,
+            ghost.y,
+            flip_for(ghost.facing),
+            faded(colour, 0.8 * ghost.alpha()),
+        );
+    }
 }
 
 fn draw_cat(cat: &Familiar, view: &View, sprites: &Sprites, tick: u64) {
@@ -137,7 +175,8 @@ fn draw_checkpoints(world: &World, view: &View, sprites: &Sprites, feedback: &Fe
     }
 }
 
-fn draw_coins(world: &World, view: &View, sprites: &Sprites, tick: u64) {
+/// The coins spin on their own and swell on the beat.
+fn draw_coins(world: &World, view: &View, sprites: &Sprites, tick: u64, pulse: f32) {
     let (view_w, _) = view.world_size();
     for (i, coin) in world.coins().iter().enumerate() {
         if coin.collected() {
@@ -159,7 +198,9 @@ fn draw_coins(world: &World, view: &View, sprites: &Sprites, tick: u64) {
         let bob = (phase.sin() * 2.0).round();
         let sprite = &sprites.coin[frame];
         let (_, h) = sprite.world_size();
-        sprite.draw_at_feet(view, c.x, c.y + h * 0.5 + bob, flip, WHITE);
+        let size = 1.0 + 0.16 * pulse;
+        let foot = c.y + h * 0.5 * size + bob;
+        sprite.draw_at_feet_scaled(view, c.x, foot, size, size, flip, WHITE);
     }
 }
 
@@ -322,7 +363,13 @@ pub fn hero_frame(hero: &HeroSprites, anim: PlayerAnim, tick: u64) -> &Sprite {
     }
 }
 
-fn draw_player(player: &Player, view: &View, sprites: &Sprites, tick: u64) {
+fn draw_player(
+    player: &Player,
+    view: &View,
+    sprites: &Sprites,
+    tick: u64,
+    (stretch_x, stretch_y): (f32, f32),
+) {
     let feet = player.feet();
     let anim = player.anim();
     let sprite = hero_frame(HeroSprites::of(sprites, player.character()), anim, tick);
@@ -337,7 +384,7 @@ fn draw_player(player: &Player, view: &View, sprites: &Sprites, tick: u64) {
     let (sx, sy) = if anim == PlayerAnim::Dash {
         (1.2, 0.92)
     } else {
-        (1.0, 1.0)
+        (stretch_x, stretch_y)
     };
     sprite.draw_at_feet_scaled(
         view,

@@ -27,12 +27,22 @@
 //!   barely different pitches so a run of them does not machine-gun.
 //!   Coins, stomps and checkpoints pan with their x position once
 //!   [`Director::set_view`] has said where the camera is.
+//! - **The music follows the hero** ([`Director::mood`]): the drums come in
+//!   with the pace, the tune opens up and arpeggios run with a streak, a
+//!   pulse rises near danger, the bass lifts out during a flight, a hit
+//!   muffles everything and a lost life slows it down like a tape.
+//! - **The hero plays along** ([`Director::notes`]): coins, stomps, dashes and
+//!   jumps are notes of the chord the music is on, climbing with the streak.
 
 use sonomorph::chip8::Command;
 
+use super::band::{Blend, Note};
 use super::cue::Cue;
+use super::score::{Layer, LAYERS};
 use super::AudioSettings;
 use crate::events::{GameEvent, Screen};
+use crate::game::Character;
+use crate::mood::Mood;
 
 /// What plays during a level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +82,19 @@ pub const LAND_HEAVY_SPEED: f32 = 900.0;
 
 /// How far left or right a sound at the edge of the view is panned.
 pub const PAN_WIDTH: f32 = 0.6;
+
+/// A streak's notes start from the bottom again after this long without a
+/// deed, in seconds.
+pub const STREAK_SECS: f32 = 1.6;
+
+/// How clear the music is while the game is paused.
+const PAUSED_OPEN: f32 = 0.35;
+/// The music's speed after a life is lost.
+const DEAD_RATE: f32 = 0.55;
+/// The music's speed when the time runs out: about a semitone up.
+const HURRY_RATE: f32 = 1.06;
+/// Changes of blend smaller than this are not worth an order.
+const BLEND_STEP: f32 = 0.01;
 
 const JUMP_GAIN: f32 = 0.5;
 const DASH_GAIN: f32 = 0.55;
@@ -115,6 +138,11 @@ pub struct Director {
     combo: u32,
     /// The camera's centre x and half width, in world pixels.
     view: Option<(f32, f32)>,
+    /// The blend last asked of the band; `None` before the first.
+    blend: Option<Blend>,
+    /// Which step of the chord the next deed plays.
+    rung: u32,
+    character: Character,
 }
 
 impl Director {
@@ -134,6 +162,9 @@ impl Director {
             jumps: 0,
             combo: 0,
             view: None,
+            blend: None,
+            rung: 0,
+            character: Character::Nico,
         }
     }
 
@@ -280,6 +311,102 @@ impl Director {
         out
     }
 
+    /// How the music should be mixed for `mood`, on the screen last seen.
+    /// Nothing unless it changed enough to hear. `hurry`: the time is nearly
+    /// out.
+    pub fn mood(&mut self, mood: &Mood, hurry: bool) -> Option<Blend> {
+        self.character = mood.character;
+        if mood.rest > STREAK_SECS {
+            self.rung = 0;
+        }
+        let wanted = match self.screen {
+            Some(Screen::Map) => Blend {
+                layers: layers(1.0, ramp(mood.pace, 0.1, 0.6), 1.0, 0.0, 0.0),
+                ..Blend::PLAIN
+            },
+            Some(Screen::Playing) => self.playing_blend(mood, hurry),
+            Some(Screen::Paused) => Blend {
+                open: PAUSED_OPEN,
+                lift: 0.0,
+                ..self.blend.unwrap_or(Blend::PLAIN)
+            },
+            _ => Blend::PLAIN,
+        };
+        if self.blend.is_some_and(|last| same(&last, &wanted)) {
+            return None;
+        }
+        self.blend = Some(wanted);
+        Some(wanted)
+    }
+
+    fn playing_blend(&self, mood: &Mood, hurry: bool) -> Blend {
+        let fight = self.tune == Tune::Boss;
+        // A fight never stops drumming; a walk brings the drums half in.
+        let groove = ramp(mood.pace, 0.15, 0.8).max(if fight { 0.8 } else { 0.0 });
+        let spark = ramp(mood.flow, 0.25, 0.8);
+        let lead = 0.4 + 0.6 * ramp(mood.pace, 0.1, 0.5).max(spark);
+        let danger = ramp(mood.danger, 0.2, 0.9) * 0.9;
+        // One heart left dulls the music a little; a hit, a lot.
+        let open = (1.0 - 0.25 * mood.frail) * (1.0 - 0.75 * mood.stun);
+        Blend {
+            layers: layers(1.0, groove, lead, spark, danger),
+            open: if mood.dead { 0.2 } else { open },
+            // A hop keeps its bass; a flight loses it, and lands with it.
+            lift: ramp(mood.air, 0.35, 1.0),
+            rate: if mood.dead {
+                DEAD_RATE
+            } else if hurry {
+                HURRY_RATE
+            } else {
+                1.0
+            },
+        }
+    }
+
+    /// The notes `event` adds to the music.
+    pub fn notes(&mut self, event: &GameEvent) -> Vec<Note> {
+        let own = match self.character {
+            Character::Nico => Cue::Pluck,
+            Character::Lola => Cue::Chime,
+        };
+        let rung = self.rung;
+        let note = |sound, up: u32, wait, gain, pan| Note {
+            sound,
+            rung: rung + up,
+            wait,
+            gain,
+            pan,
+        };
+        let notes = match *event {
+            // A jump sings where the streak has got to, and leaves it there.
+            GameEvent::Jumped => return vec![note(own, 0, 0, 0.22, 0.0)],
+            GameEvent::MapMoved => vec![note(own, 0, 0, 0.3, 0.0)],
+            GameEvent::CoinCollected { x, .. } => vec![note(own, 0, 0, 0.34, self.pan(x))],
+            GameEvent::DashStarted { x, .. } => {
+                (0..3).map(|i| note(own, i, i, 0.24, self.pan(x))).collect()
+            }
+            GameEvent::EnemyStomped { x, .. } => {
+                (0..3).map(|i| note(own, i, 0, 0.26, self.pan(x))).collect()
+            }
+            GameEvent::CatSent { x, .. } => return vec![note(Cue::Chime, 3, 0, 0.2, self.pan(x))],
+            GameEvent::CatStruck { x, .. } => vec![
+                note(Cue::Chime, 2, 0, 0.3, self.pan(x)),
+                note(Cue::Chime, 0, 1, 0.3, self.pan(x)),
+            ],
+            GameEvent::BossHit { x, .. } => (0..4)
+                .map(|i| note(own, 3 - i, i, 0.32, self.pan(x)))
+                .collect(),
+            GameEvent::BossDefeated { .. } => (0..7).map(|i| note(own, i, i, 0.36, 0.0)).collect(),
+            GameEvent::PlayerHurt | GameEvent::PlayerDied => {
+                self.rung = 0;
+                return Vec::new();
+            }
+            _ => return Vec::new(),
+        };
+        self.rung = self.rung.wrapping_add(1);
+        notes
+    }
+
     /// Where the camera is, so positioned sounds can pan: its centre x and
     /// half its width, in world pixels. Until this is called they play
     /// centred.
@@ -371,6 +498,30 @@ impl Director {
             _ => 0.0,
         }
     }
+}
+
+fn layers(base: f32, groove: f32, lead: f32, spark: f32, danger: f32) -> [f32; LAYERS] {
+    let mut out = [0.0; LAYERS];
+    out[Layer::Base as usize] = base;
+    out[Layer::Groove as usize] = groove;
+    out[Layer::Lead as usize] = lead;
+    out[Layer::Spark as usize] = spark;
+    out[Layer::Danger as usize] = danger;
+    out
+}
+
+/// 0 up to `from`, 1 from `to`, smooth in between.
+fn ramp(x: f32, from: f32, to: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn same(a: &Blend, b: &Blend) -> bool {
+    let near = |x: f32, y: f32| (x - y).abs() < BLEND_STEP;
+    a.layers.iter().zip(b.layers).all(|(x, y)| near(*x, y))
+        && near(a.open, b.open)
+        && near(a.lift, b.lift)
+        && near(a.rate, b.rate)
 }
 
 fn play(sound: Cue, gain: f32, pan: f32, pitch: f32, duck: f32) -> Command<Cue> {

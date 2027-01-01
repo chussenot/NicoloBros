@@ -5,6 +5,8 @@
 
 use sonomorph::chip8::Sound;
 
+use super::score::{self, Layer, Score};
+
 /// The rate `build.rs` renders every score at (its `SAMPLE_RATE`), and so
 /// the rate the mixer must read them at (`MixerConfig::sample_rate`).
 pub const SAMPLE_RATE: u32 = 22_050;
@@ -64,11 +66,15 @@ pub enum Cue {
     BossHit,
     /// `audio/sfx/boss_down.abc`: a boss is beaten.
     BossDown,
+    /// `audio/sfx/pluck.abc`: Nico's note, a C5 played in the music's chord.
+    Pluck,
+    /// `audio/sfx/chime.abc`: Lola's note, likewise.
+    Chime,
 }
 
 impl Cue {
     /// Every cue, music first.
-    pub const ALL: [Cue; 20] = [
+    pub const ALL: [Cue; 22] = [
         Cue::Title,
         Cue::Level,
         Cue::Map,
@@ -89,6 +95,8 @@ impl Cue {
         Cue::Swipe,
         Cue::BossHit,
         Cue::BossDown,
+        Cue::Pluck,
+        Cue::Chime,
     ];
 
     /// The score's file stem, and the embedded file's.
@@ -114,6 +122,8 @@ impl Cue {
             Cue::Swipe => "swipe",
             Cue::BossHit => "boss_hit",
             Cue::BossDown => "boss_down",
+            Cue::Pluck => "pluck",
+            Cue::Chime => "chime",
         }
     }
 
@@ -127,6 +137,19 @@ impl Cue {
         }
     }
 
+    /// A loop's layers, tempo and harmony; `None` for any other cue.
+    pub const fn score(self) -> Option<&'static Score> {
+        match self {
+            Cue::Title => Some(&score::TITLE),
+            Cue::Level => Some(&score::LEVEL),
+            Cue::Map => Some(&score::MAP),
+            Cue::Caverns => Some(&score::CAVERNS),
+            Cue::Glacier => Some(&score::GLACIER),
+            Cue::Boss => Some(&score::BOSS),
+            _ => None,
+        }
+    }
+
     /// The rendered length, in seconds (one pass, for a loop).
     pub fn seconds(self) -> f32 {
         self.pcm().len() as f32 / SAMPLE_RATE as f32
@@ -134,14 +157,18 @@ impl Cue {
 }
 
 impl Sound for Cue {
+    /// For a loop, its `base` layer: Sonomorph's mixer keeps the music's
+    /// place with it, silently, and [`super::Band`] plays all the layers.
     fn pcm(self) -> &'static [u8] {
         match self {
-            Cue::Title => include_bytes!(concat!(env!("OUT_DIR"), "/title.ulaw")),
-            Cue::Level => include_bytes!(concat!(env!("OUT_DIR"), "/level.ulaw")),
-            Cue::Map => include_bytes!(concat!(env!("OUT_DIR"), "/map.ulaw")),
-            Cue::Caverns => include_bytes!(concat!(env!("OUT_DIR"), "/caverns.ulaw")),
-            Cue::Glacier => include_bytes!(concat!(env!("OUT_DIR"), "/glacier.ulaw")),
-            Cue::Boss => include_bytes!(concat!(env!("OUT_DIR"), "/boss.ulaw")),
+            Cue::Title => score::TITLE.layer(Layer::Base),
+            Cue::Level => score::LEVEL.layer(Layer::Base),
+            Cue::Map => score::MAP.layer(Layer::Base),
+            Cue::Caverns => score::CAVERNS.layer(Layer::Base),
+            Cue::Glacier => score::GLACIER.layer(Layer::Base),
+            Cue::Boss => score::BOSS.layer(Layer::Base),
+            Cue::Pluck => include_bytes!(concat!(env!("OUT_DIR"), "/pluck.ulaw")),
+            Cue::Chime => include_bytes!(concat!(env!("OUT_DIR"), "/chime.ulaw")),
             Cue::LevelClear => include_bytes!(concat!(env!("OUT_DIR"), "/level_clear.ulaw")),
             Cue::GameOver => include_bytes!(concat!(env!("OUT_DIR"), "/game_over.ulaw")),
             Cue::Jump => include_bytes!(concat!(env!("OUT_DIR"), "/jump.ulaw")),
@@ -175,7 +202,7 @@ impl Sound for Cue {
             Cue::LevelClear | Cue::GameOver | Cue::Die => 4,
             Cue::Hurt | Cue::Checkpoint | Cue::BossHit | Cue::BossDown => 3,
             Cue::Coin | Cue::Stomp | Cue::Swipe => 2,
-            Cue::Jump | Cue::Dash | Cue::Meow => 1,
+            Cue::Jump | Cue::Dash | Cue::Meow | Cue::Pluck | Cue::Chime => 1,
             Cue::Land
             | Cue::Title
             | Cue::Level

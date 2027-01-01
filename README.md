@@ -17,7 +17,7 @@ third-party art or audio assets.
 | **Title screen** | **World map** | **The Green Meadow** |
 | ![Planks beside a wall of violet rock](docs/img/caverns.png) | ![Nico jumps over a hedgehog on snow and ice](docs/img/glacier.png) | ![The level-clear tally](docs/img/level-clear.png) |
 | **The Hollow Caverns** | **The Silent Glacier** | **Level clear** |
-| ![The beetle king, one hit from defeat](docs/img/boss-beetle.png) | ![The bat queen](docs/img/boss-bat.png) | ![The king of spines rolls at Nico](docs/img/boss-spines.png) |
+| ![The beetle king, one hit from defeat](docs/img/boss-beetle.png) | ![The bat queen](docs/img/boss-bat.png) | ![Nico, on his last heart, jumps over the king of spines](docs/img/boss-spines.png) |
 | **The beetle king** | **The bat queen** | **The king of spines** |
 
 Every image is a real frame from the release build, rendered headless under
@@ -31,6 +31,13 @@ byte for byte.
 - Debris physics: [Rapier](https://github.com/dimforge/rapier) 0.36, for the
   pieces of enemies, coins and scarves only. It never touches gameplay.
 - Sound: Sonomorph's chip8 engine, pinned by revision in `Cargo.toml`.
+
+**The music plays along with you.** Stand still and only the bass is left; run
+and the drums join in; a streak of coins and stomps adds sparkle, and each one
+plays a note in the chord of the moment, on the beat. Trouble nearby brings a
+low pulse, a hit muffles everything, a lost life stops the tape. Coins and
+lights swell on the beat in return.
+[How it works](docs/audio.md#the-music-follows-the-play).
 
 ## How to play
 
@@ -101,6 +108,7 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Start / confirm | Enter (or keypad Enter) |
 | Pause / resume | Esc or P (Enter also resumes) |
 | Mute / unmute | M |
+| Calmer effects, or all of them | F |
 | Volume down / up | `-` and `=` (or keypad `-` and `+`), in steps of 10% |
 
 On each screen:
@@ -113,6 +121,10 @@ On each screen:
 | Paused | resume | resume | resume |
 | Level clear | back to the map | back to the map | back to the map |
 | Game over | try the level again | back to the map | back to the map |
+
+**F**, or `--calm` at the start, turns off what can be hard on the eyes: the
+shaking, flashes, shock waves, colour fringes and the pulsing red edge. The
+brief slow-down on impacts stays.
 
 Volume starts at 80% and is not saved between runs. The HUD shows the score,
 coins, lives, hearts and time on the top bar, and on the right the sound state:
@@ -170,6 +182,8 @@ shows `NO SOUND`.
 | `--character NAME` | Play as `nico` (default) or `lola`, case-insensitive. The title screen still lets you change it. |
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
+| `--record DIR` | With `--frames`: save every frame as a PNG, and the sound as `sound.wav`, in this folder. No sound card needed; `scripts/trailer.sh` makes a video of it. |
+| `--calm` | No shaking, flashing or bending of the picture (**F** in the game). |
 | `-h`, `--help` | Print the help. |
 
 Flags also accept `--flag=value`. With `--start`, `--level`, `--autoplay`
@@ -202,7 +216,8 @@ Neither needs a window or an audio device. The tests drive:
   its secret exit if it has one, and a separate check proves that a walking
   player can reach the goal and every coin;
 - the map, the journey across it, and the save file;
-- every sound cue, and the sound director against a real Sonomorph mixer;
+- every sound cue, and the sound director against the real mix: layers, notes on
+  the beat and in the chord, and no clicks;
 - the frontend's pure parts against a real `Game`: the camera, the fixed
   timestep, input edges, the command-line parser, visual feedback, the pixel
   maps and the font, and the screen flow from title to victory and game over.
@@ -232,8 +247,9 @@ a window or an audio device.
 | Worlds | `worlds/` | Names, rules, maps and levels, as text. Embedded by `build.rs`. [docs/worlds.md](docs/worlds.md) is the guide to adding more. |
 | Simulation | `src/game/` | Physics, levels, player, enemies, bosses, the map, score and screens. Pure Rust and deterministic: no macroquad, no Sonomorph, no clock, no randomness. `Game::step` advances exactly one tick of 1/120 s. |
 | Events | `src/events.rs` | The contract between the simulation and everything that reacts to it: the simulation pushes `GameEvent`s (jumped, landed, coin, stomp, hurt, died, checkpoint, boss, map, level complete, game over) and reports a `Screen`. |
+| Mood | `src/mood.rs` | Reads the world into seven numbers (pace, streak, flight, danger...) that the music and the picture both follow. |
 | Audio | `src/audio/` | Maps events and screens to Sonomorph commands, and plays them. See [Audio architecture](#audio-architecture). |
-| Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, particles, Rapier debris, HUD, menus, input and the frame clock. It only reads the simulation. |
+| Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, lights and shader, particles, Rapier debris, HUD, menus, input and the frame clock. It only reads the simulation. |
 | Main | `src/main.rs` | Parses the flags, opens the 1280×720 window and runs the frame loop. |
 
 Each frame, `main.rs` reads the keyboard, then `render::app::App::update`:
@@ -242,7 +258,9 @@ Each frame, `main.rs` reads the keyboard, then `render::app::App::update`:
    a frame that runs no step is not lost, and it reaches exactly one step.
 2. Runs `Game::step` as many times as the elapsed time allows: a fixed-timestep
    accumulator at 1/120 s, with a frame's time clamped to 0.25 s so a stall
-   does not turn into a burst of catch-up steps.
+   does not turn into a burst of catch-up steps. An impact or a great moment
+   slows the time handed over for an instant (`feel.rs`); the steps themselves
+   never change.
 3. Drains the game's events once. Each event goes to `Audio::on_event` and to
    the visual feedback (particles, score popups, screen flashes, camera shake,
    the checkpoint flag rising). Then the frontend calls `Audio::on_screen` and
@@ -254,8 +272,11 @@ Then `App::draw` renders:
 - the sky gradient, with clouds, far mountains and near hills in parallax;
 - the tiles in view, and only those;
 - the debris, then the coins, flags, goal pole, enemies, cat and player, then
-  the particles;
-- the HUD and the overlay for the current screen.
+  the particles in the air. All this goes to a texture, which one shader puts
+  on the screen with the lights, the glow, the shock waves and the colours of
+  the mood (`stage.rs`). If the driver refuses the shader, the level is drawn
+  plainly;
+- the particles and popups, the HUD and the overlay for the current screen.
 
 The camera follows the player's feet with a dead zone and smoothing, clamped to
 the level. Its logic is pure and unit-tested. The world is drawn at 480 world
@@ -271,25 +292,26 @@ every cue with its measurements, and how the director decides what plays.
 In short:
 
 - **One engine.** Every sound, music and effects, comes from Sonomorph's chip8
-  engine. The game has no synthesizer or mixer of its own, and macroquad's
-  audio backend is not linked.
+  engine. The game has no synthesizer of its own, and macroquad's audio backend is
+  not linked.
 - **Scores are text.** `audio/music/*.abc` (eight tracks: title, map,
-  three worlds, boss, level clear, game over) and `audio/sfx/*.abc` (twelve
+  three worlds, boss, level clear, game over) and `audio/sfx/*.abc` (fourteen
   effects) are ABC scores in
   Sonomorph's chip8 dialect, all written for this game.
 - **Rendered at build time.** `build.rs` renders each score with
   `sonomorph::chip8::render_file` at 22,050 Hz, using the `render` feature of
   the build-dependency, which compiles the C engine. Looping music keeps its
-  exact length. Effects and stingers have their trailing silence trimmed.
+  exact length, and is rendered once a layer (bass, drums, tune, sparkle,
+  danger). Effects and stingers have their trailing silence trimmed.
   Everything is encoded to 8-bit mu-law in `OUT_DIR`. A score that fails to
   render, or renders only silence, fails the build.
-- **Embedded.** `src/audio/cue.rs` names the twenty cues and embeds the
+- **Embedded.** `src/audio/cue.rs` names the twenty-two cues and embeds the
   rendered bytes with `include_bytes!`. The game binary carries the audio and
   runs no C.
 - **Mixed on its own thread.** With the `audio` feature, `Audio` opens a
-  `sonomorph::chip8::Output`. Sonomorph's mixer runs on the audio device's
-  callback thread, through cpal, and plays effects, stingers that duck the
-  music, one crossfaded music loop and a soft limiter. The game sends commands
+  `sonomorph::output::Device`. Our `Band` runs on the audio device's callback
+  thread, through cpal: Sonomorph's mixer plays the effects and stingers and
+  says which loop is on, and `Band` mixes that loop's layers live. The game sends commands
   over a bounded channel, so nothing on the render thread blocks.
 - **The Director decides.** `src/audio/director.rs` is pure and deterministic.
   It maps each `GameEvent` to an effect with its gain, pitch and pan: repeated
@@ -341,7 +363,8 @@ Sonomorph.
    request.
 5. One effect cannot be stopped on its own. That is why the death sound holds
    the music: the game-over stinger can then fade it.
-6. The mixer has no clock or scheduling: it plays what it is told, now.
+6. The mixer has no clock or scheduling: it plays what it is told, now. `Band`
+   counts the beats around it.
 7. On a machine without a sound card, ALSA prints its own error lines before
    Sonomorph reports the failure. The game then plays silent.
 8. Some edges of the ABC dialect are only in the engine's C source: one
@@ -357,7 +380,7 @@ audio/
   music/            title, map, level, caverns, glacier, boss, level_clear,
                     game_over (.abc)
   sfx/              jump, dash, land, coin, stomp, hurt, die, checkpoint,
-                    meow, swipe, boss_hit, boss_down (.abc)
+                    meow, swipe, boss_hit, boss_down, pluck, chime (.abc)
 worlds/             one folder per world: world.toml, map.txt, levels
 docs/
   audio.md          the audio reference
@@ -365,10 +388,12 @@ docs/
   img/              the README's screenshots (scripts/screenshots.sh)
 scripts/
   screenshots.sh    renders docs/img/ headless under Xvfb
+  trailer.sh        records a run, picture and sound, to a video
   demo-save.toml    the progress shown on its map
 src/
   lib.rs            the library: game, events, audio
   events.rs         GameEvent and Screen: what the simulation reports
+  mood.rs           what the moment feels like, for the music and the picture
   game/             the simulation
     mod.rs          Game: screens, step, events, high score
     world.rs        one session: rules, score, lives, hearts, timer
@@ -385,7 +410,9 @@ src/
     tests/          scripted runs, every level, the journey
   audio/
     mod.rs          Audio: the device, volume, mute, silent fallback
-    cue.rs          the twenty embedded cues
+    cue.rs          the twenty-two embedded cues
+    score.rs        a loop's tempo, chords and layers
+    band.rs         the live mix, on the audio thread
     director.rs     events and screens to mixer commands
     tests.rs        cue budgets and director behaviour
   main.rs           the binary: flags, window, frame loop
@@ -406,8 +433,13 @@ src/
     entities.rs     coins, flags, goal, enemies, bosses, cat and player
     overworld.rs    the world map
     particles.rs    particles, popups, flashes, shake
+    feel.rs         hit-stop, slow motion, squash, trails, shock waves
+    lights.rs       what shines, and how dark it is
+    atmosphere.rs   pollen, fireflies and frost in the air
+    stage.rs        the render target and the shader
     debris.rs       Rapier: pieces of enemies, coin bits, dropped scarves
     hud.rs          the top bar
     screens.rs      title, level name, pause, level clear and game over
+    recorder.rs     --record: a run as pictures and sound
     save.rs         the save file
 ```

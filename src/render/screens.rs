@@ -243,7 +243,7 @@ pub fn draw_pause(font: &PixelFont, to_map: bool, w: f32, h: f32) {
     );
     centred(
         font,
-        "M: MUTE    - =: VOLUME",
+        "M: MUTE   - =: VOLUME   F: EFFECTS",
         cx,
         cy + 48.0 * u,
         small,

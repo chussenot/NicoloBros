@@ -15,6 +15,7 @@ use nicolo_bros::game::Campaign;
 
 use render::app::App;
 use render::cli::{self, Command, Options};
+use render::recorder::Recorder;
 use render::{input, save, Graphics};
 
 /// With `--frames`, every frame advances the game by exactly this much, so
@@ -71,6 +72,11 @@ async fn run(options: Options) {
     let gfx = Graphics::load();
     let mut app = App::new(&options);
     let mut frames: u64 = 0;
+    let mut recorder = options.record.as_deref().and_then(|dir| {
+        Recorder::new(dir)
+            .map_err(|err| eprintln!("nicolo_bros: cannot record in {}: {err}", dir.display()))
+            .ok()
+    });
     loop {
         let secs = if options.frames.is_some() {
             HEADLESS_FRAME_SECS
@@ -82,9 +88,18 @@ async fn run(options: Options) {
         app.update(secs, held, pressed, w, h);
         app.draw(&gfx, w, h);
         frames += 1;
+        if let Some(tape) = &mut recorder {
+            if let Err(err) = tape.frame(&app.record_sound()) {
+                eprintln!("nicolo_bros: the recording stops: {err}");
+                recorder = None;
+            }
+        }
         if options.frames.is_some_and(|limit| frames >= limit) {
             if let Some(path) = &options.screenshot {
                 save_screenshot(path);
+            }
+            if let Some(Err(err)) = recorder.take().map(Recorder::finish) {
+                eprintln!("nicolo_bros: the recording is not complete: {err}");
             }
             break;
         }

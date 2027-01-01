@@ -12,16 +12,22 @@ use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::{
     Campaign, Game, GameEvent, Input, Level, Screen, Theme, World, TICK, TILE,
 };
+use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
 
+use super::atmosphere::{self, Atmosphere};
 use super::camera::{Camera, CameraConfig, View};
 use super::cli::Options;
 use super::debris::{self, Debris};
+use super::feel::Feel;
 use super::hud::{self, SoundStatus};
 use super::input::{Controls, Held, Pressed};
+use super::lights;
 use super::palette;
 use super::particles::{self, Feedback};
+use super::recorder;
 use super::save::{self, Saver};
 use super::screens::{self, TitleInfo};
+use super::stage::Look;
 use super::timestep::FixedStep;
 use super::{entities, overworld, tiles, Graphics};
 
@@ -42,6 +48,14 @@ pub struct App {
     camera: Camera,
     feedback: Feedback,
     debris: Debris,
+    /// How the moment feels: the music and the picture follow it.
+    mood: MoodTracker,
+    feel: Feel,
+    air: Atmosphere,
+    /// Where the music is, in beats.
+    beat: f32,
+    /// No shaking, flashing or bending of the picture.
+    calm: bool,
     /// The world's step count last frame, to notice a fresh run (it drops).
     last_world_tick: Option<u64>,
     last_screen: Screen,
@@ -61,7 +75,9 @@ impl App {
     /// A new game on the title screen (or already playing with `--start` or
     /// `--autoplay`). With `--mute` no audio device is ever opened.
     pub fn new(options: &Options) -> Self {
-        let audio = if options.mute {
+        let audio = if options.record.is_some() {
+            Audio::recording(AudioSettings::default(), recorder::RATE)
+        } else if options.mute {
             Audio::silent(AudioSettings {
                 muted: true,
                 ..AudioSettings::default()
@@ -104,6 +120,11 @@ impl App {
             camera: Camera::new(view_h * 16.0 / 9.0, view_h, CameraConfig::default()),
             feedback: Feedback::new(),
             debris: Debris::new(),
+            mood: MoodTracker::default(),
+            feel: Feel::new(),
+            air: Atmosphere::new(),
+            beat: 0.0,
+            calm: options.calm,
             last_world_tick: None,
             screen_secs: 0.0,
             secs: 0.0,
@@ -111,6 +132,11 @@ impl App {
             map_facing_left: false,
             title_level: Level::level1(),
         }
+    }
+
+    /// The sound of the frame just played, for `--record`.
+    pub fn record_sound(&mut self) -> Vec<f32> {
+        self.audio.record(recorder::FRAME)
     }
 
     /// Esc on the title screen.
@@ -140,6 +166,9 @@ impl App {
         if pressed.mute {
             self.audio.toggle_mute();
         }
+        if pressed.calm {
+            self.calm = !self.calm;
+        }
         if pressed.volume_down {
             self.audio.set_volume(self.audio.volume() - VOLUME_STEP);
         }
@@ -150,7 +179,12 @@ impl App {
         // Simulation: a fixed number of steps for the time that passed.
         self.controls.frame(self.game.screen(), held, pressed);
         let score_before = self.game.world().map(|w| w.score());
-        for _ in 0..self.clock.advance(frame_secs) {
+        // An impact holds the game's time, a great moment stretches it.
+        let pace = match self.game.screen() {
+            Screen::Playing => self.feel.pace(),
+            _ => 1.0,
+        };
+        for _ in 0..self.clock.advance(frame_secs * pace) {
             let before = self.game.screen();
             let input = self.step_input();
             self.game.step(&input);
@@ -171,6 +205,9 @@ impl App {
             self.audio.on_tune(tune(world));
         }
         self.audio.on_screen(screen);
+        let fresh = self.is_fresh_run();
+        self.follow_mood(&events, fresh, visual_dt * pace);
+        self.beat = self.audio.beat(visual_dt);
         for event in &events {
             self.audio.on_event(event);
         }
@@ -195,7 +232,14 @@ impl App {
 
         let zoom = View::zoom_for(screen_h);
         self.camera.set_view_size(screen_w / zoom, screen_h / zoom);
-        self.update_world_visuals(&events, score_before, visual_dt);
+        self.update_world_visuals(
+            &events,
+            score_before,
+            fresh,
+            visual_dt,
+            visual_dt * pace,
+            (screen_w, screen_h),
+        );
         let (center_x, _) = self.camera.center();
         let (view_w, _) = self.camera.view_size();
         self.audio.set_view(center_x, view_w * 0.5);
@@ -217,23 +261,69 @@ impl App {
         }
     }
 
-    /// Camera and feedback for the world in play.
-    fn update_world_visuals(&mut self, events: &[GameEvent], score_before: Option<u32>, dt: f32) {
+    /// Whether the world in play is not the one of the last frame: its step
+    /// count dropped, or there was none.
+    fn is_fresh_run(&mut self) -> bool {
+        let tick = self.game.world().map(|w| w.tick());
+        let last = std::mem::replace(&mut self.last_world_tick, tick);
+        tick.is_some_and(|tick| last.is_none_or(|last| tick < last))
+    }
+
+    /// Reads the moment, and has the music follow it.
+    fn follow_mood(&mut self, events: &[GameEvent], fresh: bool, dt: f32) {
+        let mut hurry = false;
+        match (self.game.screen(), self.game.world(), self.game.journey()) {
+            (Screen::Playing, Some(world), _) => {
+                if fresh {
+                    self.mood.reset();
+                }
+                self.mood.play(world, events, dt);
+                hurry = world.time_left() < HURRY_SECS;
+            }
+            (Screen::Map, _, Some(journey)) => {
+                let walking = journey.hero().1.is_some();
+                self.mood.stroll(walking, self.game.character(), dt);
+            }
+            (Screen::Title, ..) => self.mood.reset(),
+            // Paused, won or lost: the moment stays as it was.
+            _ => {}
+        }
+        self.audio.on_mood(self.mood.mood(), hurry);
+    }
+
+    /// 1 on the music's beat, falling to almost 0 before the next.
+    fn pulse(&self) -> f32 {
+        (-4.0 * self.beat.rem_euclid(1.0)).exp()
+    }
+
+    /// Camera and feedback for the world in play: `real` seconds passed, `dt`
+    /// of them in the game.
+    fn update_world_visuals(
+        &mut self,
+        events: &[GameEvent],
+        score_before: Option<u32>,
+        fresh: bool,
+        real: f32,
+        dt: f32,
+        (screen_w, screen_h): (f32, f32),
+    ) {
+        let pulse = self.pulse();
         let Some(world) = self.game.world() else {
-            self.last_world_tick = None;
             self.feedback.clear();
+            self.feel.clear();
             return;
         };
         let level_w = world.level().width_px();
         let level_h = world.level().height_px();
         let feet = world.player().feet();
-        let fresh = self.last_world_tick.is_none_or(|last| world.tick() < last);
-        self.last_world_tick = Some(world.tick());
 
         if fresh {
             self.feedback.clear();
+            self.feel.clear();
             self.debris.reset(world.level());
             self.camera.snap_to(feet.x, feet.y, level_w, level_h);
+            let view = View::of(&self.camera, screen_w, screen_h, (0.0, 0.0));
+            self.air.reset(world, &view);
         }
         let stomp_points = match score_before {
             Some(before) if !fresh => particles::stomp_points(
@@ -245,6 +335,7 @@ impl App {
         };
         self.feedback.on_events(events, Some(world), stomp_points);
         self.debris.on_events(events, world);
+        self.feel.on_events(events, world);
 
         if self.game.screen() == Screen::Paused {
             self.camera.hold(level_w, level_h);
@@ -254,7 +345,9 @@ impl App {
         self.feedback.update(dt);
         if self.game.screen() == Screen::Playing {
             self.debris.stir(world);
+            self.feel.trail(world, self.mood.mood(), dt);
         }
+        self.feel.update(real, dt);
         self.debris.update(dt);
         if world.player().is_dead() {
             self.camera.hold(level_w, level_h);
@@ -264,7 +357,46 @@ impl App {
                 Some(boss) => feet.y.max(boss.feet().y),
                 None => feet.y,
             };
-            self.camera.follow(feet.x, low, level_w, level_h, dt);
+            self.camera.follow(feet.x, low, level_w, level_h, real);
+        }
+        let view = View::of(&self.camera, screen_w, screen_h, (0.0, 0.0));
+        self.air.update(world, &view, pulse, dt);
+    }
+
+    /// What the picture's last stage should make of the moment.
+    fn look(&self, world: &World, view: &View) -> Look {
+        let mood = self.mood.mood();
+        let pulse = self.pulse();
+        // One heart left: the edges redden with the beat. Otherwise danger
+        // closes in, dark.
+        let red = mood.frail * (0.34 + if self.calm { 0.0 } else { 0.22 * pulse });
+        let dark = mood.danger * 0.3;
+        let edge = if red > dark {
+            [0.6, 0.05, 0.12, red]
+        } else {
+            [0.05, 0.04, 0.12, dark]
+        };
+        Look {
+            ambient: lights::ambient(world.level().rules().theme, mood),
+            lights: lights::gather(world, view, &self.air, mood, pulse),
+            rings: if self.calm {
+                Vec::new()
+            } else {
+                self.feel.rings(view)
+            },
+            edge,
+            saturation: if mood.dead {
+                0.25
+            } else {
+                1.0 + 0.2 * mood.flow - 0.35 * mood.stun
+            },
+            split: if self.calm {
+                0.0
+            } else {
+                view.scale(4.0) * mood.stun * mood.stun
+            },
+            glow: 0.45 + 0.4 * mood.flow,
+            warmth: 0.07 * mood.flow,
         }
     }
 
@@ -289,8 +421,13 @@ impl App {
             &self.camera,
             screen_w,
             screen_h,
-            self.feedback.shake_offset(),
+            if self.calm {
+                (0.0, 0.0)
+            } else {
+                self.feedback.shake_offset()
+            },
         );
+        gfx.stage.open(screen_w, screen_h);
         gfx.background.draw(
             &gfx.sprites,
             &view,
@@ -302,8 +439,18 @@ impl App {
         let inside = tiles::inside(world.level(), world.player());
         tiles::draw(world.level(), &view, &gfx.sprites, inside);
         debris::draw(&self.debris, &view, &gfx.sprites);
-        entities::draw(world, &view, &gfx.sprites, &self.feedback);
-        particles::draw(&self.feedback, &view, &gfx.font);
+        entities::draw(
+            world,
+            &view,
+            &gfx.sprites,
+            &self.feedback,
+            &self.feel,
+            &gfx.stage,
+            self.pulse(),
+        );
+        atmosphere::draw(&self.air, &view);
+        gfx.stage.show(&self.look(world, &view), screen_w, screen_h);
+        particles::draw(&self.feedback, &view, &gfx.font, !self.calm);
 
         let sound = SoundStatus {
             muted: self.audio.is_muted(),
@@ -316,10 +463,11 @@ impl App {
             sound,
             &gfx.sprites,
             &gfx.font,
-            screen_w,
-            screen_h,
+            (screen_w, screen_h),
             !blink,
+            self.feel.bump(),
         );
+        hud::draw_flights(self.feel.flights(), &view, &gfx.sprites);
 
         if let Some(boss) = world.boss() {
             hud::draw_boss(boss, &gfx.font, screen_w, screen_h);

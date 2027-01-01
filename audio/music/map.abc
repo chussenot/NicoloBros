@@ -10,6 +10,12 @@ K:C
 % Form: A (bars 1-8), a strolling tune over an oom-pah bass; B (bars 9-16)
 % lifts to F and comes back through a G that leads into the first note.
 % Light on purpose: short plucks, soft drums, room for the player to think.
+% How it is split into layers the game mixes live, and its harmony, a bar at a
+% time (docs/audio.md). build.rs reads these lines; the engine skips them.
+% @layer base bass pluck
+% @layer groove block hat
+% @layer lead lead
+% @chords C F Am G | C F Dm C | F C Dm G | Am F G G
 %%hold on
 %%loop on
 %%bandlimit on

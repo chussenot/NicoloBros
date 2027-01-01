@@ -441,8 +441,8 @@ impl World {
             return;
         }
         coin.collected = true;
-        self.coin_count += 1;
-        self.score += COIN_SCORE;
+        self.coin_count = self.coin_count.saturating_add(1);
+        self.score = self.score.saturating_add(COIN_SCORE);
         events.push(GameEvent::CoinCollected {
             x: coin.center.x,
             y: coin.center.y,
@@ -470,7 +470,7 @@ impl World {
             .and_then(|id| self.enemies.iter_mut().find(|e| e.id() == id));
         if let Some(enemy) = prey {
             enemy.squash();
-            self.score += CAT_SCORE;
+            self.score = self.score.saturating_add(CAT_SCORE);
             let at = enemy.aabb();
             events.push(GameEvent::CatStruck {
                 x: at.center_x(),
@@ -505,7 +505,7 @@ impl World {
         };
         self.exit = Some(exit);
         self.time_bonus = self.time_left_secs() * TIME_BONUS_PER_SEC;
-        self.score += self.time_bonus;
+        self.score = self.score.saturating_add(self.time_bonus);
         self.status = WorldStatus::Complete;
         events.push(GameEvent::LevelComplete);
         if let Some(cat) = self.familiar.as_mut() {
@@ -551,7 +551,7 @@ impl World {
                 enemy.squash();
                 self.stomp_chain += 1;
                 let points = (STOMP_SCORE << (self.stomp_chain - 1).min(6)).min(STOMP_SCORE_MAX);
-                self.score += points;
+                self.score = self.score.saturating_add(points);
                 let at = enemy.aabb();
                 events.push(GameEvent::EnemyStomped {
                     x: at.center_x(),
@@ -597,7 +597,7 @@ impl World {
             let c = boss.aabb().center();
             let (x, y) = (c.x, c.y);
             if boss.hit() {
-                self.score += BOSS_SCORE;
+                self.score = self.score.saturating_add(BOSS_SCORE);
                 events.push(GameEvent::BossDefeated { x, y });
             } else {
                 events.push(GameEvent::BossHit { x, y });

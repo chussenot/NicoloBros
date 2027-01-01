@@ -161,7 +161,7 @@ fn a_game_over_costs_the_score_and_not_the_way_made() {
         cleared: ["a/1".to_owned()].into(),
         ..Progress::default()
     };
-    progress.place = "1".into();
+    (progress.world, progress.place) = ("a".into(), "1".into());
     let mut game = game_with(progress);
     game.step(&press_start());
     // Nothing kills in this level but the clock.
@@ -192,6 +192,62 @@ fn a_save_from_another_version_still_loads() {
 }
 
 #[test]
+fn a_save_never_strands_the_hero() {
+    for (world, place, expected) in [
+        ("gone", "1", "a/start"),
+        ("gone", "exit", "a/start"),
+        ("a", "exit", "a/start"),
+        ("b", "1", "b/1"), // next to its start, whose path is always open
+    ] {
+        let game = game_with(Progress {
+            world: world.into(),
+            place: place.into(),
+            ..Progress::default()
+        });
+        assert_eq!(here(&game), expected, "{world}/{place}");
+    }
+}
+
+#[test]
+fn leaving_a_level_no_path_leads_to_goes_back_where_the_hero_was() {
+    let mut game = Game::campaign(Arc::new(Campaign::shipped()), Progress::default());
+    game.set_character(Character::Lola);
+    game.play_level(1, 2);
+    game.step(&Input {
+        pause_pressed: true,
+        ..Input::default()
+    });
+    game.step(&Input {
+        back_pressed: true,
+        ..Input::default()
+    });
+    assert_eq!(game.screen(), Screen::Map);
+    let progress = game.journey().unwrap().progress();
+    assert_eq!((&*progress.world, &*progress.place), ("1-meadow", "start"));
+    assert_eq!(progress.character, Character::Lola);
+}
+
+#[test]
+fn a_full_score_stays_full() {
+    let mut game = Game::campaign(
+        Arc::new(Campaign::shipped()),
+        Progress {
+            score: u32::MAX,
+            coins: u32::MAX,
+            ..Progress::default()
+        },
+    );
+    game.play_level(0, 0);
+    let mut bot = crate::game::autopilot::Autopilot::default();
+    while game.screen() == Screen::Playing {
+        let input = bot.input(game.world().unwrap());
+        game.step(&input);
+    }
+    let progress = game.journey().unwrap().progress();
+    assert_eq!((progress.score, progress.coins), (u32::MAX, u32::MAX));
+}
+
+#[test]
 fn any_level_can_be_started_directly() {
     let mut game = Game::campaign(campaign(), Progress::default());
     game.play_level(1, 0);
@@ -203,7 +259,12 @@ fn any_level_can_be_started_directly() {
 #[test]
 fn the_last_boss_ends_the_story_once() {
     let campaign = Arc::new(Campaign::shipped());
-    let (world, level) = campaign.find("3-3").unwrap();
+    let world = campaign.worlds.len() - 1;
+    let level = campaign.worlds[world]
+        .levels
+        .iter()
+        .position(|l| l.level.boss_spawn().is_some())
+        .unwrap();
     let mut finales = Vec::new();
     let mut progress = Progress::default();
     for _ in 0..2 {

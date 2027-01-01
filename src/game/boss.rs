@@ -26,8 +26,9 @@ pub const BOSS_HP: u32 = 3;
 pub const BOSS_INVULN_TICKS: u32 = 120;
 /// How much faster each stomp makes it.
 const RAGE: f32 = 0.18;
-/// How far from its spawn the arena may reach, in tiles.
-const ARENA_REACH: i32 = 16;
+/// How far from its spawn the arena may reach, in tiles. Anything the player
+/// can stand on past it is safe ground, so keep arenas inside it.
+pub const ARENA_REACH: i32 = 16;
 /// The defeat sequence (1 s).
 pub const DEFEAT_TICKS: u32 = 120;
 /// The telegraph before an attack (0.45 s).

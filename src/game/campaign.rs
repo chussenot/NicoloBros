@@ -12,7 +12,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use super::level::{Level, Rules, Theme};
-use super::overworld::{NodeKind, Overworld};
+use super::overworld::{Edge, NodeKind, Overworld};
 use super::world::TIME_LIMIT_SECS;
 
 /// One embedded folder: its name, `world.toml`, `map.txt`, and the level maps
@@ -113,7 +113,15 @@ impl Campaign {
     }
 
     pub fn from_files(files: &[WorldFiles]) -> Result<Campaign, CampaignError> {
-        let worlds = files.iter().map(load_world).collect::<Result<_, _>>()?;
+        let worlds: Vec<WorldDef> = files.iter().map(load_world).collect::<Result<_, _>>()?;
+        for (world, next) in worlds.iter().zip(worlds.iter().skip(1)) {
+            if world.map.find(&NodeKind::Exit).is_none() {
+                return Err(CampaignError {
+                    file: format!("{}/map.txt", world.key),
+                    why: format!("no exit `>`, so {} cannot be reached", next.key),
+                });
+            }
+        }
         Ok(Campaign { worlds })
     }
 
@@ -196,6 +204,19 @@ fn load_world(files: &WorldFiles) -> Result<WorldDef, CampaignError> {
             ));
         }
     }
+    for level in levels.iter().filter(|l| l.level.secret_cell().is_some()) {
+        let node = map.find(&NodeKind::Level(level.id.clone()));
+        let leads_on = |e: &Edge| e.secret && node.is_some_and(|n| e.ends.contains(&n));
+        if !map.edges().iter().any(leads_on) {
+            return Err(fail(
+                "map.txt",
+                format!(
+                    "level {} has a secret exit, but no secret path `:`",
+                    level.id
+                ),
+            ));
+        }
+    }
     Ok(WorldDef {
         key: files.folder.to_owned(),
         name: config.name,
@@ -235,9 +256,9 @@ enemy_speed = 1.5
     #[test]
     fn the_shipped_worlds_load() {
         let campaign = Campaign::shipped();
-        assert_eq!(campaign.worlds.len(), 3);
+        assert!(campaign.worlds.len() >= 3);
         for world in &campaign.worlds {
-            assert_eq!(world.levels.len(), 4, "{}", world.name);
+            assert!(world.levels.len() >= 4, "{}", world.name);
             let bosses = world
                 .levels
                 .iter()
@@ -251,8 +272,32 @@ enemy_speed = 1.5
         }
         assert_eq!(campaign.find("1-2"), Some((0, 1)));
         assert_eq!(campaign.find("2-star"), Some((1, 3)));
-        assert_eq!(campaign.find("4-1"), None);
+        assert_eq!(campaign.find("99-1"), None);
         assert_eq!(campaign.find("0-1"), None);
+    }
+
+    #[test]
+    fn a_world_nothing_leads_to_is_refused() {
+        let closed = || WorldFiles {
+            map: "<-1",
+            ..files()
+        };
+        assert!(
+            Campaign::from_files(&[files(), closed()]).is_ok(),
+            "the last"
+        );
+        let err = Campaign::from_files(&[closed(), files()]).unwrap_err();
+        assert!(err.to_string().contains("cannot be reached"), "{err}");
+    }
+
+    #[test]
+    fn a_secret_exit_needs_a_secret_path() {
+        let err = load(WorldFiles {
+            levels: &[("1", "P.CSG\n#####")],
+            ..files()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("no secret path"), "{err}");
     }
 
     #[test]

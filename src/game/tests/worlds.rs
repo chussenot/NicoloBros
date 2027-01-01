@@ -131,3 +131,22 @@ levels! {
     world_3_level_3: "3-3",
     world_3_star: "3-star",
 }
+
+/// Past the reach of its arena a boss never comes: floor there would be safe.
+#[test]
+fn every_arena_ends_at_a_wall_or_a_ledge() {
+    for world in Campaign::shipped().worlds {
+        for def in &world.levels {
+            let level = &def.level;
+            let Some(spawn) = level.boss_spawn() else {
+                continue;
+            };
+            let (x0, x1) = Boss::spawn(spawn, level).arena();
+            let y = spawn.cell.y;
+            for x in [(x0 / TILE) as i32 - 1, (x1 / TILE) as i32] {
+                let goes_on = level.supports(x, y + 1) && !level.is_solid(x, y);
+                assert!(!goes_on, "{}: floor goes on at column {x}", def.key);
+            }
+        }
+    }
+}

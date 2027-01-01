@@ -196,6 +196,7 @@ impl Game {
     /// single-level game.
     pub fn play_level(&mut self, world: usize, level: usize) {
         if let Mode::Campaign(journey) = &mut self.mode {
+            journey.progress_mut().character = self.character;
             journey.jump_to(world, level);
             self.enter_level();
         }

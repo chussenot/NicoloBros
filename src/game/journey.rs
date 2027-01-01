@@ -116,6 +116,8 @@ pub struct Journey {
     world: usize,
     node: usize,
     walk: Option<Walk>,
+    /// Where the hero was before `--level` put them elsewhere.
+    home: (usize, usize),
     /// The level last entered (an index into the world's levels).
     level: usize,
     outcome: Option<Outcome>,
@@ -127,27 +129,43 @@ pub struct Journey {
 
 impl Journey {
     /// Picks up where `progress` stands. Names it does not know (from another
-    /// version's save) are ignored: the hero then starts at the first world.
+    /// version's save) are ignored: the hero then starts at the first world. A
+    /// place no open path touches is no place to be either: back to the start
+    /// of that world.
     pub fn new(campaign: Arc<Campaign>, progress: Progress) -> Journey {
-        let world = campaign
-            .worlds
-            .iter()
-            .position(|w| w.key == progress.world)
-            .unwrap_or(0);
-        let node = node_named(&campaign.worlds[world], &progress.place);
+        let known = campaign.worlds.iter().position(|w| w.key == progress.world);
+        let world = known.unwrap_or(0);
+        let place = known.map_or("start", |_| &progress.place);
+        let node = node_named(&campaign.worlds[world], place);
         let mut journey = Journey {
             campaign,
             progress,
             world,
             node,
             walk: None,
+            home: (world, node),
             level: 0,
             outcome: None,
             opened: Vec::new(),
             map_ticks: 0,
         };
-        journey.stand_at(world, node);
+        if journey.is_stranded() {
+            journey.node = node_named(&journey.campaign.worlds[world], "start");
+        }
+        journey.home = (world, journey.node);
+        journey.stand_at(world, journey.node);
         journey
+    }
+
+    /// On a place other than the start that no open path touches.
+    fn is_stranded(&self) -> bool {
+        let map = &self.campaign.worlds[self.world].map;
+        let on_a_path = map
+            .edges()
+            .iter()
+            .enumerate()
+            .any(|(e, edge)| edge.ends.contains(&self.node) && self.is_open(e));
+        map.nodes()[self.node].kind != NodeKind::Start && !on_a_path
     }
 
     pub fn campaign(&self) -> &Campaign {
@@ -262,6 +280,11 @@ impl Journey {
 
     /// The hero has arrived at the map from a level or the title.
     pub(crate) fn open_map(&mut self) {
+        // Only `--level` leads to a place the map does not.
+        if self.is_stranded() {
+            let (world, node) = self.home;
+            self.stand_at(world, node);
+        }
         self.map_ticks = 0;
     }
 
@@ -328,6 +351,7 @@ impl Journey {
     pub(crate) fn jump_to(&mut self, world: usize, level: usize) {
         let kind = NodeKind::Level(self.campaign.worlds[world].levels[level].id.clone());
         let node = self.campaign.worlds[world].map.find(&kind).unwrap_or(0);
+        self.home = (self.world, self.node);
         self.stand_at(world, node);
         self.enter(level);
     }

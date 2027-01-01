@@ -46,7 +46,7 @@ fn main() {
     };
     if let Some(name) = &options.level {
         if Campaign::shipped().find(name).is_none() {
-            eprintln!("nicolo_bros: there is no level {name}");
+            eprintln!("nicolo_bros: there is no level {name}\n\n{}", cli::USAGE);
             std::process::exit(2);
         }
     }

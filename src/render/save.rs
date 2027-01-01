@@ -52,7 +52,7 @@ pub fn load(path: &Path) -> Option<Progress> {
             return None;
         }
     };
-    let aside = path.with_extension("toml.bad");
+    let aside = free_name(path);
     eprintln!(
         "nicolo_bros: cannot make sense of the save {}: {why}",
         path.display()
@@ -70,6 +70,16 @@ pub fn load(path: &Path) -> Option<Progress> {
             None
         }
     }
+}
+
+/// `save.toml.bad`, or `.bad2` and so on: never the name of an earlier one.
+fn free_name(path: &Path) -> PathBuf {
+    let first = path.with_extension("toml.bad");
+    let later = (2..).map(|n| path.with_extension(format!("toml.bad{n}")));
+    std::iter::once(first)
+        .chain(later)
+        .find(|p| !p.exists())
+        .expect("the numbers do not run out")
 }
 
 /// Writes `progress` to `path`, making its folder if need be.
@@ -174,12 +184,15 @@ mod tests {
         let folder = Folder::new("broken");
         let path = folder.save();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        for broken in [&b"lives = \"many\""[..], b"\xff\xfe\x00", b"lives = -3"] {
+        for (i, broken) in [&b"lives = \"many\""[..], b"\xff\xfe\x00", b"lives = -3"]
+            .into_iter()
+            .enumerate()
+        {
             std::fs::write(&path, broken).unwrap();
             assert_eq!(load(&path), Some(Progress::default()));
             assert!(!path.exists());
-            let aside = path.with_extension("toml.bad");
-            assert_eq!(std::fs::read(aside).unwrap(), broken);
+            let name = ["toml.bad", "toml.bad2", "toml.bad3"][i];
+            assert_eq!(std::fs::read(path.with_extension(name)).unwrap(), broken);
         }
     }
 

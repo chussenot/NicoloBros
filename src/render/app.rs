@@ -179,7 +179,9 @@ impl App {
             if let (_, Some(dx)) = journey.hero() {
                 self.map_facing_left = dx < 0.0;
             }
-            if let (Some(saver), true) = (&mut self.saver, screen != Screen::Playing) {
+            // Not on the title: `--new-game` may still be thought better of.
+            let saves = !matches!(screen, Screen::Title | Screen::Playing);
+            if let (Some(saver), true) = (&mut self.saver, saves) {
                 saver.keep(journey.progress());
             }
         }

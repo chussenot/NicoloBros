@@ -18,6 +18,11 @@ const PATH: Rgba = [244, 222, 168, 255];
 const PATH_RIM: Rgba = [120, 84, 52, 255];
 const PATH_SHUT: Rgba = [60, 62, 84, 90];
 
+/// The width the bars are laid out for, in pixels at 720p.
+const BAR_W: f32 = 1020.0;
+/// However small the window, the map has a size.
+const MIN_ZOOM: f32 = 0.1;
+
 /// How many of a path's `n` steps show, `secs` after it opened.
 pub fn steps_shown(n: usize, secs: f32, just_opened: bool) -> usize {
     if !just_opened {
@@ -39,11 +44,14 @@ pub fn draw(
 ) {
     let (world, index) = journey.world();
     let map = &world.map;
-    let u = ui_scale(h);
+    // The top bar's texts need this much width to stay apart.
+    let u = ui_scale(h).min(w / BAR_W);
     let (top_bar, low_bar) = ((54.0 * u).round(), (70.0 * u).round());
     // The whole map, centred between the bars.
     let (map_w, map_h) = (map.width() as f32 * TILE, map.height() as f32 * TILE);
-    let zoom = (w / map_w).min((h - top_bar - low_bar) / map_h);
+    let zoom = (w / map_w)
+        .min((h - top_bar - low_bar) / map_h)
+        .max(MIN_ZOOM);
     let view = View {
         left: -(w / zoom - map_w) * 0.5,
         top: -((h - top_bar - low_bar) / zoom - map_h) * 0.5 - top_bar / zoom,
@@ -54,11 +62,17 @@ pub fn draw(
 
     draw_ground(journey, sprites, &view, w, h);
 
+    let is_star = |node: usize| map.nodes()[node].kind == NodeKind::Level("star".to_owned());
+    let reached = |node: usize| {
+        let mut edges = map.edges().iter().enumerate();
+        edges.any(|(e, edge)| edge.ends.contains(&node) && journey.is_open(e))
+    };
     let shown_secs = journey.map_ticks() as f32 / 120.0;
     for (i, edge) in map.edges().iter().enumerate() {
         let open = journey.is_open(i);
-        // A secret path is a secret until it opens.
-        if edge.secret && !open {
+        // A secret path is a secret until it opens, and so is the star's.
+        let to_star = edge.ends.iter().any(|n| is_star(*n) && !reached(*n));
+        if (edge.secret || to_star) && !open {
             continue;
         }
         draw_path(&edge.cells, &view, PATH_SHUT, None);
@@ -74,14 +88,9 @@ pub fn draw(
         }
     }
     for (i, node) in map.nodes().iter().enumerate() {
-        let reached = map
-            .edges()
-            .iter()
-            .enumerate()
-            .any(|(e, edge)| edge.ends.contains(&i) && journey.is_open(e));
+        let (star, reached) = (is_star(i), reached(i));
         let (x, y) = centre(node.cell);
         let pictures = &sprites.map;
-        let star = node.kind == NodeKind::Level("star".to_owned());
         let sprite = match &node.kind {
             NodeKind::Start | NodeKind::Exit => &pictures.gate,
             // Nobody knows of it yet.
@@ -107,7 +116,7 @@ pub fn draw(
     for (y, bar) in [(0.0, top_bar), (h - low_bar, low_bar)] {
         draw_rectangle(0.0, y, w, bar, to_color([26, 28, 44, 235]));
     }
-    let px = (3.0 * u).round().max(1.0);
+    let px = (3.0 * u).floor().max(1.0);
     let small = (2.0 * u).round().max(1.0);
     let text_y = ((top_bar - PixelFont::height(px)) * 0.5).round();
     let title = format!("WORLD {}   {}", index + 1, world.name.to_uppercase());

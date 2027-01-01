@@ -17,7 +17,7 @@ third-party art or audio assets.
 | **Title screen** | **World map** | **The Green Meadow** |
 | ![Planks beside a wall of violet rock](docs/img/caverns.png) | ![Nico jumps over a hedgehog on snow and ice](docs/img/glacier.png) | ![The level-clear tally](docs/img/level-clear.png) |
 | **The Hollow Caverns** | **The Silent Glacier** | **Level clear** |
-| ![The beetle king, one hit from defeat](docs/img/boss-beetle.png) | ![The bat queen](docs/img/boss-bat.png) | ![The king of spines winds up to roll](docs/img/boss-spines.png) |
+| ![The beetle king, one hit from defeat](docs/img/boss-beetle.png) | ![The bat queen](docs/img/boss-bat.png) | ![The king of spines rolls at Nico](docs/img/boss-spines.png) |
 | **The beetle king** | **The bat queen** | **The king of spines** |
 
 Every image is a real frame from the release build, rendered headless under
@@ -45,7 +45,7 @@ the path to the world's star: one more life, and a shortcut to the next world.
 |---|---|
 | Lives | 3, kept from level to level. A pit, running out of time, or a hit on your last heart costs one. |
 | Hearts | 2 per life. An enemy or spikes cost one heart and give a moment of invulnerability (Nico blinks). |
-| Timer | 300 seconds, refilled every time you respawn. |
+| Timer | 300 seconds, 180 or 200 in the star levels, refilled every time you respawn. |
 | Coin | 50 points. |
 | Stomp | Land on an enemy from above: 100 points, doubling for each further stomp before you touch the ground, up to 6400. |
 | Checkpoint | Touch the flag and it rises; after losing a life you come back there. |

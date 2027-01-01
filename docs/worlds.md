@@ -54,7 +54,7 @@ rows; higher levels scroll.
 | `^` | spikes |
 | `o` | coin |
 | `P` `C` `G` | start, checkpoint, goal (one `P`, one `G`, at least one `C`) |
-| `S` | secret exit, at most one |
+| `S` | secret exit, at most one; the map then needs a `:` path from the level |
 | `w` `h` `b` `s` | monsters, below |
 | `K` `V` `Z` | bosses, below; at most one. The goal stays shut until it is beaten |
 
@@ -81,7 +81,8 @@ Three stomps each. Each has one attack, and always shows it is coming for
 | `V` | Bat queen | dives at the player, then rests on the ground | best while it rests |
 | `Z` | King of spines | rolls across the arena and back | only while it lies dazed on its back |
 
-The arena is the flat floor around the boss: walls or ledges end it.
+The arena is the flat floor around the boss: walls or ledges end it, and it must
+end within 16 tiles of the boss on each side (a test checks).
 
 ## Maps
 
@@ -124,7 +125,8 @@ connections exist nowhere else: the drawing is the data.
 The tests prove a level can be finished. They cannot say if it is fun, or too
 hard: play it.
 
-A new world is a new folder with the same files. A new monster, boss or theme
+A new world is a new folder with the same files. The world before it needs an
+exit `>` on its map: the third one, now the last, has none yet. A new monster, boss or theme
 is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
 `src/game/level.rs`; the compiler then points at each place to complete.
 
@@ -142,7 +144,7 @@ levels) is one TOML file:
 It is written when a level ends and as the hero moves on the map. Levels are
 named by folder and id (`1-meadow/2`), so renaming a world folder forgets the
 progress in it; adding levels or worlds does not. A file that makes no sense is
-renamed `save.toml.bad` and the game starts afresh.
+renamed `save.toml.bad` (or `.bad2`...) and the game starts afresh.
 
 `--save PATH` uses another file and `--new-game` starts over. Runs with
 `--start`, `--level`, `--autoplay` or `--frames` leave the usual save alone.

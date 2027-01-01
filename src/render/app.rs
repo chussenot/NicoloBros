@@ -10,7 +10,7 @@ use std::sync::Arc;
 use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::{
-    Campaign, Game, GameEvent, Input, Level, Screen, Theme, World, TICK, TILE,
+    lab, Campaign, Game, GameEvent, Input, Level, Screen, Theme, World, TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
 
@@ -86,20 +86,25 @@ impl App {
             Audio::new(AudioSettings::default())
         };
         let campaign = Arc::new(Campaign::shipped());
-        let loaded = options.save.as_deref().and_then(save::load);
-        let saver = options
-            .save
-            .clone()
+        // A lab is not in the campaign: it reads and writes no save.
+        let save = options.save.as_deref().filter(|_| options.lab.is_none());
+        let loaded = save.and_then(save::load);
+        let saver = save
             .zip(loaded.clone())
-            .map(|(path, loaded)| Saver::new(path, loaded));
+            .map(|(path, loaded)| Saver::new(path.to_owned(), loaded));
         let progress = loaded.filter(|_| !options.new_game).unwrap_or_default();
         let start = options.level.as_deref().unwrap_or("1-1");
         let start = campaign.find(start);
-        let mut game = Game::campaign(campaign, progress);
+        let lab = options.lab.as_deref().and_then(lab::find);
+        let in_lab = lab.is_some();
+        let mut game = match lab {
+            Some(level) => Game::with_level(level),
+            None => Game::campaign(campaign, progress),
+        };
         if let Some(character) = options.character {
             game.set_character(character);
         }
-        if options.map {
+        if options.map || in_lab {
             game.step(&Input {
                 start_pressed: true,
                 ..Input::default()
@@ -608,6 +613,19 @@ mod tests {
         }
         idle(&mut app, 240);
         press(&mut app, enter);
+        assert_eq!(app.game.screen(), Screen::Playing);
+    }
+
+    #[test]
+    fn a_lab_starts_at_once_and_belongs_to_no_campaign() {
+        let mut app = App::new(&Options {
+            mute: true,
+            lab: Some("momentum".into()),
+            ..Options::default()
+        });
+        assert_eq!(app.game.screen(), Screen::Playing);
+        assert!(app.game.journey().is_none(), "nothing to save");
+        idle(&mut app, 30);
         assert_eq!(app.game.screen(), Screen::Playing);
     }
 

@@ -7,6 +7,7 @@ mod dash;
 mod determinism;
 mod familiar;
 mod journey;
+mod labs;
 mod reach;
 mod replay;
 mod worlds;

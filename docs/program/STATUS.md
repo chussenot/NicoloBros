@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 1, momentum room (`openspec/changes/phase-1-momentum`). Phase 0 is done.
-- **Last result:** replay harness (`src/game/replay.rs`).
-- **Next bead:** `nb-cf8.2`, movement lab.
+- **Last result:** movement lab (`--lab momentum`) and its baseline.
+- **Next bead:** `nb-cf8.3`, the dash keeps its speed.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

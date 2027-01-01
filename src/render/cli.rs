@@ -1,7 +1,7 @@
 //! Command-line options. Parsed by hand from `std::env::args`: a handful of
 //! flags does not need a dependency.
 
-use nicolo_bros::game::Character;
+use nicolo_bros::game::{lab, Character};
 use std::path::PathBuf;
 
 /// What the player (or a headless check) asked for.
@@ -25,6 +25,8 @@ pub struct Options {
     pub map: bool,
     /// `--level W-L` (`1-2`, `3-star`): begin in this level, open or not.
     pub level: Option<String>,
+    /// `--lab NAME`: begin in this room outside the campaign.
+    pub lab: Option<String>,
     /// `--new-game`: forget the save and start over.
     pub new_game: bool,
     /// `--save PATH`: the save file to use instead of the usual one.
@@ -52,6 +54,7 @@ pub enum CliError {
     RecordNeedsFrames,
     BadCharacter(String),
     BadLevel(String),
+    BadLab(String),
 }
 
 impl std::fmt::Display for CliError {
@@ -70,6 +73,10 @@ impl std::fmt::Display for CliError {
             }
             CliError::BadLevel(value) => {
                 write!(f, "--level wants a level like 1-2 or 3-star, not {value:?}")
+            }
+            CliError::BadLab(value) => {
+                let known: Vec<_> = lab::names().collect();
+                write!(f, "--lab wants one of {}, not {value:?}", known.join(", "))
             }
             CliError::RecordNeedsFrames => {
                 write!(f, "--record needs --frames (how long to record)")
@@ -95,6 +102,7 @@ OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the first level instead of the title
     --level W-L          Begin in this level: 1-2, 3-star... (implies --start)
+    --lab NAME           Begin in a room outside the campaign: momentum
     --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
     --new-game           Forget the save and start over
@@ -106,7 +114,7 @@ OPTIONS:
     --record DIR         With --frames: save every frame and the sound there
     -h, --help           Print this help
 
-    With --start, --level, --autoplay or --frames nothing is read from the usual
+    With --start, --level, --lab, --autoplay or --frames nothing is read from the usual
     save or written to it.
 
 CONTROLS:
@@ -151,6 +159,15 @@ where
                     return Err(CliError::BadLevel(value));
                 }
                 options.level = Some(value);
+            }
+            "--lab" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--lab"))?;
+                if !lab::names().any(|name| name == value) {
+                    return Err(CliError::BadLab(value));
+                }
+                options.lab = Some(value);
             }
             "--save" => {
                 let value = inline
@@ -209,7 +226,11 @@ impl Options {
     /// Where to keep the progress: the file asked for, else the usual one,
     /// unless this run is a demo or a check that must leave it alone.
     pub fn save_path(&self, usual: Option<PathBuf>) -> Option<PathBuf> {
-        let aside = self.start || self.autoplay || self.level.is_some() || self.frames.is_some();
+        let aside = self.start
+            || self.autoplay
+            || self.level.is_some()
+            || self.lab.is_some()
+            || self.frames.is_some();
         self.save.clone().or(usual.filter(|_| !aside))
     }
 }
@@ -320,6 +341,10 @@ mod tests {
                 ..Options::default()
             },
             Options {
+                lab: Some("momentum".into()),
+                ..Options::default()
+            },
+            Options {
                 frames: Some(1),
                 ..Options::default()
             },
@@ -392,6 +417,17 @@ mod tests {
         assert_eq!(
             parse(args(&["--screenshot", "a.png"])),
             Err(CliError::ScreenshotNeedsFrames)
+        );
+        assert_eq!(
+            parse(args(&["--lab", "atlantis"])),
+            Err(CliError::BadLab("atlantis".into()))
+        );
+        assert_eq!(
+            parse(args(&["--lab", "momentum"])),
+            Ok(Command::Run(Options {
+                lab: Some("momentum".into()),
+                ..Options::default()
+            }))
         );
         assert_eq!(
             parse(args(&["--record", "a"])),

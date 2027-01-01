@@ -1,0 +1,20 @@
+//! Rooms to try one idea in, outside the campaign: no map leads to them and no
+//! save remembers them. `--lab NAME` starts one. They use the level format, so
+//! a room that works can move to `worlds/`.
+
+use super::level::Level;
+
+/// Every lab: its name on the command line, and its map.
+const LABS: [(&str, &str); 1] = [("momentum", include_str!("../../labs/momentum.txt"))];
+
+/// The labs' names.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    LABS.iter().map(|(name, _)| *name)
+}
+
+/// The lab called `name`.
+pub fn find(name: &str) -> Option<Level> {
+    let (name, map) = LABS.iter().find(|(known, _)| *known == name)?;
+    // Proved by `every_lab_is_a_valid_level`.
+    Some(Level::parse(map).unwrap_or_else(|err| panic!("labs/{name}.txt: {err}")))
+}

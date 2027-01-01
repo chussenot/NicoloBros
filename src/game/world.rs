@@ -9,6 +9,7 @@ use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Vec2};
+use super::platform::Platform;
 use super::player::{DeathCause, Player};
 use super::{Input, TICK};
 use crate::events::GameEvent;
@@ -177,6 +178,8 @@ pub struct World {
     pub(crate) hearts: u32,
     pub(crate) time_left_ticks: u32,
     tick: u64,
+    /// Ticks played since the hero last started: where the platforms are.
+    platform_clock: u32,
     pub(crate) stomp_chain: u32,
     status: WorldStatus,
     time_bonus: u32,
@@ -253,6 +256,7 @@ impl World {
             hearts: MAX_HEARTS,
             time_left_ticks: level.rules().time_secs * TICKS_PER_SEC,
             tick: 0,
+            platform_clock: 0,
             stomp_chain: 0,
             status: WorldStatus::Playing,
             time_bonus: 0,
@@ -360,6 +364,15 @@ impl World {
         self.tick
     }
 
+    /// The moving platforms, and the top-left corner of each now, in pixels.
+    pub fn platforms(&self) -> impl Iterator<Item = (&Platform, Vec2)> {
+        let at = self.platform_clock;
+        self.level
+            .platforms()
+            .iter()
+            .map(move |p| (p, p.position(at)))
+    }
+
     pub fn status(&self) -> WorldStatus {
         self.status
     }
@@ -394,6 +407,7 @@ impl World {
             hearts,
             time_left_ticks,
             tick,
+            platform_clock,
             stomp_chain,
             status,
             time_bonus,
@@ -402,7 +416,7 @@ impl World {
         let actors = (player, enemies, boss, familiar);
         let places = (coins, checkpoints, goal, secret, exit, respawn);
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
-        let clocks = (time_left_ticks, tick, status);
+        let clocks = (time_left_ticks, tick, platform_clock, status);
         write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}")
             .expect("a hasher takes everything");
         hasher.finish()
@@ -422,7 +436,8 @@ impl World {
 
         if self.player.is_dead() {
             // The world holds still during the death sequence.
-            self.player.update(&self.level, input, events);
+            self.player
+                .update(&self.level, self.platform_clock, input, events);
             if self.player.death_finished() {
                 if self.lives == 0 {
                     self.status = WorldStatus::GameOver;
@@ -440,7 +455,9 @@ impl World {
             return;
         }
 
-        self.player.update(&self.level, input, events);
+        self.player
+            .update(&self.level, self.platform_clock, input, events);
+        self.platform_clock += 1;
         if self.player.on_ground() {
             self.stomp_chain = 0;
         }
@@ -683,6 +700,7 @@ impl World {
     /// and the score stays.
     fn respawn(&mut self) {
         self.player = Player::spawn_as(self.respawn, self.player.character());
+        self.platform_clock = 0;
         self.hearts = MAX_HEARTS;
         self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));

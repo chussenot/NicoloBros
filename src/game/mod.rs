@@ -53,6 +53,7 @@
 //!   [`Familiar::facing`], [`Familiar::anim`], [`Familiar::is_ready`] (eyes).
 //! - [`World::coins`] (centre, `collected`), [`World::checkpoints`] (base,
 //!   `activated`), [`World::goal`] (base).
+//! - [`World::platforms`]: moving platforms and where they are now.
 //! - HUD: [`World::score`], [`World::coin_count`], [`World::lives`],
 //!   [`World::hearts`] / [`World::max_hearts`], [`World::time_left_secs`],
 //!   [`World::time_bonus`] (on the victory screen).
@@ -73,6 +74,7 @@ pub mod lab;
 pub mod level;
 pub mod overworld;
 pub mod physics;
+pub mod platform;
 pub mod player;
 pub mod replay;
 pub mod world;

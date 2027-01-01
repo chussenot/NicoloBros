@@ -1,7 +1,7 @@
 //! The level's tiles, culled to the view.
 
 use macroquad::prelude::draw_rectangle;
-use nicolo_bros::game::{Cell, Level, Player, Tile, TILE};
+use nicolo_bros::game::{Cell, Level, Player, Tile, World, TILE};
 
 use super::camera::View;
 use super::palette::{faded, theme_lookup, Rgba};
@@ -21,6 +21,12 @@ pub fn fill_variant(tx: i32, ty: i32) -> usize {
     let h = (tx as u32).wrapping_mul(73_856_093) ^ (ty as u32).wrapping_mul(19_349_663);
     ((h >> 3) & 1) as usize
 }
+
+/// The lamps under a moving platform's ends, in world pixels.
+const LAMP: Rgba = [255, 214, 64, 255];
+const LAMP_W: f32 = 8.0;
+const LAMP_H: f32 = 6.0;
+const LAMP_TOP: f32 = 12.0;
 
 /// How see-through a false wall is with the player in it.
 const INSIDE_ALPHA: f32 = 0.3;
@@ -47,6 +53,24 @@ pub fn draw(level: &Level, view: &View, sprites: &Sprites, inside: Option<Cell>)
             let see_through = level.tile(tx, ty) == Tile::Hidden && inside.is_some_and(near);
             let alpha = if see_through { INSIDE_ALPHA } else { 1.0 };
             draw_tile(level, view, sprites, tx, ty, alpha);
+        }
+    }
+}
+
+/// Draws the moving platforms: planks, with a light under each end to tell them
+/// from the ones that stay.
+pub fn draw_platforms(world: &World, view: &View, sprites: &Sprites) {
+    let plank = &sprites.tiles(world.level().rules().theme).one_way;
+    let white = faded([255, 255, 255, 255], 1.0);
+    for (platform, at) in world.platforms() {
+        for i in 0..platform.width() {
+            plank.draw_world(view, at.x + i as f32 * TILE, at.y, false, white);
+        }
+        let right = at.x + platform.width() as f32 * TILE - LAMP_W;
+        for x in [at.x, right] {
+            let (x0, y0) = view.to_screen(x, at.y + LAMP_TOP);
+            let (x1, y1) = view.to_screen(x + LAMP_W, at.y + LAMP_TOP + LAMP_H);
+            draw_rectangle(x0, y0, x1 - x0, y1 - y0, faded(LAMP, 1.0));
         }
     }
 }

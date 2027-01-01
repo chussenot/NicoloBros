@@ -47,3 +47,9 @@ is `AIR_DECEL`, or letting go of the direction would have been the faster way to
 A spring throws at 1150 px/s whatever the player does: 7 tiles up, against 4.5 for a
 held running jump. That opens a height no jump reaches, and a flight of about 8 tiles
 at a run. The room has a ledge 6 tiles high with two springs before it.
+
+## Moving platforms
+
+120 px/s, over half a walk: slow enough to board at a walk, fast enough that a jump
+taken with one goes further than from the ground. Position is a whole number of pixels per tick and
+a function of the clock alone, so a platform never drifts and costs the bot nothing to copy.

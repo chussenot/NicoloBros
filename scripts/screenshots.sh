@@ -30,8 +30,7 @@ boss-beetle|--autoplay --level 1-3 --frames 1000
 boss-bat|--autoplay --level 2-3 --frames 1000
 boss-spines|--autoplay --level 3-3 --frames 1200
 level-clear|--autoplay --level 1-3 --frames 1500
-dash|--autoplay --level 1-2 --character lola --frames 50
-cat|--autoplay --level 1-2 --character lola --frames 230"
+cat|--autoplay --level 1-2 --character lola --frames 62"
 
 render() {
     local name=${1%%|*} flags=${1#*|}

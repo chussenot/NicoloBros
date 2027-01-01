@@ -79,16 +79,11 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
   in reach brings back up to five coins. Its eyes glow when it is ready; it
   rests 1.5 s between errands. Details: [docs/characters.md](docs/characters.md).
 
-![Lola's cat bounds back to her while the beetle it caught falls to pieces](docs/img/cat.png)
+![Lola jumps while her cat sweeps up three coins on the ground](docs/img/cat.png)
 
 ![Lola mid-dash, with her trail](docs/img/dash.png)
 
-Regenerate the picture (release build, any display; the same command under
-`xvfb-run -a -s "-screen 0 1280x720x24"` works headless):
-
-```sh
-./target/release/nicolo_bros --mute --autoplay --character lola --frames 50 --screenshot docs/img/dash.png
-```
+(The dash picture is from an earlier build: the bot no longer dashes there.)
 
 ### Controls
 

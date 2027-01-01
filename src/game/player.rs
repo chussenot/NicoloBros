@@ -142,6 +142,9 @@ pub struct Player {
     pub(crate) dash_left: u32,
     /// Ticks after a dash before the next may start.
     pub(crate) dash_cooldown: u32,
+    /// The moving platform under the feet, by its place in the level's list.
+    /// While there, `vel` is relative to it.
+    pub(crate) riding: Option<usize>,
 }
 
 impl Player {
@@ -169,6 +172,7 @@ impl Player {
             character,
             dash_left: 0,
             dash_cooldown: 0,
+            riding: None,
         }
     }
 
@@ -203,6 +207,11 @@ impl Player {
     /// Standing on something this step.
     pub fn on_ground(&self) -> bool {
         self.on_ground
+    }
+
+    /// Standing on a moving platform.
+    pub fn is_riding(&self) -> bool {
+        self.riding.is_some()
     }
 
     /// Which character this is.
@@ -275,13 +284,21 @@ impl Player {
 
     /// One step of control and physics. Pushes [`GameEvent::Jumped`],
     /// [`GameEvent::Landed`], [`GameEvent::DashStarted`],
-    /// [`GameEvent::DashEnded`] and [`GameEvent::Sprung`].
-    pub(crate) fn update(&mut self, level: &Level, input: &Input, events: &mut Vec<GameEvent>) {
+    /// [`GameEvent::DashEnded`] and [`GameEvent::Sprung`]. `clock` is where the
+    /// platforms are before the step.
+    pub(crate) fn update(
+        &mut self,
+        level: &Level,
+        clock: u32,
+        input: &Input,
+        events: &mut Vec<GameEvent>,
+    ) {
         if self.death.is_some() {
             self.update_dead();
             return;
         }
         self.prev_bottom = self.body.bottom();
+        self.ride(level, clock);
         self.invuln = self.invuln.saturating_sub(1);
         let stunned = self.stun > 0;
         self.stun = self.stun.saturating_sub(1);
@@ -316,7 +333,8 @@ impl Player {
             }
         };
         self.skidding = false;
-        let (grip, brake) = if self.on_ground && on_ice(level, self.body) {
+        let on_tiles = self.on_ground && self.riding.is_none();
+        let (grip, brake) = if on_tiles && on_ice(level, self.body) {
             (ICE_ACCEL, ICE_BRAKE)
         } else {
             (1.0, 1.0)
@@ -401,7 +419,8 @@ impl Player {
 
         let impact = self.vel.y;
         let was_on_ground = self.on_ground;
-        let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
+        let mut hit = move_body(level, &mut self.body, &mut self.vel, TICK);
+        hit.down |= self.meet_platforms(level, clock, hit.down);
         if hit.up {
             self.jump_rising = false;
         }
@@ -441,6 +460,61 @@ impl Player {
         self.dash_cooldown = DASH_COOLDOWN_TICKS;
         let c = self.body.center();
         events.push(GameEvent::DashEnded { x: c.x, y: c.y });
+    }
+
+    /// Goes where the platform underfoot goes, as far as the tiles let it.
+    fn ride(&mut self, level: &Level, clock: u32) {
+        if !self.on_ground {
+            // Off it since the last step, by a stomp's bounce.
+            if let Some(i) = self.riding.take() {
+                self.vel.x += level.platforms()[i].motion(clock).x / TICK;
+            }
+        }
+        if let Some(platform) = self.riding.and_then(|i| level.platforms().get(i)) {
+            let mut motion = platform.motion(clock);
+            move_body(level, &mut self.body, &mut motion, 1.0);
+        }
+    }
+
+    /// Lands on a platform, stays on it or leaves it, after the step's own motion
+    /// (`landed`: onto a tile). Returns whether the hero stands on one.
+    fn meet_platforms(&mut self, level: &Level, clock: u32, landed: bool) -> bool {
+        let holds = |i: &usize| {
+            let p = &level.platforms()[*i];
+            let (before, top) = (p.position(clock).y, p.position(clock + 1).y);
+            let mut standing = self.body;
+            standing.y = top - standing.h;
+            let bottom = self.body.bottom();
+            self.prev_bottom <= before + 0.01
+                && p.spans(clock + 1, &self.body)
+                && bottom >= top
+                // A floor at the same height is the one to stand on.
+                && !(landed && bottom <= top + 0.01)
+                // Never pushed into a ceiling: it goes by instead.
+                && !overlaps_solid(level, &standing)
+        };
+        // The one underfoot first: paths may cross.
+        let on = self
+            .riding
+            .filter(holds)
+            .or_else(|| (0..level.platforms().len()).find(holds));
+        if on != self.riding {
+            let speed =
+                |i: Option<usize>| i.map_or(Vec2::ZERO, |i| level.platforms()[i].motion(clock));
+            let (left, met) = (speed(self.riding), speed(on));
+            self.vel.x += (left.x - met.x) / TICK;
+            // Up only: a sinking platform takes nothing from a jump. Stepping
+            // off onto a floor is no jump.
+            if !landed {
+                self.vel.y += left.y.min(0.0) / TICK;
+            }
+            self.riding = on;
+        }
+        if let Some(i) = on {
+            self.body.y = level.platforms()[i].position(clock + 1).y - self.body.h;
+            self.vel.y = 0.0;
+        }
+        on.is_some()
     }
 
     /// Off a spring: up at a fixed speed, a dash over, its horizontal speed kept.
@@ -503,6 +577,8 @@ impl Player {
         self.coyote = 0;
         self.jump_buffer = 0;
         self.jump_rising = false;
+        // The knockback is the whole of the speed.
+        self.riding = None;
         self.invuln = INVULN_TICKS;
         self.stun = HURT_STUN_TICKS;
     }
@@ -526,6 +602,12 @@ fn on_ice(level: &Level, body: Aabb) -> bool {
         return middle == Tile::Ice;
     }
     at(body.left()) == Tile::Ice || at(body.right()) == Tile::Ice
+}
+
+/// Some part of `body` is inside a solid tile.
+fn overlaps_solid(level: &Level, body: &Aabb) -> bool {
+    let ((c0, c1), (r0, r1)) = (body.tile_cols(), body.tile_rows());
+    (r0..=r1).any(|ty| (c0..=c1).any(|tx| level.is_solid(tx, ty)))
 }
 
 /// A spring under any part of a standing `body`.
@@ -588,7 +670,7 @@ P.......................
         }
 
         fn step(&mut self, input: Input) {
-            self.player.update(&self.level, &input, &mut self.events);
+            self.player.update(&self.level, 0, &input, &mut self.events);
         }
 
         /// Lifts the player `height` px into the air, falling, with no

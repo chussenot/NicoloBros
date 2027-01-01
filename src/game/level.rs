@@ -22,6 +22,8 @@
 //! | `s`  | hedgehog: walks; cannot be stomped |
 //! | `i`  | ice (solid, slippery) |
 //! | `~`  | spring (solid): throws up whoever touches its top |
+//! | `-`  | moving platform, one per run: glides along its row ([`super::platform`]) |
+//! | `|`  | moving platform, one per run: glides up and down |
 //! | `%`  | false wall: looks like ground, but anyone can walk through it |
 //! | `S`  | secret exit flag, its base on the bottom of this tile (at most one) |
 //! | `K`  | boss: the beetle king |
@@ -40,6 +42,7 @@ use std::fmt;
 use super::boss::BossKind;
 use super::enemy::EnemyKind;
 use super::physics::Vec2;
+use super::platform::{Axis, Platform, PLATFORM_REACH};
 
 /// The side of a square tile, in pixels.
 pub const TILE: f32 = 32.0;
@@ -228,6 +231,7 @@ pub struct Level {
     secret: Option<Cell>,
     enemies: Vec<EnemySpawn>,
     boss: Option<BossSpawn>,
+    platforms: Vec<Platform>,
     rules: Rules,
 }
 
@@ -262,6 +266,7 @@ impl Level {
         let mut secret = None;
         let mut boss = None;
         let mut enemies = Vec::new();
+        let mut platforms: Vec<Platform> = Vec::new();
 
         for (ty, row) in rows.iter().enumerate() {
             let found = row.chars().count();
@@ -330,6 +335,30 @@ impl Level {
                         enemies.push(EnemySpawn { kind, cell });
                         Tile::Air
                     }
+                    '-' | '|' => {
+                        let axis = match ch {
+                            '-' => Axis::Horizontal,
+                            _ => Axis::Vertical,
+                        };
+                        // The next cell of a run makes its platform wider.
+                        match platforms.last_mut() {
+                            Some(p)
+                                if p.axis == axis
+                                    && p.cell.y == cell.y
+                                    && p.cell.x + p.width == cell.x =>
+                            {
+                                p.width += 1
+                            }
+                            _ => platforms.push(Platform {
+                                cell,
+                                width: 1,
+                                axis,
+                                before: 0,
+                                after: 0,
+                            }),
+                        }
+                        Tile::Air
+                    }
                     other => {
                         return Err(LevelError::UnknownTile {
                             row: ty,
@@ -344,7 +373,7 @@ impl Level {
         if width == 0 {
             return Err(LevelError::Empty);
         }
-        Ok(Level {
+        let mut level = Level {
             width: width as i32,
             height: rows.len() as i32,
             tiles,
@@ -355,8 +384,32 @@ impl Level {
             secret,
             enemies,
             boss,
+            platforms: Vec::new(),
             rules: Rules::default(),
-        })
+        };
+        for p in &mut platforms {
+            p.before = level.way(p, -1);
+            p.after = level.way(p, 1);
+        }
+        level.platforms = platforms;
+        Ok(level)
+    }
+
+    /// How many tiles `platform` can go backward (-1) or forward (1) through air.
+    fn way(&self, platform: &Platform, sign: i32) -> i32 {
+        let Platform { cell, width, .. } = *platform;
+        let free = |x: i32, y: i32| {
+            (0..self.width).contains(&x)
+                && (0..self.height).contains(&y)
+                && self.tile(x, y) == Tile::Air
+        };
+        (1..=PLATFORM_REACH)
+            .take_while(|n| match platform.axis {
+                Axis::Horizontal if sign > 0 => free(cell.x + width - 1 + n, cell.y),
+                Axis::Horizontal => free(cell.x - n, cell.y),
+                Axis::Vertical => (0..width).all(|i| free(cell.x + i, cell.y + sign * n)),
+            })
+            .count() as i32
     }
 
     /// Checks what a playable level needs beyond [`Level::parse`]: a goal, at
@@ -459,6 +512,11 @@ impl Level {
 
     pub fn secret_cell(&self) -> Option<Cell> {
         self.secret
+    }
+
+    /// The moving platforms and their paths.
+    pub fn platforms(&self) -> &[Platform] {
+        &self.platforms
     }
 
     pub fn boss_spawn(&self) -> Option<BossSpawn> {

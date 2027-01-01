@@ -117,7 +117,7 @@ fn simulate(level: &Level, coins: &[Aabb], from: Spot, m: Move) -> Option<(Spot,
             jump_pressed: t == 0 && m.jump_ticks > 0,
             ..Input::default()
         };
-        p.update(level, &input, &mut events);
+        p.update(level, 0, &input, &mut events);
         let body = p.aabb();
         if touches_spikes(level, body) || body.top() > level.height_px() {
             return None;

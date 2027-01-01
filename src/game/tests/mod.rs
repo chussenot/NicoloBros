@@ -9,6 +9,7 @@ mod familiar;
 mod journey;
 mod labs;
 mod momentum;
+mod platforms;
 mod reach;
 mod replay;
 mod springs;

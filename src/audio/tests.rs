@@ -420,6 +420,7 @@ fn a_death_with_lives_left_ducks_the_music_and_keeps_it() {
 fn every_event_that_should_sound_adds_a_voice() {
     let events = [
         GameEvent::Jumped,
+        GameEvent::Sprung { x: 20.0, y: 5.0 },
         GameEvent::DashStarted {
             x: 20.0,
             y: 5.0,

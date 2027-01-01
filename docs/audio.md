@@ -179,6 +179,7 @@ A test moves everything at once and holds that nothing clicks.
 | `Landed { speed }` | `land` | silent under `LAND_MIN_SPEED` (180 px/s); 0.3 rising to 0.75 at `LAND_HEAVY_SPEED` (900 px/s) | 1.05 falling to 0.93: heavier is lower | centre | no |
 | `CoinCollected { x, .. }` | `coin` | 0.55 | 1.0 | with `x` | no |
 | `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since the player last landed, up to five steps | with `x` | no |
+| `Sprung { x, .. }` | `jump` | 0.7 | 0.7: a bigger coil | with `x` | no |
 | `DashStarted { x, .. }` | `dash` | 0.55 | 1.0 | with `x` | no |
 | `DashEnded` | none (a visual puff only) | | | | |
 | `CatSent { x, .. }` | `meow` | 0.5 | 1.0 | with `x` | no |

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::game::character::DASH_SPEED;
-use crate::game::player::{COYOTE_TICKS, JUMP_BUFFER_TICKS};
+use crate::game::player::{COYOTE_TICKS, JUMP_BUFFER_TICKS, RUN_SPEED};
 
 const RUN: Input = Input { run: true, ..RIGHT };
 
@@ -50,22 +50,29 @@ fn a_spring_throws_higher_than_a_jump_and_keeps_the_speed() {
 
 #[test]
 fn falling_onto_a_spring_does_the_same() {
-    let mut world = room(Character::Nico, 0);
-    world.player.body.y -= 150.0;
-    world.player.on_ground = false;
-    world.player.coyote = 0;
-    let floor = 13.0 * TILE;
-    let mut events = Vec::new();
-    while !events.iter().any(|e| matches!(e, GameEvent::Sprung { .. })) {
-        world.step(&Input::default(), &mut events);
-        assert!(world.tick() < 120, "reaches the spring");
+    for character in Character::ALL {
+        let mut world = room(character, 4);
+        world.player.body.y -= 200.0;
+        world.player.on_ground = false;
+        world.player.coyote = 0;
+        world.player.vel.x = RUN_SPEED;
+        let floor = 13.0 * TILE;
+        let mut events = Vec::new();
+        // In the middle of a chain of stomps.
+        world.stomp_chain = 2;
+        while !events.iter().any(|e| matches!(e, GameEvent::Sprung { .. })) {
+            assert!(!world.player().on_ground(), "comes down on the spring");
+            world.step(&RUN, &mut events);
+        }
+        assert_eq!(world.player().velocity().x, RUN_SPEED);
+        let landed = |e: &GameEvent| matches!(e, GameEvent::Landed { .. });
+        assert!(!events.iter().any(landed), "a launch is not a landing");
+        assert_eq!(world.stomp_chain, 2, "the chain goes on");
+        while world.player().velocity().y < 0.0 {
+            world.step(&RUN, &mut events);
+        }
+        assert!(floor - world.player().feet().y > 200.0);
     }
-    let landed = |e: &GameEvent| matches!(e, GameEvent::Landed { .. });
-    assert!(!events.iter().any(landed), "a launch is not a landing");
-    while world.player().velocity().y < 0.0 {
-        world.step(&Input::default(), &mut events);
-    }
-    assert!(floor - world.player().feet().y > 200.0);
 }
 
 #[test]
@@ -78,6 +85,13 @@ fn a_dash_onto_a_spring_ends_and_keeps_its_speed() {
     let (rise, _, after) = launch(room(Character::Lola, 2), |_| dash);
     assert!(rise > 200.0, "{rise}");
     assert_eq!(after, DASH_SPEED);
+    // Jump pressed with the dash: it waits for its end, which is the launch.
+    let eager = |_| Input {
+        jump: true,
+        jump_pressed: true,
+        ..dash
+    };
+    assert_eq!(launch(room(Character::Lola, 2), eager).0, rise);
 }
 
 #[test]

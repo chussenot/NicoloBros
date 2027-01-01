@@ -9,8 +9,9 @@ other tile.
 
 ### Requirement: Springs
 A spring SHALL throw up any hero who touches its top, at a fixed speed, and SHALL end a
-dash that does so without taking its horizontal speed. A jump pressed just before or just
-after SHALL NOT lower the launch.
+dash that does so without taking its horizontal speed. A jump pressed in the air or during
+a dash just before, or at any time just after, SHALL NOT lower the launch. A jump taken
+from the ground before the spring is a jump. A launch SHALL NOT end a chain of stomps.
 
 #### Scenario: Land on a spring
 - **WHEN** a hero falls onto a spring
@@ -21,7 +22,8 @@ after SHALL NOT lower the launch.
 - **THEN** the dash ends and she leaves it upward at the dash's horizontal speed
 
 #### Scenario: Late jump press
-- **WHEN** jump is pressed within the coyote time or the jump buffer around a launch
+- **WHEN** jump is pressed in the air or in a dash within the jump buffer before a launch,
+  or within the coyote time after it
 - **THEN** the hero rises exactly as high as without the press
 
 ### Requirement: Moving platforms

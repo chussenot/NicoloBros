@@ -624,6 +624,7 @@ fn whatever_lola_does_in_level_1_it_rests_on_floor_and_outside_walls() {
     let mut bot = crate::game::autopilot::Autopilot::default();
     let mut seed = 0x9E37_79B9u32;
     let mut scramble = NONE;
+    let mut runs = 0;
     for t in 0..60_000u32 {
         if t % 24 == 0 {
             seed ^= seed << 13;
@@ -648,7 +649,12 @@ fn whatever_lola_does_in_level_1_it_rests_on_floor_and_outside_walls() {
         };
         game.step(&input);
         if game.screen() != Screen::Playing {
-            break;
+            // Over or won: back to the title and into another run.
+            runs += 1;
+            game.step(&press_start());
+            game.step(&press_start());
+            bot = crate::game::autopilot::Autopilot::default();
+            continue;
         }
         let cat = cat(&game);
         if cat.anim() == FamiliarAnim::Sit && !cat.is_gone() {
@@ -656,4 +662,5 @@ fn whatever_lola_does_in_level_1_it_rests_on_floor_and_outside_walls() {
             assert!(!in_a_wall(&game), "tick {t}: in a wall at {:?}", cat.feet());
         }
     }
+    assert!(runs > 0, "some runs end and start over");
 }

@@ -8,6 +8,7 @@ mod determinism;
 mod familiar;
 mod journey;
 mod reach;
+mod replay;
 mod worlds;
 
 use super::*;

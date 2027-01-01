@@ -73,6 +73,7 @@ pub mod level;
 pub mod overworld;
 pub mod physics;
 pub mod player;
+pub mod replay;
 pub mod world;
 
 #[cfg(test)]

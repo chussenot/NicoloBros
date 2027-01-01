@@ -5,24 +5,28 @@ use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::replay::{first_difference, Recording};
 
-/// The bot's run of level 1-1 as `character`.
-fn bot_run(character: Character) -> Recording {
+/// The bot's run of level 1-1 as `character`, and the hashes it had live.
+fn bot_run(character: Character) -> (Recording, Vec<u64>) {
     let campaign = Campaign::shipped();
     let level = Arc::clone(&campaign.worlds[0].levels[0].level);
     let mut recording = Recording::new(level, character, Carry::default());
     let mut bot = Autopilot::default();
+    let mut live = Vec::new();
     let world = recording.record(120 * 120, |world| {
+        live.push(world.state_hash());
         (world.status() == WorldStatus::Playing).then(|| bot.input(world))
     });
     assert_eq!(world.status(), WorldStatus::Complete);
-    recording
+    // The first is from before any input.
+    live.remove(0);
+    (recording, live)
 }
 
 #[test]
 fn a_recorded_run_replays_into_the_same_states() {
     for character in Character::ALL {
-        let recording = bot_run(character);
-        let (first, second) = (recording.hashes(), recording.hashes());
+        let (recording, first) = bot_run(character);
+        let second = recording.hashes();
         assert!(first.len() > 1000, "a whole level: {}", first.len());
         assert_eq!(first_difference(&first, &second), None);
         // The hash moves with the world: the clock alone changes it.
@@ -32,7 +36,7 @@ fn a_recorded_run_replays_into_the_same_states() {
 
 #[test]
 fn a_changed_input_is_found_at_its_tick() {
-    let recording = bot_run(Character::Nico);
+    let (recording, _) = bot_run(Character::Nico);
     let mut changed = recording.clone();
     let at = 300;
     changed.inputs[at].left = true;
@@ -44,7 +48,7 @@ fn a_changed_input_is_found_at_its_tick() {
 
 #[test]
 fn a_change_without_effect_is_no_difference() {
-    let recording = bot_run(Character::Nico);
+    let (recording, _) = bot_run(Character::Nico);
     let mut changed = recording.clone();
     for input in &mut changed.inputs {
         input.dash_pressed = true;

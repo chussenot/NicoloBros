@@ -28,7 +28,8 @@ tick, and replayed into the same states.
 - **THEN** every hash is the same
 
 ### Requirement: The hash covers the whole state
-The hash SHALL depend on every field of the world that a step reads or writes, and
+The hash SHALL depend on every field of the world that a step writes, and the level SHALL
+be part of the recording;
 adding a field to the world without deciding how it is hashed SHALL NOT compile.
 
 #### Scenario: A hidden field

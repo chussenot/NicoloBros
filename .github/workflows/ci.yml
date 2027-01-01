@@ -1,0 +1,78 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The default ref is the merge of the PR into main: that is what is tested.
+      - uses: actions/checkout@v7
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  # Rules the agent cannot relax by itself: a PR that breaks one waits for a human.
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Guardrails
+        run: |
+          set -euo pipefail
+          fail=0
+          say() { echo "::error::$*"; fail=1; }
+          protected=$(git diff --name-only HEAD^1 HEAD -- .github .claude/settings.json docs/program/PROGRAM.md)
+          [ -z "$protected" ] || say "protected files changed: $(echo $protected)"
+          deleted=$(git diff --name-only --no-renames --diff-filter=D HEAD^1 HEAD -- worlds)
+          [ -z "$deleted" ] || say "campaign files deleted: $(echo $deleted)"
+          count() { { git grep -hE "$1" "$2" -- '*.rs' || true; } | wc -l; }
+          [ "$(count '#\[test\]' HEAD)" -ge "$(count '#\[test\]' HEAD^1)" ] || say "fewer tests than on main"
+          [ "$(count '#\[ignore' HEAD)" -le "$(count '#\[ignore' HEAD^1)" ] || say "a test was ignored"
+          exit $fail
+
+  merge:
+    needs: [gate, guard]
+    # Kill switch: repository variable AUTOMERGE=off.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.AUTOMERGE != 'off'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge unless draft or held
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Read now, not from the event: the label may have come since.
+          held=$(gh api "$PR" --jq '.draft or any(.labels[]; .name == "hold")')
+          if [ "$held" = true ]; then echo "Draft or held: not merged."; exit 0; fi
+          # `sha` refuses the merge if the branch moved after these checks.
+          gh api -X PUT "$PR/merge" -f merge_method=merge -f sha="$SHA"

@@ -10,7 +10,7 @@ use super::familiar::Familiar;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Vec2};
 use super::platform::Platform;
-use super::player::{DeathCause, Player};
+use super::player::{under_feet, DeathCause, Player};
 use super::{Input, TICK};
 use crate::events::GameEvent;
 
@@ -377,6 +377,11 @@ impl World {
             .map(move |p| (p, p.position(at)))
     }
 
+    /// How many cracked blocks are broken.
+    pub fn blocks_broken(&self) -> usize {
+        self.broken.len()
+    }
+
     pub fn status(&self) -> WorldStatus {
         self.status
     }
@@ -489,10 +494,10 @@ impl World {
 
     /// Breaks the cracked blocks a slam came down on.
     fn break_blocks(&mut self, events: &mut Vec<GameEvent>) {
-        if !self.player.slam_hit {
+        let Some(at) = self.player.slam_hit else {
             return;
-        }
-        for cell in self.player.under_feet() {
+        };
+        for cell in under_feet(at) {
             if self.level.tile(cell.x, cell.y) == Tile::Cracked {
                 Arc::make_mut(&mut self.level).break_block(cell);
                 self.broken.push(cell);

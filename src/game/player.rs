@@ -157,8 +157,8 @@ pub struct Player {
     pub(crate) heavy_landing: bool,
     /// Nico is slamming down.
     pub(crate) slamming: bool,
-    /// The slam came down on something on this step.
-    pub(crate) slam_hit: bool,
+    /// Where the slam came down on something on this step.
+    pub(crate) slam_hit: Option<Aabb>,
 }
 
 /// A wall touched in the air.
@@ -203,7 +203,7 @@ impl Player {
             rebounded: [false; 2],
             heavy_landing: false,
             slamming: false,
-            slam_hit: false,
+            slam_hit: None,
         }
     }
 
@@ -344,7 +344,7 @@ impl Player {
             self.update_dead();
             return;
         }
-        self.slam_hit = false;
+        self.slam_hit = None;
         self.prev_bottom = self.body.bottom();
         self.ride(level, clock);
         self.invuln = self.invuln.saturating_sub(1);
@@ -518,8 +518,13 @@ impl Player {
             }
         }
         if self.slamming && self.on_ground {
-            self.slam_hit = true;
-            if self.breaks_through(level) {
+            // At a run he slides a little on: what he met first is what he hit.
+            let at = Aabb {
+                x: hit.down_x.unwrap_or(self.body.x),
+                ..self.body
+            };
+            self.slam_hit = Some(at);
+            if self.riding.is_none() && breaks_through(level, at) {
                 // The world takes the blocks away: nothing stopped him.
                 self.on_ground = false;
                 self.vel.y = SLAM_SPEED;
@@ -609,21 +614,6 @@ impl Player {
             x: self.body.center_x() + wall.side.sign() * self.body.w * 0.5,
             y: self.body.center_y(),
         });
-    }
-
-    /// Only cracked blocks are under the feet.
-    fn breaks_through(&self, level: &Level) -> bool {
-        self.riding.is_none()
-            && self
-                .under_feet()
-                .all(|c| level.tile(c.x, c.y) == Tile::Cracked || !level.supports(c.x, c.y))
-    }
-
-    /// The cells right under a standing hero.
-    pub(crate) fn under_feet(&self) -> impl Iterator<Item = Cell> {
-        let (c0, c1) = self.body.tile_cols();
-        let row = tile_coord(self.body.bottom() + 1.0);
-        (c0..=c1).map(move |col| Cell::new(col, row))
     }
 
     /// Goes where the platform underfoot goes, as far as the tiles let it.
@@ -774,6 +764,22 @@ fn on_ice(level: &Level, body: Aabb) -> bool {
         return middle == Tile::Ice;
     }
     at(body.left()) == Tile::Ice || at(body.right()) == Tile::Ice
+}
+
+/// The cells right under a standing `body`.
+pub(crate) fn under_feet(body: Aabb) -> impl Iterator<Item = Cell> {
+    let (c0, c1) = body.tile_cols();
+    let row = tile_coord(body.bottom() + 1.0);
+    (c0..=c1).map(move |col| Cell::new(col, row))
+}
+
+/// Cracked blocks, and nothing else, hold `body` up.
+fn breaks_through(level: &Level, body: Aabb) -> bool {
+    let mut holding = under_feet(body)
+        .map(|c| level.tile(c.x, c.y))
+        .filter(|tile| tile.supports())
+        .peekable();
+    holding.peek().is_some() && holding.all(|tile| tile == Tile::Cracked)
 }
 
 /// Some part of `body` is inside a solid tile.

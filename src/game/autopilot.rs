@@ -360,7 +360,7 @@ fn left(world: &World, field: &Field, hearts: u32) -> f32 {
 }
 
 /// Two results this alike are one: only the first is followed up.
-fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, u32) {
+fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, u32, usize) {
     let player = world.player();
     let (c, v) = (player.center(), player.velocity());
     let fighting = world.boss().is_some_and(|b| b.is_fighting());
@@ -373,6 +373,8 @@ fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, 
         // Waiting is a move too: enemies go by meanwhile.
         ticks / if fighting { 48 } else { 96 },
         world.hearts(),
+        // A way may have opened.
+        world.blocks_broken(),
     )
 }
 

@@ -4,7 +4,7 @@
 use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::character::SLAM_SPEED;
-use crate::game::player::{Player, INVULN_TICKS, RUN_SPEED};
+use crate::game::player::{Player, INVULN_TICKS, RUN_SPEED, SPRING_SPEED};
 
 const NOTHING: Input = Input {
     right: false,
@@ -78,8 +78,11 @@ fn a_slam_goes_through_a_cracked_block() {
         Tile::Cracked,
         "its neighbour stays"
     );
-    let landings = |e: &&GameEvent| matches!(e, GameEvent::Landed { .. });
-    assert_eq!(events.iter().filter(landings).count(), 1, "one slam");
+    let landings: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, GameEvent::Landed { .. }))
+        .collect();
+    assert_eq!(landings, [&GameEvent::Landed { speed: SLAM_SPEED }]);
     assert!(!world.player().is_slamming());
     assert_ne!(world.state_hash(), before);
 }
@@ -95,6 +98,53 @@ fn between_two_cracked_blocks_both_break_and_ground_stops_it() {
     lift(&mut edge, 2.5, 5.0, 60.0);
     assert_eq!(broken(&fall(&mut edge, SLAM)), 1);
     assert_eq!(edge.player().feet().y, 5.0 * TILE, "half of it was ground");
+}
+
+#[test]
+fn at_a_run_the_edge_he_comes_down_on_is_the_one_he_hits() {
+    // The last pixel of something, then a drop: he slides over it as he lands.
+    let over = |tile: &str| {
+        let map = format!(
+            "{}P...........\n{tile}...........\n{}{}",
+            "............\n".repeat(5),
+            "............\n".repeat(3),
+            "############"
+        );
+        let mut world = world(&map, Character::Nico);
+        lift(&mut world, 0.0, 6.0, 20.0);
+        world.player.body.x = TILE - 7.0;
+        world.player.vel.x = RUN_SPEED;
+        let run = Input { run: true, ..RIGHT };
+        let mut events = step(
+            &mut world,
+            Input {
+                slam_pressed: true,
+                ..run
+            },
+        );
+        while world.player().slam_hit.is_none() {
+            assert!(world.player().aabb().left() < TILE, "missed it");
+            events.extend(step(&mut world, run));
+        }
+        assert!(world.player().aabb().left() > TILE, "slid past it");
+        (broken(&events), world.player().on_ground())
+    };
+    assert_eq!(over("#"), (0, true), "landed, like any fall");
+    assert_eq!(over("X"), (1, false), "broke it and went on");
+}
+
+#[test]
+fn a_spring_ends_a_slam() {
+    let map = ATTIC.replace("###XXXX#####", "###~~~~#####");
+    let mut world = world(&map, Character::Nico);
+    lift(&mut world, 4.0, 5.0, 90.0);
+    let mut events = step(&mut world, SLAM);
+    while world.player().velocity().y > 0.0 {
+        events.extend(step(&mut world, NOTHING));
+    }
+    assert!(matches!(events.last(), Some(GameEvent::Sprung { .. })));
+    assert!(!world.player().is_slamming());
+    assert_eq!(world.player().velocity().y, -SPRING_SPEED);
 }
 
 #[test]

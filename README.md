@@ -66,6 +66,9 @@ higher. Running jumps go a little higher than standing ones. Hold jump as you
 stomp an enemy to bounce higher. A jump still works for a moment after you walk
 off a ledge, and a jump pressed just before landing happens when you land.
 
+Lola jumps off walls: once on each side before she lands. Nico, pressing jump just
+as he comes down from a full jump, bounces higher.
+
 Hedgehogs cannot be stomped: jump over them, or send Lola's cat. Ice is
 slippery: turn early.
 

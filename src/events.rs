@@ -19,6 +19,10 @@ pub enum GameEvent {
     /// The player touched down after being airborne. `speed` is the downward
     /// speed at impact in px/s, so a long fall can sound and look heavier.
     Landed { speed: f32 },
+    /// Lola jumped off a wall. (`x`, `y`) is where she touched it.
+    Rebounded { x: f32, y: f32 },
+    /// Nico turned a heavy landing into a high jump. (`x`, `y`) is his feet.
+    Bounced { x: f32, y: f32 },
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
     /// A coin was picked up.

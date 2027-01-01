@@ -237,6 +237,12 @@ impl Director {
                 self.jumps = self.jumps.wrapping_add(1);
                 out.push(play(Cue::Jump, JUMP_GAIN, 0.0, pitch, 0.0));
             }
+            GameEvent::Rebounded { x, .. } => {
+                out.push(play(Cue::Jump, JUMP_GAIN, self.pan(x), 1.2, 0.0))
+            }
+            GameEvent::Bounced { x, .. } => {
+                out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.85, 0.0))
+            }
             // A jump, lower and louder: the same spring in the step, a bigger coil.
             GameEvent::Sprung { x, .. } => {
                 out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.7, 0.0))

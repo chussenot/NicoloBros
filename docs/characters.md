@@ -5,7 +5,8 @@ Two playable characters. Code: `src/game/character.rs`.
 | | Nico | Lola |
 |---|---|---|
 | Look | the original hero | recolour of Nico, same sprites, same size |
-| Walk / run / jump | as tuned in `src/game/player.rs` | identical, no differences |
+| Walk / run / jump | as tuned in `src/game/player.rs` | identical |
+| In the air | bounce | wall rebound, dash |
 | Ability | none | dash, and a cat |
 
 **Lola** is Nico's sister: same box (22x30 px), same feel, a different palette
@@ -48,6 +49,26 @@ Rules, in step order:
 - Not invulnerable while dashing: enemies and spikes hurt as usual. A dash is
   flat, so it cannot stomp.
 - Paused / other screens: no step runs, so nothing changes.
+
+## The wall rebound (Lola only)
+
+Jump in the air against a wall: up at `REBOUND_SPEED` = 640 px/s (3 tiles with jump
+held), and away at a run, or at the speed she met the wall with if that was higher.
+A dash into a wall comes back as a dash's speed.
+
+- The wall counts for `REBOUND_TICKS` = 12 ticks after she leaves it, and her speed for
+  as long after she meets it. A jump pressed just before the wall counts too, like one
+  pressed before landing.
+- Once off a wall on her left and once off a wall on her right, until she stands, stomps
+  or takes a spring: two facing walls give two rebounds, and no wall can be climbed.
+- Emits `GameEvent::Rebounded`, not `Jumped`.
+
+## The bounce (Nico only)
+
+Jump pressed just before a heavy landing (`BOUNCE_MIN_IMPACT` = 780 px/s, the fall from
+a full jump): a jump of 5.4 tiles instead of 4, 6 at a run. The height does not depend on the
+fall, so bounces chain without growing. Pressed later than the tick after the landing it is a plain jump.
+Emits `GameEvent::Bounced`, not `Jumped`.
 
 ## The cat (Lola only)
 

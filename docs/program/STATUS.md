@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 1, momentum room (`openspec/changes/phase-1-momentum`). Phase 0 is done.
-- **Last result:** moving platforms (`-`, `|`).
-- **Next bead:** `nb-cf8.6`, wall rebound and bounce.
+- **Last result:** wall rebound (Lola) and bounce (Nico).
+- **Next bead:** `nb-cf8.7`, gate 1.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

@@ -30,8 +30,8 @@ and once off a wall on her right until she stands on something, stomps, or takes
 - **THEN** nothing happens beyond the normal jump buffer
 
 ### Requirement: Nico's bounce
-Nico SHALL jump higher when a jump pressed in the buffer window is taken on a heavy
-landing, and the gain SHALL NOT grow from one bounce to the next.
+Nico SHALL jump higher when a jump pressed in the buffer window, or on the tick after
+the landing, is taken on a heavy landing, and the gain SHALL NOT grow from one bounce to the next.
 
 #### Scenario: Timed press
 - **WHEN** Nico lands from a full jump with a jump buffered

@@ -1,6 +1,9 @@
 //! One play session in a level: the player, enemies, pickups, score, lives
 //! and the rules that tie them together.
 
+use std::sync::Arc;
+
+use super::boss::{Boss, BossState};
 use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
@@ -15,10 +18,10 @@ pub const START_LIVES: u32 = 3;
 /// Hearts per life: a hit with more than one left costs a heart, a hit on the
 /// last one costs the life.
 pub const MAX_HEARTS: u32 = 2;
-/// The level timer, in seconds. Refilled on every respawn.
+/// The level timer, in seconds, unless the level's rules say otherwise.
+/// Refilled on every respawn.
 pub const TIME_LIMIT_SECS: u32 = 300;
 const TICKS_PER_SEC: u32 = 120;
-const TIME_LIMIT_TICKS: u32 = TIME_LIMIT_SECS * TICKS_PER_SEC;
 /// Points per coin.
 pub const COIN_SCORE: u32 = 50;
 /// Points for the first stomp before landing; each further stomp in the same
@@ -27,6 +30,8 @@ pub const STOMP_SCORE: u32 = 100;
 pub const STOMP_SCORE_MAX: u32 = 6400;
 /// Points for an enemy the cat defeats: flat, and outside the stomp chain.
 pub const CAT_SCORE: u32 = 100;
+/// Points for beating a boss.
+pub const BOSS_SCORE: u32 = 5000;
 /// Points per whole second left on the timer at the goal.
 pub const TIME_BONUS_PER_SEC: u32 = 10;
 
@@ -116,6 +121,31 @@ impl Goal {
     }
 }
 
+/// Which way out of the level was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Exit {
+    Goal,
+    Secret,
+}
+
+/// What a player brings into a level, and takes out of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Carry {
+    pub lives: u32,
+    pub score: u32,
+    pub coins: u32,
+}
+
+impl Default for Carry {
+    fn default() -> Self {
+        Self {
+            lives: START_LIVES,
+            score: 0,
+            coins: 0,
+        }
+    }
+}
+
 /// Whether the session is still going.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WorldStatus {
@@ -126,17 +156,20 @@ pub enum WorldStatus {
     GameOver,
 }
 
-/// One play session: a fresh one per run, from the title screen.
+/// One play session in one level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
-    level: Level,
+    level: Arc<Level>,
     pub(crate) player: Player,
     pub(crate) enemies: Vec<Enemy>,
+    pub(crate) boss: Option<Boss>,
     /// Lola's cat.
     familiar: Option<Familiar>,
     coins: Vec<Coin>,
     checkpoints: Vec<Checkpoint>,
     goal: Option<Goal>,
+    secret: Option<Goal>,
+    exit: Option<Exit>,
     respawn: Vec2,
     score: u32,
     coin_count: u32,
@@ -182,12 +215,18 @@ impl World {
 
     /// Like [`World::new`], playing as `character` (kept through respawns).
     pub fn with_character(level: Level, character: Character) -> World {
+        World::enter(Arc::new(level), character, Carry::default())
+    }
+
+    /// Enters `level` as `character`, with what they bring from the last one.
+    pub fn enter(level: Arc<Level>, character: Character, carry: Carry) -> World {
         let respawn = level.player_start().floor();
         let player = Player::spawn_as(respawn, character);
         World {
             familiar: familiar_of(&player, &level),
             player,
             enemies: spawn_enemies(&level),
+            boss: level.boss_spawn().map(|s| Boss::spawn(s, &level)),
             coins: level
                 .coin_cells()
                 .iter()
@@ -205,12 +244,14 @@ impl World {
                 })
                 .collect(),
             goal: level.goal_cell().map(|c| Goal { base: c.floor() }),
+            secret: level.secret_cell().map(|c| Goal { base: c.floor() }),
+            exit: None,
             respawn,
-            score: 0,
-            coin_count: 0,
-            lives: START_LIVES,
+            score: carry.score,
+            coin_count: carry.coins,
+            lives: carry.lives,
             hearts: MAX_HEARTS,
-            time_left_ticks: TIME_LIMIT_TICKS,
+            time_left_ticks: level.rules().time_secs * TICKS_PER_SEC,
             tick: 0,
             stomp_chain: 0,
             status: WorldStatus::Playing,
@@ -231,6 +272,35 @@ impl World {
     /// Live enemies, including squashed ones still on screen.
     pub fn enemies(&self) -> &[Enemy] {
         &self.enemies
+    }
+
+    /// The level's boss, also while it is going down; `None` once it is gone.
+    pub fn boss(&self) -> Option<&Boss> {
+        self.boss.as_ref()
+    }
+
+    /// The goal can be taken: there is no boss left to beat.
+    pub fn goal_is_open(&self) -> bool {
+        self.boss.as_ref().is_none_or(Boss::is_defeated)
+    }
+
+    /// The secret exit, if the level has one.
+    pub fn secret_exit(&self) -> Option<&Goal> {
+        self.secret.as_ref()
+    }
+
+    /// How the level was left; `None` until it is complete.
+    pub fn exit(&self) -> Option<Exit> {
+        self.exit
+    }
+
+    /// What the player takes to the next level.
+    pub fn carry(&self) -> Carry {
+        Carry {
+            lives: self.lives,
+            score: self.score,
+            coins: self.coin_count,
+        }
     }
 
     /// Lola's cat; `None` for a character without one.
@@ -339,6 +409,7 @@ impl World {
         let target = self.player.center();
         let level = &self.level;
         self.enemies.retain_mut(|e| e.update(level, target));
+        self.update_boss(target, events);
 
         self.update_familiar(input, events);
         self.collect_coins(events);
@@ -348,6 +419,7 @@ impl World {
         }
         self.touch_spikes(events);
         self.touch_enemies(input, events);
+        self.touch_boss(input, events);
         if self.player.aabb().top() > self.level.height_px() {
             self.kill(DeathCause::Pit, events);
         }
@@ -422,12 +494,16 @@ impl World {
     }
 
     fn touch_goal(&mut self, events: &mut Vec<GameEvent>) -> bool {
-        let Some(goal) = self.goal else {
+        let body = self.player.aabb();
+        let at = |goal: &Option<Goal>| goal.is_some_and(|g| body.overlaps(&g.aabb()));
+        let exit = if at(&self.secret) {
+            Exit::Secret
+        } else if at(&self.goal) && self.goal_is_open() {
+            Exit::Goal
+        } else {
             return false;
         };
-        if !self.player.aabb().overlaps(&goal.aabb()) {
-            return false;
-        }
+        self.exit = Some(exit);
         self.time_bonus = self.time_left_secs() * TIME_BONUS_PER_SEC;
         self.score += self.time_bonus;
         self.status = WorldStatus::Complete;
@@ -470,7 +546,8 @@ impl World {
                 continue;
             }
             let before = enemy.prev_aabb();
-            if descending && feet_before <= before.top() + before.h * 0.5 {
+            let above = descending && feet_before <= before.top() + before.h * 0.5;
+            if above && enemy.kind().stompable() {
                 enemy.squash();
                 self.stomp_chain += 1;
                 let points = (STOMP_SCORE << (self.stomp_chain - 1).min(6)).min(STOMP_SCORE_MAX);
@@ -489,6 +566,45 @@ impl World {
             self.player.bounce(input.jump);
         } else if let Some(x) = hurt_by {
             self.hurt(x, events);
+        }
+    }
+
+    fn update_boss(&mut self, target: Vec2, events: &mut Vec<GameEvent>) {
+        let Some(boss) = self.boss.as_mut() else {
+            return;
+        };
+        if boss.update(target) {
+            let c = boss.aabb().center();
+            events.push(GameEvent::BossWoke { x: c.x, y: c.y });
+        }
+        if boss.state() == (BossState::Defeated { ticks: 0 }) {
+            self.boss = None;
+        }
+    }
+
+    fn touch_boss(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        let Some(boss) = self.boss.as_mut() else {
+            return;
+        };
+        let body = self.player.aabb();
+        if self.player.is_dead() || !body.overlaps(&boss.aabb()) {
+            return;
+        }
+        let before = boss.prev_aabb();
+        let above =
+            self.player.is_descending() && self.player.prev_bottom <= before.top() + before.h * 0.5;
+        if above && boss.can_be_stomped() {
+            let c = boss.aabb().center();
+            let (x, y) = (c.x, c.y);
+            if boss.hit() {
+                self.score += BOSS_SCORE;
+                events.push(GameEvent::BossDefeated { x, y });
+            } else {
+                events.push(GameEvent::BossHit { x, y });
+            }
+            self.player.bounce(input.jump);
+        } else if let Some(harm) = boss.harm_box().filter(|b| body.overlaps(b)) {
+            self.hurt(harm.center_x(), events);
         }
     }
 
@@ -529,7 +645,8 @@ impl World {
     fn respawn(&mut self) {
         self.player = Player::spawn_as(self.respawn, self.player.character());
         self.hearts = MAX_HEARTS;
-        self.time_left_ticks = TIME_LIMIT_TICKS;
+        self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
+        self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));
         self.stomp_chain = 0;
         self.enemies = spawn_enemies(&self.level);
         self.familiar = familiar_of(&self.player, &self.level);
@@ -582,6 +699,9 @@ mod tests {
         run: false,
         start_pressed: false,
         pause_pressed: false,
+        up: false,
+        down: false,
+        back_pressed: false,
         dash_pressed: false,
         familiar_pressed: false,
     };

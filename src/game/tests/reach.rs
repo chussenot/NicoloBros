@@ -142,14 +142,14 @@ fn simulate(level: &Level, coins: &[Aabb], from: Spot, m: Move) -> Option<(Spot,
     None
 }
 
-struct Graph {
-    reached: HashSet<Spot>,
+pub(super) struct Graph {
+    pub(super) reached: HashSet<Spot>,
     edges: HashMap<Spot, Vec<Spot>>,
     /// Coins (indices into the level's coin list) some surviving move touches.
-    coins: HashSet<usize>,
+    pub(super) coins: HashSet<usize>,
 }
 
-fn explore(level: &Level, start: Spot) -> Graph {
+pub(super) fn explore(level: &Level, start: Spot) -> Graph {
     let moves = moves();
     let coin_boxes: Vec<Aabb> = World::new(level.clone())
         .coins()
@@ -182,7 +182,7 @@ fn explore(level: &Level, start: Spot) -> Graph {
 }
 
 /// Spots from which `target` can be reached, following `edges` backwards.
-fn can_reach(graph: &Graph, target: Spot) -> HashSet<Spot> {
+pub(super) fn can_reach(graph: &Graph, target: Spot) -> HashSet<Spot> {
     let mut back: HashMap<Spot, Vec<Spot>> = HashMap::new();
     for (from, tos) in &graph.edges {
         for to in tos {

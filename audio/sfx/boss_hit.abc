@@ -1,0 +1,21 @@
+X:1
+T:boss_hit
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=600
+K:C
+% BOSS HIT: the stomp's squelch grown big. A noise crunch over a drum that
+% drops an octave, then a low pulse that wobbles down a fourth: it felt that.
+% About 0.35 s. The director slows it down for the growl of a waking boss.
+%%hold on
+%%bandlimit on
+%%instrument crunch wave=noise amp=52 attack=0 decay=90 sustain=0 release=40 gate=100 noise=long pitch=8 pitch_time=60 fx=0
+%%instrument drum wave=triangle amp=80 attack=0 decay=130 sustain=0 release=50 gate=100 pitch=14 pitch_time=80 fx=0
+%%instrument wobble wave=pulse amp=40 duty=25 attack=0 decay=80 sustain=30 release=40 gate=90 fx=0
+V:crunch instrument=crunch
+| C,4 z12 |
+V:drum instrument=drum
+| C,6 z10 |
+V:wobble instrument=wobble
+| z3 G,2 E,2 D,4 z5 |

@@ -1,191 +1,392 @@
-//! A simple bot that plays a level through [`Input`] alone, the way a person
-//! would: it sees only what a player sees (tiles, enemies, its own state).
+//! A bot that plays any level through [`Input`] alone.
 //!
-//! It follows a few reflexes: walk right; jump at a gap, a wall, spikes or an
-//! enemy just ahead; hold jump until the top of the jump; stand still while
-//! a hopper ahead is winding up or in the air, and leap at one that has just
-//! landed; never leap at an enemy when the jump would come down in a pit or
-//! on spikes (back off instead); before jumping a gap or spikes, wait (a few
-//! seconds at most) for a walker to leave the landing zone. It never runs
-//! and never steers in the air.
+//! It searches: from the world as it is, it tries holding each set of keys
+//! for a tenth of a second, in copies of the world, then again from the most
+//! promising of the results, and so on (A*, over the real physics, enemies
+//! and boss included). What makes a result promising is the time spent and the
+//! distance left to the exit, counted in tiles *around* walls, so it finds its
+//! way up a shaft as well as across a meadow. When it has looked far enough it
+//! plays the keys that led to the best place where it stands safely, and
+//! searches again from there. The simulation is deterministic, so what it saw
+//! is what happens.
 //!
-//! Two users: the end-to-end test that proves level 1 can be finished (a
-//! level this bot can finish is a level a person can finish), and the
-//! frontend's `--autoplay` demo, which is how the README's gameplay
-//! screenshots are made.
+//! Two users: the tests that prove every shipped level can be finished, and
+//! the frontend's `--autoplay` demo, which makes the README's screenshots.
+//! Seeing the future makes the bot a fair judge of what is possible, not of
+//! what is comfortable: `tests/reach.rs` checks the margins people need.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet, VecDeque};
 
 use super::character::DASH_DISTANCE;
+use super::level::{Cell, Level, Tile, TILE};
 use super::physics::tile_coord;
-use super::{Character, Enemy, EnemyKind, EnemyState, Input, Level, Tile, World, TILE};
+use super::player::WALK_SPEED;
+use super::world::{World, WorldStatus};
+use super::{Character, Input, TICK};
 
-/// How far past the front foot the bot looks for the end of the ground.
-const GAP_LOOKAHEAD: f32 = 6.0;
-/// How far ahead a wall makes the bot jump.
-const WALL_LOOKAHEAD: f32 = 10.0;
-/// How close (front foot to enemy) a walker makes the bot jump.
-const ENEMY_LOOKAHEAD: f32 = 44.0;
-/// How close a resting hopper makes the bot leap at it.
-const HOPPER_LEAP: f32 = 110.0;
-/// How far ahead a winding-up or airborne hopper makes the bot wait.
-const HOPPER_CAUTION: f32 = 6.5 * TILE;
-/// Where a gap jump comes down, measured from the front foot.
-const LANDING_ZONE: (f32, f32) = (40.0, 200.0);
-/// The longest the bot waits for a landing zone to clear (4 s).
-const PATIENCE_TICKS: u32 = 480;
-/// Where a jump from walking (or standing) can come down, from the front
-/// foot: sampled every half tile.
-const JUMP_REACH: [f32; 6] = [70.0, 86.0, 102.0, 118.0, 134.0, 150.0];
+/// Steps each set of keys is held (0.1 s).
+const HOLD_TICKS: u32 = 12;
+/// Results looked at in one search.
+const SEARCH: usize = 400;
+/// In a boss fight, where waiting well is half of it.
+const SEARCH_FIGHT: usize = 1600;
+/// At most, when it gets nowhere with fewer.
+const SEARCH_MAX: usize = 12_800;
+/// How far ahead a search looks during a boss fight, in steps.
+const FIGHT_AHEAD: u32 = 360;
+/// How much the distance left counts against the time spent. Above 1 it
+/// heads for the exit first and looks for shortcuts last.
+const HASTE: f32 = 2.0;
+/// What a lost heart is worth, in steps.
+const HEART: f32 = 900.0;
+/// What one of the boss's hits is worth, in steps.
+const BOSS_HIT: f32 = 2000.0;
 
-/// The first thing below `row` in the column at `x` can be stood on (not a
-/// pit, not spikes).
-fn safe_column(level: &Level, x: f32, row: i32) -> bool {
-    let tx = tile_coord(x);
-    (row..level.height())
-        .map(|ty| level.tile(tx, ty))
-        .find(|t| *t != Tile::Air)
-        .is_some_and(Tile::supports)
+/// Keys held for [`HOLD_TICKS`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Keys {
+    dir: i8,
+    jump: bool,
+}
+
+const CHOICES: [Keys; 6] = [
+    keys(1, false),
+    keys(1, true),
+    keys(0, false),
+    keys(0, true),
+    keys(-1, false),
+    keys(-1, true),
+];
+
+const fn keys(dir: i8, jump: bool) -> Keys {
+    Keys { dir, jump }
+}
+
+/// Tiles to the exit from every cell, around walls; [`FAR`] where there is no
+/// way.
+#[derive(Clone, Debug)]
+struct Field {
+    width: i32,
+    height: i32,
+    tiles: Vec<u16>,
+}
+
+const FAR: u16 = 9999;
+
+impl Field {
+    /// `secret`: false walls may be walked through.
+    fn to(level: &Level, target: Cell, secret: bool) -> Field {
+        let (width, height) = (level.width(), level.height());
+        let mut field = Field {
+            width,
+            height,
+            tiles: vec![FAR; (width * height) as usize],
+        };
+        let open = |c: Cell| {
+            c.x >= 0
+                && c.y >= 0
+                && c.x < width
+                && c.y < height
+                && !level.is_solid(c.x, c.y)
+                && level.tile(c.x, c.y) != Tile::Spikes
+                && (secret || level.tile(c.x, c.y) != Tile::Hidden)
+        };
+        let mut queue = VecDeque::from([target]);
+        field.tiles[(target.y * width + target.x) as usize] = 0;
+        while let Some(c) = queue.pop_front() {
+            let next = field.tiles[(c.y * width + c.x) as usize] + 1;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = Cell::new(c.x + dx, c.y + dy);
+                // A plank is a floor from above: no way down through it.
+                let through_plank = dy == -1 && level.tile(c.x, c.y).is_one_way();
+                if open(n) && !through_plank {
+                    let at = (n.y * width + n.x) as usize;
+                    if field.tiles[at] == FAR {
+                        field.tiles[at] = next;
+                        queue.push_back(n);
+                    }
+                }
+            }
+        }
+        field
+    }
+
+    /// Distance from the point (`x`, `y`), in pixels, smooth within a tile.
+    fn distance(&self, x: f32, y: f32) -> f32 {
+        let at = |tx: i32, ty: i32| -> u16 {
+            if tx < 0 || tx >= self.width || ty >= self.height {
+                return FAR;
+            }
+            self.tiles[(ty.max(0) * self.width + tx) as usize]
+        };
+        let (tx, ty) = (tile_coord(x), tile_coord(y));
+        let above = (-ty).max(0) as f32;
+        let here = f32::from(at(tx, ty)) + above;
+        let within = x / TILE - tx as f32 - 0.5;
+        // Lean toward the side the way leads to.
+        let lean = if at(tx + 1, ty) < at(tx, ty) {
+            -within
+        } else if at(tx - 1, ty) < at(tx, ty) {
+            within
+        } else {
+            0.0
+        };
+        (here + lean) * TILE
+    }
+}
+
+/// A place the search got to.
+struct Node {
+    world: World,
+    /// Where from, and the keys held since.
+    from: Option<(usize, Keys)>,
+    ticks: u32,
+    /// Lower is better: what is left to do, in steps.
+    left: f32,
+}
+
+/// The bot's memory between steps. Start one per run.
+#[derive(Clone, Debug, Default)]
+pub struct Autopilot {
+    secret: bool,
+    field: Option<Field>,
+    /// Keys still to hold, and for how many steps the first has been.
+    plan: VecDeque<Keys>,
+    held: u32,
+    /// Results the next search may look at; 0 is [`SEARCH`].
+    search: usize,
+}
+
+impl Autopilot {
+    /// A bot that heads for the secret exit (for the goal if there is none).
+    pub fn for_secret() -> Self {
+        Self {
+            secret: true,
+            ..Self::default()
+        }
+    }
+
+    /// The input for the next step of `world`.
+    pub fn input(&mut self, world: &World) -> Input {
+        if world.player().is_dead() || world.status() != WorldStatus::Playing {
+            self.plan.clear();
+            self.held = 0;
+            return Input::default();
+        }
+        if self.held == HOLD_TICKS {
+            self.held = 0;
+            self.plan.pop_front();
+        }
+        if self.plan.is_empty() {
+            self.think(world);
+        }
+        let keys = self.plan.front().copied().unwrap_or_default();
+        self.held += 1;
+        press(world, keys, self.held == 1)
+    }
+
+    fn think(&mut self, world: &World) {
+        let secret = self.secret;
+        let field = self.field.get_or_insert_with(|| {
+            let level = world.level();
+            let secret = level.secret_cell().filter(|_| secret);
+            let target = secret.or(level.goal_cell()).unwrap_or(level.player_start());
+            Field::to(level, target, secret.is_some())
+        });
+        let fighting = world.boss().is_some_and(|b| b.is_fighting());
+        let least = if fighting { SEARCH_FIGHT } else { SEARCH };
+        let budget = self.search.max(least);
+        let hearts = world.hearts();
+        let hits = hits_left(world);
+
+        let start = Node {
+            world: world.clone(),
+            from: None,
+            ticks: 0,
+            left: left(world, field, hearts),
+        };
+        let here = start.left;
+        let mut nodes = vec![start];
+        let mut seen = HashSet::from([signature(world, 0)]);
+        let mut queue = BinaryHeap::from([(Reverse(0_i64), 0_usize)]);
+        // The best place to stand so far, and its rank (higher is better).
+        let mut best: Option<(f32, usize)> = None;
+        let mut events = Vec::new();
+        'search: while let Some((_, at)) = queue.pop() {
+            if nodes.len() >= budget {
+                break;
+            }
+            if fighting && nodes[at].ticks >= FIGHT_AHEAD {
+                break;
+            }
+            for keys in CHOICES {
+                let from = &nodes[at];
+                let airborne = !from.world.player().on_ground();
+                let rising = from.world.player().velocity().y < 0.0;
+                let held = from.from.is_some_and(|(_, k)| k.jump);
+                // Jump does something from the ground, or held on the way up.
+                if keys.jump && airborne && !(rising && held) {
+                    continue;
+                }
+                let mut copy = from.world.clone();
+                let ticks = from.ticks + HOLD_TICKS;
+                for t in 0..HOLD_TICKS {
+                    copy.step(&press(&copy, keys, t == 0), &mut events);
+                    events.clear();
+                }
+                let done = copy.status() == WorldStatus::Complete;
+                if copy.player().is_dead() || copy.status() == WorldStatus::GameOver {
+                    continue;
+                }
+                if !done && !seen.insert(signature(&copy, ticks)) {
+                    continue;
+                }
+                let left = left(&copy, field, hearts);
+                let hit = hits_left(&copy) < hits;
+                let safe = copy.player().on_ground();
+                nodes.push(Node {
+                    world: copy,
+                    from: Some((at, keys)),
+                    ticks,
+                    left,
+                });
+                let node = nodes.len() - 1;
+                if done || hit {
+                    best = Some((0.0, node));
+                    break 'search;
+                }
+                // In a fight, what counts is to be there for the next opening.
+                let rank = if fighting { ticks as f32 - left } else { -left };
+                if safe && best.is_none_or(|(r, _)| rank > r) {
+                    best = Some((rank, node));
+                }
+                let cost = if fighting {
+                    left - ticks as f32
+                } else {
+                    left * HASTE + ticks as f32
+                };
+                queue.push((Reverse((cost * 16.0) as i64), node));
+            }
+        }
+
+        // Nowhere better within reach: look further next time.
+        let got_on = best.is_some_and(|(_, n)| fighting || nodes[n].left < here - 8.0);
+        self.search = if got_on {
+            SEARCH
+        } else {
+            (budget * 2).min(SEARCH_MAX)
+        };
+        self.plan.clear();
+        if !got_on && budget < SEARCH_MAX {
+            return self.think(world);
+        }
+        let mut at = best.map_or(0, |(_, n)| n);
+        while let Some((from, keys)) = nodes[at].from {
+            self.plan.push_front(keys);
+            at = from;
+        }
+        if self.plan.is_empty() {
+            self.plan.push_back(Keys::default());
+        }
+        // A fight is worth a second look halfway.
+        if fighting {
+            self.plan.truncate(self.plan.len().div_ceil(2));
+        }
+    }
+}
+
+fn hits_left(world: &World) -> u32 {
+    world
+        .boss()
+        .filter(|b| !b.is_defeated())
+        .map_or(0, |b| b.hp())
+}
+
+/// Steps of work left, more or less: the way to go, the boss to beat, and the
+/// hearts it cost so far.
+fn left(world: &World, field: &Field, hearts: u32) -> f32 {
+    let c = world.player().center();
+    let hurt = hearts.saturating_sub(world.hearts()) as f32 * HEART;
+    let boss = hits_left(world) as f32 * BOSS_HIT;
+    let pixels = match world.boss().filter(|b| b.is_fighting()) {
+        Some(boss) => {
+            // Close in on an opening; otherwise keep a jump's distance.
+            let gap = (c.x - boss.aabb().center_x()).abs();
+            if boss.can_be_stomped() {
+                gap * 0.5
+            } else {
+                (gap - 5.0 * TILE).abs() * 0.5
+            }
+        }
+        None => field.distance(c.x, c.y),
+    };
+    pixels / (WALK_SPEED * TICK) + hurt + boss
+}
+
+/// Two results this alike are one: only the first is followed up.
+fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, bool, u32, u32) {
+    let player = world.player();
+    let (c, v) = (player.center(), player.velocity());
+    let fighting = world.boss().is_some_and(|b| b.is_fighting());
+    (
+        (c.x / 12.0) as i32,
+        (c.y / 12.0) as i32,
+        (v.x / 80.0).round() as i32,
+        (v.y / 160.0).round() as i32,
+        player.on_ground(),
+        // Waiting is a move too: enemies go by meanwhile.
+        ticks / if fighting { 48 } else { 96 },
+        world.hearts(),
+    )
+}
+
+/// The input for `keys`; `first` on the step they go down.
+fn press(world: &World, keys: Keys, first: bool) -> Input {
+    let right = keys.dir > 0;
+    Input {
+        left: keys.dir < 0,
+        right,
+        jump: keys.jump,
+        jump_pressed: keys.jump && first && world.player().on_ground(),
+        dash_pressed: first && right && !keys.jump && can_dash(world),
+        familiar_pressed: first && wants_cat(world),
+        ..Input::default()
+    }
 }
 
 /// The cat is ready and would find an enemy.
 fn wants_cat(world: &World) -> bool {
-    !world.player().is_dead()
-        && world.familiar().is_some_and(|cat| {
-            cat.is_ready() && cat.sees_enemy(world.level(), world.player(), world.enemies())
+    world.familiar().is_some_and(|cat| {
+        cat.is_ready() && cat.sees_enemy(world.level(), world.player(), world.enemies())
+    })
+}
+
+/// Lola dashes only along a long, plain stretch: the dash is flat, ends at run
+/// speed and is no shield, so nothing may be in reach.
+fn can_dash(world: &World) -> bool {
+    let player = world.player();
+    if player.character() != Character::Lola
+        || !player.on_ground()
+        || world.boss().is_some_and(|b| b.is_fighting())
+    {
+        return false;
+    }
+    let level = world.level();
+    let body = player.aabb();
+    let front = body.right();
+    let (head, feet) = (tile_coord(body.top()), tile_coord(body.bottom() - 1.0));
+    let reach = DASH_DISTANCE + 96.0;
+    let clear = (0..=(reach / 16.0) as i32).all(|i| {
+        let col = tile_coord(front + i as f32 * 16.0);
+        level.supports(col, feet + 1)
+            && level.tile(col, feet + 1) != Tile::Ice
+            && level.tile(col, feet) != Tile::Spikes
+            && (head..=feet).all(|ty| !level.is_solid(col, ty))
+    });
+    clear
+        && world.enemies().iter().all(|e| {
+            let a = e.aabb();
+            !(e.is_harmful() && a.right() > body.left() && a.left() - front < reach + TILE)
         })
-}
-
-/// The bot's memory between steps. Start one per run.
-#[derive(Debug, Default)]
-pub struct Autopilot {
-    holding_jump: bool,
-    waited: u32,
-}
-
-impl Autopilot {
-    /// The input for the next step of `world`.
-    pub fn input(&mut self, world: &World) -> Input {
-        Input {
-            familiar_pressed: wants_cat(world),
-            ..self.steer(world)
-        }
-    }
-
-    fn steer(&mut self, world: &World) -> Input {
-        let p = world.player();
-        if p.is_dead() {
-            self.holding_jump = false;
-            return Input::default();
-        }
-        let mut input = Input {
-            right: true,
-            ..Input::default()
-        };
-        if self.holding_jump {
-            if p.on_ground() || p.velocity().y >= 0.0 {
-                // Let go at the top of the jump, and for at least one step
-                // before any new press.
-                self.holding_jump = false;
-            } else {
-                input.jump = true;
-            }
-            return input;
-        }
-        if !p.on_ground() {
-            return input;
-        }
-
-        let level = world.level();
-        let b = p.aabb();
-        let front = b.right();
-        let feet_row = tile_coord(b.bottom() - 1.0);
-        let head_row = tile_coord(b.top());
-
-        let gap = !level.supports(tile_coord(front + GAP_LOOKAHEAD), feet_row + 1);
-        let wall_col = tile_coord(front + WALL_LOOKAHEAD);
-        let wall = (head_row..=feet_row).any(|ty| level.is_solid(wall_col, ty));
-        let spikes = [4.0, 16.0, 28.0]
-            .iter()
-            .any(|d| level.tile(tile_coord(front + d), feet_row) == Tile::Spikes);
-        // An enemy ahead within `reach`, at about the player's height.
-        let ahead = |e: &Enemy, reach: f32| {
-            let a = e.aabb();
-            e.is_harmful()
-                && a.left() - front < reach
-                && a.right() > b.left()
-                && a.bottom() > b.top() - TILE
-                && a.top() < b.bottom() + 4.0
-        };
-        let mut wait = false;
-        let mut leap = false;
-        for e in world.enemies() {
-            match (e.kind(), e.state()) {
-                (EnemyKind::Hopper, EnemyState::Hopping) => {
-                    // However high it is: it is coming down.
-                    let a = e.aabb();
-                    wait |= a.left() - front < HOPPER_CAUTION
-                        && a.right() > b.left() - TILE
-                        && a.top() < b.bottom() + 4.0;
-                }
-                (EnemyKind::Hopper, EnemyState::Crouching { .. }) => {
-                    if ahead(e, ENEMY_LOOKAHEAD) {
-                        leap = true;
-                    } else {
-                        wait |= ahead(e, HOPPER_CAUTION);
-                    }
-                }
-                (EnemyKind::Hopper, _) => leap |= ahead(e, HOPPER_LEAP),
-                (EnemyKind::Walker, _) => leap |= ahead(e, ENEMY_LOOKAHEAD),
-            }
-        }
-        if wait && !gap && !spikes {
-            input.right = false;
-            return input;
-        }
-        if leap && !gap && !spikes && !wall {
-            let safe = JUMP_REACH
-                .iter()
-                .all(|d| safe_column(level, front + d, feet_row));
-            if !safe {
-                input.right = false;
-                input.left = true;
-                return input;
-            }
-        }
-        let landing_busy = world.enemies().iter().any(|e| {
-            let a = e.aabb();
-            e.kind() == EnemyKind::Walker
-                && e.is_harmful()
-                && a.right() > front + LANDING_ZONE.0
-                && a.left() < front + LANDING_ZONE.1
-                && a.top() >= b.bottom() - TILE
-        });
-        if (gap || spikes) && !leap && landing_busy && self.waited < PATIENCE_TICKS {
-            self.waited += 1;
-            input.right = false;
-            return input;
-        }
-        self.waited = 0;
-        if gap || wall || spikes || leap {
-            input.jump = true;
-            input.jump_pressed = true;
-            self.holding_jump = true;
-        } else if p.character() == Character::Lola {
-            // Dash only along a long, plain stretch: the dash is flat, ends
-            // at run speed and is no shield, so nothing may be in reach.
-            let reach = DASH_DISTANCE + 96.0;
-            let clear = (0..=(reach / 16.0) as i32).all(|i| {
-                let x = front + i as f32 * 16.0;
-                let col = tile_coord(x);
-                level.supports(col, feet_row + 1)
-                    && level.tile(col, feet_row) != Tile::Spikes
-                    && (head_row..=feet_row).all(|ty| !level.is_solid(col, ty))
-            });
-            let enemies_clear = world.enemies().iter().all(|e| {
-                let a = e.aabb();
-                !(e.is_harmful() && a.right() > b.left() && a.left() - front < reach + TILE)
-            });
-            input.dash_pressed = clear && enemies_clear;
-        }
-        input
-    }
 }

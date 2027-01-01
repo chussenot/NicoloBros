@@ -28,6 +28,14 @@ pub enum Cue {
     Title,
     /// `audio/music/level.abc`: the gameplay theme, looped.
     Level,
+    /// `audio/music/map.abc`: walking between levels, looped.
+    Map,
+    /// `audio/music/caverns.abc`: the second world, looped.
+    Caverns,
+    /// `audio/music/glacier.abc`: the third world, looped.
+    Glacier,
+    /// `audio/music/boss.abc`: while a boss is awake, looped.
+    Boss,
     /// `audio/music/level_clear.abc`: victory stinger.
     LevelClear,
     /// `audio/music/game_over.abc`: the last life lost.
@@ -52,13 +60,21 @@ pub enum Cue {
     Meow,
     /// `audio/sfx/swipe.abc`: the cat's claws land.
     Swipe,
+    /// `audio/sfx/boss_hit.abc`: a boss takes a stomp, or wakes.
+    BossHit,
+    /// `audio/sfx/boss_down.abc`: a boss is beaten.
+    BossDown,
 }
 
 impl Cue {
     /// Every cue, music first.
-    pub const ALL: [Cue; 14] = [
+    pub const ALL: [Cue; 20] = [
         Cue::Title,
         Cue::Level,
+        Cue::Map,
+        Cue::Caverns,
+        Cue::Glacier,
+        Cue::Boss,
         Cue::LevelClear,
         Cue::GameOver,
         Cue::Jump,
@@ -71,6 +87,8 @@ impl Cue {
         Cue::Dash,
         Cue::Meow,
         Cue::Swipe,
+        Cue::BossHit,
+        Cue::BossDown,
     ];
 
     /// The score's file stem, and the embedded file's.
@@ -78,6 +96,10 @@ impl Cue {
         match self {
             Cue::Title => "title",
             Cue::Level => "level",
+            Cue::Map => "map",
+            Cue::Caverns => "caverns",
+            Cue::Glacier => "glacier",
+            Cue::Boss => "boss",
             Cue::LevelClear => "level_clear",
             Cue::GameOver => "game_over",
             Cue::Jump => "jump",
@@ -90,12 +112,16 @@ impl Cue {
             Cue::Dash => "dash",
             Cue::Meow => "meow",
             Cue::Swipe => "swipe",
+            Cue::BossHit => "boss_hit",
+            Cue::BossDown => "boss_down",
         }
     }
 
     pub const fn kind(self) -> CueKind {
         match self {
-            Cue::Title | Cue::Level => CueKind::Music,
+            Cue::Title | Cue::Level | Cue::Map | Cue::Caverns | Cue::Glacier | Cue::Boss => {
+                CueKind::Music
+            }
             Cue::LevelClear | Cue::GameOver => CueKind::Stinger,
             _ => CueKind::Effect,
         }
@@ -112,6 +138,10 @@ impl Sound for Cue {
         match self {
             Cue::Title => include_bytes!(concat!(env!("OUT_DIR"), "/title.ulaw")),
             Cue::Level => include_bytes!(concat!(env!("OUT_DIR"), "/level.ulaw")),
+            Cue::Map => include_bytes!(concat!(env!("OUT_DIR"), "/map.ulaw")),
+            Cue::Caverns => include_bytes!(concat!(env!("OUT_DIR"), "/caverns.ulaw")),
+            Cue::Glacier => include_bytes!(concat!(env!("OUT_DIR"), "/glacier.ulaw")),
+            Cue::Boss => include_bytes!(concat!(env!("OUT_DIR"), "/boss.ulaw")),
             Cue::LevelClear => include_bytes!(concat!(env!("OUT_DIR"), "/level_clear.ulaw")),
             Cue::GameOver => include_bytes!(concat!(env!("OUT_DIR"), "/game_over.ulaw")),
             Cue::Jump => include_bytes!(concat!(env!("OUT_DIR"), "/jump.ulaw")),
@@ -124,6 +154,8 @@ impl Sound for Cue {
             Cue::Dash => include_bytes!(concat!(env!("OUT_DIR"), "/dash.ulaw")),
             Cue::Meow => include_bytes!(concat!(env!("OUT_DIR"), "/meow.ulaw")),
             Cue::Swipe => include_bytes!(concat!(env!("OUT_DIR"), "/swipe.ulaw")),
+            Cue::BossHit => include_bytes!(concat!(env!("OUT_DIR"), "/boss_hit.ulaw")),
+            Cue::BossDown => include_bytes!(concat!(env!("OUT_DIR"), "/boss_down.ulaw")),
         }
     }
 
@@ -141,10 +173,16 @@ impl Sound for Cue {
     fn priority(self) -> u8 {
         match self {
             Cue::LevelClear | Cue::GameOver | Cue::Die => 4,
-            Cue::Hurt | Cue::Checkpoint => 3,
+            Cue::Hurt | Cue::Checkpoint | Cue::BossHit | Cue::BossDown => 3,
             Cue::Coin | Cue::Stomp | Cue::Swipe => 2,
             Cue::Jump | Cue::Dash | Cue::Meow => 1,
-            Cue::Land | Cue::Title | Cue::Level => 0,
+            Cue::Land
+            | Cue::Title
+            | Cue::Level
+            | Cue::Map
+            | Cue::Caverns
+            | Cue::Glacier
+            | Cue::Boss => 0,
         }
     }
 }

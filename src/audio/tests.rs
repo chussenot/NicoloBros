@@ -95,7 +95,18 @@ fn music_commands(commands: &Commands) -> Vec<Option<Cue>> {
         .collect()
 }
 
-const EFFECTS: [Cue; 10] = [
+const LOOPS: [Cue; 6] = [
+    Cue::Title,
+    Cue::Level,
+    Cue::Map,
+    Cue::Caverns,
+    Cue::Glacier,
+    Cue::Boss,
+];
+
+const EFFECTS: [Cue; 12] = [
+    Cue::BossHit,
+    Cue::BossDown,
     Cue::Meow,
     Cue::Swipe,
     Cue::Jump,
@@ -143,6 +154,8 @@ fn effects_are_short_and_each_within_its_budget() {
         Cue::Hurt => 0.35,
         Cue::Die => 1.3,
         Cue::Checkpoint => 0.8,
+        Cue::BossHit => 0.5,
+        Cue::BossDown => 1.6,
         _ => unreachable!(),
     };
     for cue in EFFECTS {
@@ -161,15 +174,24 @@ fn effects_are_short_and_each_within_its_budget() {
 #[test]
 fn loops_keep_their_exact_length_and_outlast_everything_else() {
     // build.rs must never trim a loop: its length is a whole number of bars.
-    // Title: 16 bars of 4/4 at 120 BPM; level: 16 bars at 150 BPM.
-    assert_eq!(Cue::Title.pcm().len(), 16 * 4 * RATE as usize / 2);
-    assert_eq!(Cue::Level.pcm().len(), 16 * 4 * RATE as usize * 2 / 5);
+    // (cue, bars of 4/4, BPM)
+    for (cue, bars, bpm) in [
+        (Cue::Title, 16, 120),
+        (Cue::Level, 16, 150),
+        (Cue::Map, 16, 120),
+        (Cue::Caverns, 12, 100),
+        (Cue::Glacier, 16, 120),
+        (Cue::Boss, 16, 160),
+    ] {
+        let samples = bars * 4 * 60 * RATE as usize / bpm;
+        assert_eq!(cue.pcm().len(), samples, "{cue:?}");
+    }
     let longest_other = Cue::ALL
         .iter()
         .filter(|c| c.kind() != CueKind::Music)
         .map(|c| c.seconds())
         .fold(0.0f32, f32::max);
-    for cue in [Cue::Title, Cue::Level] {
+    for cue in LOOPS {
         assert_eq!(cue.kind(), CueKind::Music);
         assert!(cue.seconds() > 20.0 && cue.seconds() > 5.0 * longest_other);
     }
@@ -177,7 +199,7 @@ fn loops_keep_their_exact_length_and_outlast_everything_else() {
 
 #[test]
 fn loops_wrap_without_a_click() {
-    for cue in [Cue::Title, Cue::Level] {
+    for cue in LOOPS {
         let s = decoded(cue);
         let mut steps: Vec<f32> = s.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
         steps.sort_by(f32::total_cmp);
@@ -647,6 +669,7 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
     collect(&director.start());
     for screen in [
         Screen::Title,
+        Screen::Map,
         Screen::Playing,
         Screen::Paused,
         Screen::LevelComplete,
@@ -654,7 +677,17 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
     ] {
         collect(&Director::new(AudioSettings::default()).screen(screen));
     }
+    for tune in [Tune::Cave, Tune::Glacier, Tune::Boss, Tune::Meadow] {
+        let mut director = Director::new(AudioSettings::default());
+        director.tune(tune);
+        collect(&director.screen(Screen::Playing));
+    }
     let events = [
+        GameEvent::BossWoke { x: 30.0, y: 5.0 },
+        GameEvent::BossHit { x: 30.0, y: 5.0 },
+        GameEvent::BossDefeated { x: 30.0, y: 5.0 },
+        GameEvent::MapMoved,
+        GameEvent::PathOpened,
         GameEvent::Jumped,
         GameEvent::DashStarted {
             x: 20.0,
@@ -696,4 +729,31 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
         );
         assert!(!cue.pcm().is_empty(), "{cue:?} has no rendered sample");
     }
+}
+
+#[test]
+fn the_tune_follows_the_level_and_its_boss() {
+    let music = |commands: &Commands| -> Vec<Option<Cue>> {
+        let mut tracks = Vec::new();
+        for command in commands {
+            if let Command::Music(track) = command {
+                tracks.push(*track);
+            }
+        }
+        tracks
+    };
+    let mut director = Director::new(AudioSettings::default());
+    director.screen(Screen::Map);
+    assert_eq!(director.music(), Some(Cue::Map));
+    // Asked for on the map, it waits for the level.
+    assert!(director.tune(Tune::Cave).is_empty());
+    director.screen(Screen::Playing);
+    assert_eq!(director.music(), Some(Cue::Caverns));
+    assert_eq!(music(&director.tune(Tune::Boss)), [Some(Cue::Boss)]);
+    assert!(director.tune(Tune::Boss).is_empty(), "safe every frame");
+    // Pausing keeps it; beating the boss brings the level's back.
+    assert!(music(&director.screen(Screen::Paused)).is_empty());
+    assert_eq!(director.music(), Some(Cue::Boss));
+    director.screen(Screen::Playing);
+    assert_eq!(music(&director.tune(Tune::Cave)), [Some(Cue::Caverns)]);
 }

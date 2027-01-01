@@ -1,4 +1,5 @@
-//! Renders every sound in the game at build time, with Sonomorph's chip8
+//! Embeds the worlds (`worlds/*/`, see [`embed_worlds`]) and renders every
+//! sound in the game at build time, with Sonomorph's chip8
 //! engine (`sonomorph::chip8::render_file`, the `render` feature of the
 //! build-dependency).
 //!
@@ -36,6 +37,7 @@ const SILENCE: u16 = 256;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    embed_worlds(&out_dir);
 
     let mut scores = Vec::new();
     for dir in SCORE_DIRS {
@@ -76,6 +78,46 @@ fn main() {
     });
 }
 
+/// Writes `OUT_DIR/worlds.rs`: the `WORLDS` table `src/game/campaign.rs`
+/// includes, one entry per folder of `worlds/`, in name order. The files are
+/// embedded as they are; the game parses them, and its tests check them.
+fn embed_worlds(out_dir: &Path) {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    let list = |dir: &Path| -> Vec<PathBuf> {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+            .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect())
+            .unwrap_or_else(|err| panic!("worlds: cannot list {}: {err}", dir.display()));
+        paths.sort();
+        paths
+    };
+    let embed = |path: &Path| {
+        println!("cargo:rerun-if-changed={}", path.display());
+        format!("include_str!({:?})", path.display().to_string())
+    };
+    let mut out =
+        String::from("/// Every folder of `worlds/`.\nconst WORLDS: &[WorldFiles] = &[\n");
+    for dir in list(&root.join("worlds")).iter().filter(|p| p.is_dir()) {
+        let folder = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("a world's folder has a UTF-8 name");
+        let levels: String = list(dir)
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "txt") && stem(p) != "map")
+            .map(|p| format!("        ({:?}, {}),\n", stem(p), embed(p)))
+            .collect();
+        out += &format!(
+            "    WorldFiles {{\n        folder: {folder:?},\n        config: {},\n        map: {},\n        levels: &[\n{levels}        ],\n    }},\n",
+            embed(&dir.join("world.toml")),
+            embed(&dir.join("map.txt")),
+        );
+    }
+    out += "];\n";
+    std::fs::write(out_dir.join("worlds.rs"), out)
+        .unwrap_or_else(|err| panic!("worlds: cannot write the table: {err}"));
+}
+
 /// One score, rendered, trimmed unless it loops, and encoded to mu-law.
 fn render(score: &Path) -> Vec<u8> {
     let text = std::fs::read_to_string(score)
@@ -110,7 +152,7 @@ fn loops(text: &str) -> bool {
 fn stem(path: &Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or_else(|| panic!("audio: score {} has no UTF-8 name", path.display()))
+        .unwrap_or_else(|| panic!("{} has no UTF-8 name", path.display()))
         .to_owned()
 }
 

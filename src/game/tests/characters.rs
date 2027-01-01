@@ -32,6 +32,9 @@ const DASH_KEY: Input = Input {
 const NONE: Input = Input {
     dash_pressed: false,
     familiar_pressed: false,
+    up: false,
+    down: false,
+    back_pressed: false,
     left: false,
     right: false,
     jump: false,

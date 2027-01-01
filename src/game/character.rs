@@ -4,7 +4,9 @@
 use super::TICK;
 
 /// Who the player is. Both walk, run and jump identically; only Lola can dash.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash,
+)]
 pub enum Character {
     #[default]
     Nico,

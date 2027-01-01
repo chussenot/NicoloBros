@@ -45,6 +45,16 @@ pub enum GameEvent {
     CatPuffed { x: f32, y: f32 },
     /// The cat was called but had nothing to go for. (`x`, `y`) is its centre.
     CatIdle { x: f32, y: f32 },
+    /// The player stepped into the boss's arena. (`x`, `y`) is its centre.
+    BossWoke { x: f32, y: f32 },
+    /// A stomp on the boss counted, and it has more hits left.
+    BossHit { x: f32, y: f32 },
+    /// The boss took its last hit: the goal is open.
+    BossDefeated { x: f32, y: f32 },
+    /// On the world map, the hero set off along a path.
+    MapMoved,
+    /// On the world map, a path opened after a level was cleared.
+    PathOpened,
 }
 
 /// The screen the game is on. The audio layer picks the music from it.
@@ -52,6 +62,8 @@ pub enum GameEvent {
 pub enum Screen {
     /// The main menu.
     Title,
+    /// Walking on a world's map, between levels.
+    Map,
     /// In the level.
     Playing,
     /// In the level, paused.

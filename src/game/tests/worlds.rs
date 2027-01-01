@@ -1,0 +1,133 @@
+//! Every shipped level, proved twice: by the static check of `reach.rs`
+//! (walking speed, no dead ends, every coin in reach) and by the bot, which
+//! plays it through as each character, secret exit included. One test per
+//! level, so they run side by side.
+
+use super::reach::{can_reach, explore};
+use super::*;
+use crate::game::autopilot::Autopilot;
+
+fn level(name: &str) -> Arc<Level> {
+    let campaign = Campaign::shipped();
+    let (w, l) = campaign.find(name).expect("a level of that name");
+    Arc::clone(&campaign.worlds[w].levels[l].level)
+}
+
+/// Plays `level` to its end. Panics, saying where, if it is not left by
+/// `exit` within the clock and the first life.
+fn play(name: &str, level: &Arc<Level>, character: Character, exit: Exit) -> World {
+    let mut world = World::enter(Arc::clone(level), character, Carry::default());
+    let mut bot = match exit {
+        Exit::Goal => Autopilot::default(),
+        Exit::Secret => Autopilot::for_secret(),
+    };
+    let mut events = Vec::new();
+    let mut hurts = 0;
+    // Time to look around: the bot may use half the clock.
+    let clock = level.rules().time_secs;
+    while world.status() == WorldStatus::Playing
+        && world.lives() == world::START_LIVES
+        && world.time_left_secs() * 2 >= clock
+    {
+        world.step(&bot.input(&world), &mut events);
+        hurts += events
+            .drain(..)
+            .filter(|e| *e == GameEvent::PlayerHurt)
+            .count();
+    }
+    let p = world.player().aabb();
+    let summary = format!(
+        "{name} {character:?} {exit:?}: {:?} by {:?} after {:.1} s at tile ({}, {}), {} s left, \
+         {hurts} hurts",
+        world.status(),
+        world.exit(),
+        world.tick() as f32 * TICK,
+        physics::tile_coord(p.center_x()),
+        physics::tile_coord(p.bottom() - 1.0),
+        world.time_left_secs(),
+    );
+    println!("{summary}");
+    assert_eq!(world.exit(), Some(exit), "{summary}");
+    world
+}
+
+fn check(name: &str) {
+    let level = level(name);
+    let played: Vec<World> = std::thread::scope(|s| {
+        let mut runs = Vec::new();
+        for character in Character::ALL {
+            let level = &level;
+            runs.push(s.spawn(move || play(name, level, character, Exit::Goal)));
+            if level.secret_cell().is_some() {
+                runs.push(s.spawn(move || play(name, level, character, Exit::Secret)));
+            }
+        }
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    for world in played {
+        if level.boss_spawn().is_some() {
+            assert!(world.goal_is_open(), "{name}: the boss was skipped");
+        }
+    }
+
+    let graph = explore(&level, level.player_start());
+    let goal = level.goal_cell().expect("validated");
+    let mut targets = vec![goal];
+    targets.extend(level.checkpoint_cells());
+    targets.extend(level.secret_cell());
+    for target in targets {
+        assert!(
+            graph.reached.contains(&target),
+            "{name}: {target:?} out of reach; furthest {:?}",
+            graph.reached.iter().max_by_key(|c| c.x)
+        );
+    }
+    let to_goal = can_reach(&graph, goal);
+    let mut stuck: Vec<_> = graph.reached.difference(&to_goal).collect();
+    stuck.sort_by_key(|c| (c.x, c.y));
+    assert!(stuck.is_empty(), "{name}: dead ends: {stuck:?}");
+    let missed: Vec<Cell> = level
+        .coin_cells()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !graph.coins.contains(i))
+        .map(|(_, c)| *c)
+        .collect();
+    assert!(missed.is_empty(), "{name}: coins out of reach: {missed:?}");
+}
+
+macro_rules! levels {
+    ($($test:ident: $name:literal,)*) => {
+        $(#[test]
+        fn $test() {
+            check($name);
+        })*
+
+        #[test]
+        fn every_level_is_checked() {
+            let checked = [$($name),*];
+            let campaign = Campaign::shipped();
+            for (w, world) in campaign.worlds.iter().enumerate() {
+                for level in &world.levels {
+                    let name = format!("{}-{}", w + 1, level.id);
+                    assert!(checked.contains(&name.as_str()), "add {name} to `levels!`");
+                }
+            }
+        }
+    };
+}
+
+levels! {
+    world_1_level_1: "1-1",
+    world_1_level_2: "1-2",
+    world_1_level_3: "1-3",
+    world_1_star: "1-star",
+    world_2_level_1: "2-1",
+    world_2_level_2: "2-2",
+    world_2_level_3: "2-3",
+    world_2_star: "2-star",
+    world_3_level_1: "3-1",
+    world_3_level_2: "3-2",
+    world_3_level_3: "3-3",
+    world_3_star: "3-star",
+}

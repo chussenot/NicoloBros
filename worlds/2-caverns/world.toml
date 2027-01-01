@@ -1,0 +1,17 @@
+name = "The Hollow Caverns"
+theme = "cave"
+
+[levels.1]
+name = "Dark Steps"
+
+[levels.2]
+name = "The Deep Hall"
+
+[levels.3]
+name = "The Queen's Nest"
+enemy_speed = 1.1
+
+[levels.star]
+name = "Crystal Shaft"
+time = 180
+enemy_speed = 1.3

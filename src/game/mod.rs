@@ -15,18 +15,24 @@
 //!
 //! # Screens
 //!
-//! - [`Screen::Title`] --`start_pressed`--> [`Screen::Playing`] with a fresh
-//!   [`World`] (score, lives, coins and enemies all reset).
+//! - [`Screen::Title`] --`start_pressed`--> [`Screen::Map`]: the hero walks
+//!   the world's paths; `start_pressed` on a level --> [`Screen::Playing`],
+//!   with the lives, score and coins of the [`Progress`]; `back_pressed` -->
+//!   `Title`.
 //! - `Playing` --`pause_pressed`--> [`Screen::Paused`]
-//!   --`pause_pressed` or `start_pressed`--> `Playing`.
+//!   --`pause_pressed` or `start_pressed`--> `Playing`, or --`back_pressed`-->
+//!   `Map`.
 //! - Reaching the goal: [`GameEvent::LevelComplete`] and
-//!   [`Screen::LevelComplete`]; `start_pressed` goes back to `Title`.
+//!   [`Screen::LevelComplete`]; `start_pressed` goes back to `Map`.
 //! - Losing the last life: [`GameEvent::GameOver`] (after the death sequence)
-//!   and [`Screen::GameOver`]; `start_pressed` goes back to `Title`.
+//!   and [`Screen::GameOver`]; `start_pressed` goes back to `Map`, with fresh
+//!   lives and no score.
+//!
+//! [`Game::with_level`] plays a single level with no map: its `Map` is `Title`.
 //!
 //! # What to draw: the read API
 //!
-//! [`Game::world`] is `Some` on every screen but `Title` (on `Paused`,
+//! [`Game::world`] is `Some` on every screen but `Title` and `Map` (on `Paused`,
 //! `LevelComplete` and `GameOver` it is the frozen world, to draw behind the
 //! overlay). Everything is in world pixels, y down, tiles [`TILE`] = 32 px.
 //!
@@ -57,10 +63,14 @@
 //! [`world`].
 
 pub mod autopilot;
+pub mod boss;
+pub mod campaign;
 pub mod character;
 pub mod enemy;
 pub mod familiar;
+pub mod journey;
 pub mod level;
+pub mod overworld;
 pub mod physics;
 pub mod player;
 pub mod world;
@@ -68,14 +78,21 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
+
 pub use crate::events::{GameEvent, Screen};
+pub use boss::{Boss, BossKind, BossState};
+pub use campaign::{Campaign, CampaignError, LevelDef, WorldDef};
 pub use character::Character;
 pub use enemy::{Enemy, EnemyKind, EnemyState};
 pub use familiar::{Familiar, FamiliarAnim};
-pub use level::{Cell, EnemySpawn, Level, LevelError, Tile, TILE};
+use journey::MapAction;
+pub use journey::{Journey, Outcome, Progress};
+pub use level::{BossSpawn, Cell, EnemySpawn, Level, LevelError, Rules, Theme, Tile, TILE};
+pub use overworld::{Direction, Edge, Node, NodeKind, Overworld};
 pub use physics::{Aabb, Facing, Vec2};
 pub use player::{DeathCause, Player, PlayerAnim};
-pub use world::{Checkpoint, Coin, Goal, World, WorldStatus};
+pub use world::{Carry, Checkpoint, Coin, Exit, Goal, World, WorldStatus};
 
 /// One simulation step, in seconds.
 pub const TICK: f32 = 1.0 / 120.0;
@@ -100,20 +117,36 @@ pub struct Input {
     pub dash_pressed: bool,
     /// The cat was called this step (ignored by characters without one).
     pub familiar_pressed: bool,
+    /// Up and down held: on the map only.
+    pub up: bool,
+    pub down: bool,
+    /// Back went down this step: from the map to the title, and from the
+    /// pause screen out of the level.
+    pub back_pressed: bool,
+}
+
+/// What the game plays from the title screen.
+#[derive(Debug)]
+enum Mode {
+    /// One level, over and over: from the title and back to it.
+    Single(Arc<Level>),
+    /// The worlds and their maps.
+    Campaign(Box<Journey>),
 }
 
 /// The whole game: which screen is showing and the world in play.
 #[derive(Debug)]
 pub struct Game {
     screen: Screen,
-    level: Level,
+    mode: Mode,
     world: Option<World>,
     events: Vec<GameEvent>,
     ticks: u64,
     high_score: u32,
     character: Character,
-    /// Left/right held at the last step, to turn them into title-screen edges.
-    prev_dir: (bool, bool),
+    /// Directions held at the last step (in [`Direction::ALL`]'s order), to
+    /// turn them into edges in menus and on the map.
+    prev_dirs: [bool; 4],
 }
 
 impl Default for Game {
@@ -123,41 +156,115 @@ impl Default for Game {
 }
 
 impl Game {
-    /// On the title screen, with the shipped level loaded.
+    /// One level only ([`Level::level1`]), without the map. The tests' game.
     pub fn new() -> Self {
         Self::with_level(Level::level1())
     }
 
-    /// On the title screen, playing `level` when started.
+    /// On the title screen, playing only `level` when started.
     pub fn with_level(level: Level) -> Self {
+        Self::with_mode(Mode::Single(Arc::new(level)))
+    }
+
+    /// The real game: on the title screen, the campaign taken up where
+    /// `progress` left it.
+    pub fn campaign(campaign: Arc<Campaign>, progress: Progress) -> Self {
+        let (high_score, character) = (progress.high_score, progress.character);
+        let journey = Journey::new(campaign, progress);
+        Self {
+            high_score,
+            character,
+            ..Self::with_mode(Mode::Campaign(Box::new(journey)))
+        }
+    }
+
+    fn with_mode(mode: Mode) -> Self {
         Self {
             screen: Screen::Title,
-            level,
+            mode,
             world: None,
             events: Vec::new(),
             ticks: 0,
             high_score: 0,
             character: Character::default(),
-            prev_dir: (false, false),
+            prev_dirs: [false; 4],
         }
+    }
+
+    /// Starts level `level` of world `world` at once (indices, as
+    /// [`Campaign::find`] gives them), open or not. Does nothing in a
+    /// single-level game.
+    pub fn play_level(&mut self, world: usize, level: usize) {
+        if let Mode::Campaign(journey) = &mut self.mode {
+            journey.jump_to(world, level);
+            self.enter_level();
+        }
+    }
+
+    fn enter_level(&mut self) {
+        self.world = Some(match &mut self.mode {
+            Mode::Single(level) => {
+                World::enter(Arc::clone(level), self.character, Carry::default())
+            }
+            Mode::Campaign(journey) => World::enter(
+                Arc::clone(&journey.level().level),
+                self.character,
+                journey.progress().carry(),
+            ),
+        });
+        self.screen = Screen::Playing;
+    }
+
+    /// From a level's end, or the pause screen: back to the map, or to the
+    /// title when there is no map.
+    fn leave_level(&mut self) {
+        self.world = None;
+        self.screen = match &mut self.mode {
+            Mode::Single(_) => Screen::Title,
+            Mode::Campaign(journey) => {
+                journey.open_map();
+                Screen::Map
+            }
+        };
     }
 
     /// Advance the game by one [`TICK`].
     pub fn step(&mut self, input: &Input) {
         self.ticks += 1;
-        let prev = std::mem::replace(&mut self.prev_dir, (input.left, input.right));
+        let dirs = [input.left, input.right, input.up, input.down];
+        let prev = std::mem::replace(&mut self.prev_dirs, dirs);
+        let pressed = (0..4)
+            .find(|&i| dirs[i] && !prev[i])
+            .map(|i| Direction::ALL[i]);
         match self.screen {
             Screen::Title => {
                 let all = Character::ALL;
                 let at = all.iter().position(|c| *c == self.character).unwrap_or(0);
-                if input.right && !prev.1 {
-                    self.character = all[(at + 1) % all.len()];
-                } else if input.left && !prev.0 {
-                    self.character = all[(at + all.len() - 1) % all.len()];
+                match pressed {
+                    Some(Direction::Right) => self.character = all[(at + 1) % all.len()],
+                    Some(Direction::Left) => self.character = all[(at + all.len() - 1) % all.len()],
+                    _ => {}
                 }
                 if input.start_pressed {
-                    self.world = Some(World::with_character(self.level.clone(), self.character));
-                    self.screen = Screen::Playing;
+                    match &mut self.mode {
+                        Mode::Single(_) => self.enter_level(),
+                        Mode::Campaign(journey) => {
+                            journey.progress_mut().character = self.character;
+                            journey.open_map();
+                            self.screen = Screen::Map;
+                        }
+                    }
+                }
+            }
+            Screen::Map => {
+                let Mode::Campaign(journey) = &mut self.mode else {
+                    self.screen = Screen::Title;
+                    return;
+                };
+                match journey.step(input, pressed, &mut self.events) {
+                    MapAction::Stay => {}
+                    MapAction::Enter(_) => self.enter_level(),
+                    MapAction::Title => self.screen = Screen::Title,
                 }
             }
             Screen::Playing => {
@@ -170,27 +277,46 @@ impl Game {
                     return;
                 };
                 world.step(input, &mut self.events);
-                let (status, score) = (world.status(), world.score());
-                match status {
-                    WorldStatus::Playing => {}
-                    WorldStatus::Complete => self.screen = Screen::LevelComplete,
-                    WorldStatus::GameOver => self.screen = Screen::GameOver,
-                }
-                if status != WorldStatus::Playing {
-                    self.high_score = self.high_score.max(score);
+                self.screen = match world.status() {
+                    WorldStatus::Playing => return,
+                    WorldStatus::Complete => Screen::LevelComplete,
+                    WorldStatus::GameOver => Screen::GameOver,
+                };
+                self.high_score = self.high_score.max(world.score());
+                if let Mode::Campaign(journey) = &mut self.mode {
+                    journey.finish(world);
+                    journey.progress_mut().high_score = self.high_score;
                 }
             }
             Screen::Paused => {
+                if input.back_pressed {
+                    if let (Mode::Campaign(journey), Some(world)) = (&mut self.mode, &self.world) {
+                        // Mid-death, with the last life already counted: the
+                        // run is over, not saved by leaving.
+                        self.high_score = self.high_score.max(world.score());
+                        journey.finish(world);
+                        journey.progress_mut().high_score = self.high_score;
+                        self.leave_level();
+                        return;
+                    }
+                }
                 if input.pause_pressed || input.start_pressed {
                     self.screen = Screen::Playing;
                 }
             }
             Screen::LevelComplete | Screen::GameOver => {
                 if input.start_pressed {
-                    self.world = None;
-                    self.screen = Screen::Title;
+                    self.leave_level();
                 }
             }
+        }
+    }
+
+    /// The campaign under way; `None` in a single-level game.
+    pub fn journey(&self) -> Option<&Journey> {
+        match &self.mode {
+            Mode::Single(_) => None,
+            Mode::Campaign(journey) => Some(journey),
         }
     }
 

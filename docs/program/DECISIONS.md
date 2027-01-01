@@ -71,3 +71,16 @@ that would reverse it.
 - **Choice:** `labs/`, same text format, not on any map, not in the save.
 - **Evidence:** `build.rs` turns every folder of `worlds/` into campaign.
 - **Reversed if:** labs become content worth shipping on a map.
+
+### GD-026. The dash keeps all its speed (2027-01-01)
+
+- **Question:** what does a dash leave, and how does it fade? Replaces the exit at
+  `RUN_SPEED` that `docs/characters.md` documented, and the test that held it.
+- **Options:** a middle value, as Celeste does; the whole speed with a new decay; the
+  whole speed with the decays the game already has.
+- **Choice:** the last one. Above a run, holding the direction never costs more than
+  letting go: `OVERSPEED_DECEL` on the ground, `AIR_DECEL` in the air, less on ice.
+- **Evidence:** `docs/research/movement-lab.md`: a jump out of a dash flies 265 px
+  instead of 223, and the excess is gone in 26 ticks on the ground. The bot still
+  finishes every level with both heroes and the reach margins hold.
+- **Reversed if:** players overshoot platforms after a dash, or skip whole rooms.

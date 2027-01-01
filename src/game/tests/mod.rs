@@ -8,6 +8,7 @@ mod determinism;
 mod familiar;
 mod journey;
 mod labs;
+mod momentum;
 mod reach;
 mod replay;
 mod worlds;

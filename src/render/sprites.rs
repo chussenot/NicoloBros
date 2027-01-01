@@ -114,6 +114,28 @@ impl Sprite {
         self.draw_world_scaled(view, x - w * sx * 0.5, y - h * sy, sx, sy, flip_x, colour);
     }
 
+    /// Draws centred on world (`x`, `y`), turned by `angle` radians.
+    pub fn draw_turned(&self, view: &View, x: f32, y: f32, angle: f32, colour: Color) {
+        let (w, h) = self.world_size();
+        let (w, h) = (view.scale(w), view.scale(h));
+        let (cx, cy) = view.to_screen(x, y);
+        let reach = w + h;
+        if cx < -reach || cy < -reach || cx > view.screen_w + reach || cy > view.screen_h + reach {
+            return;
+        }
+        draw_texture_ex(
+            &self.texture,
+            cx - w * 0.5,
+            cy - h * 0.5,
+            colour,
+            DrawTextureParams {
+                dest_size: Some(Vec2::new(w, h)),
+                rotation: angle,
+                ..Default::default()
+            },
+        );
+    }
+
     /// Draws in screen space (HUD, menus), `px` screen pixels per art pixel.
     pub fn draw_screen(&self, x: f32, y: f32, px: f32, colour: Color) {
         draw_texture_ex(
@@ -213,6 +235,34 @@ impl CatSprites {
     }
 }
 
+/// The pieces things break into.
+pub struct BitSprites {
+    pub shell: Sprite,
+    pub head: Sprite,
+    pub leg: Sprite,
+    pub blob: Sprite,
+    pub spring: Sprite,
+    pub coin: Sprite,
+    pub scarf_nico: Sprite,
+    pub scarf_lola: Sprite,
+}
+
+impl BitSprites {
+    fn load() -> Self {
+        let s = Sprite::from_art;
+        Self {
+            shell: s("bit_shell", art::BIT_SHELL),
+            head: s("bit_head", art::BIT_HEAD),
+            leg: s("bit_leg", art::BIT_LEG),
+            blob: s("bit_blob", art::BIT_BLOB),
+            spring: s("bit_spring", art::BIT_SPRING),
+            coin: s("bit_coin", art::BIT_COIN),
+            scarf_nico: s("bit_scarf", art::BIT_SCARF),
+            scarf_lola: Sprite::from_art_with("bit_scarf", art::BIT_SCARF, art::lola_lookup),
+        }
+    }
+}
+
 /// Every sprite in the game.
 pub struct Sprites {
     pub nico: HeroSprites,
@@ -220,6 +270,7 @@ pub struct Sprites {
     /// The cat with its eyes dim, and glowing when it can be called.
     pub cat: CatSprites,
     pub cat_ready: CatSprites,
+    pub bits: BitSprites,
     pub walker: [Sprite; 2],
     pub walker_flat: Sprite,
     pub hopper_idle: Sprite,
@@ -254,6 +305,7 @@ impl Sprites {
             lola: HeroSprites::load(art::lola_lookup),
             cat: CatSprites::load(palette::lookup),
             cat_ready: CatSprites::load(art::cat_ready_lookup),
+            bits: BitSprites::load(),
             walker: [s("walker_0", art::WALKER_0), s("walker_1", art::WALKER_1)],
             walker_flat: s("walker_flat", art::WALKER_FLAT),
             hopper_idle: s("hopper_idle", art::HOPPER_IDLE),

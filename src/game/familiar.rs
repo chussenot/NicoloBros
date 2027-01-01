@@ -136,6 +136,8 @@ pub struct Familiar {
     errand: Errand,
     leap: Option<Leap>,
     cooldown: u32,
+    /// Vanished until Lola is back (see [`Familiar::mourn`]).
+    gone: bool,
     /// The point of Lola's path the cat is at, and the ones after it.
     here: Step,
     trail: VecDeque<Step>,
@@ -157,6 +159,7 @@ impl Familiar {
             errand: Errand::Follow,
             leap: None,
             cooldown: 0,
+            gone: false,
             here,
             trail: VecDeque::new(),
             offset: 0.0,
@@ -193,9 +196,34 @@ impl Familiar {
         self.errand == Errand::Follow && self.cooldown == 0
     }
 
+    /// Vanished for the moment: do not draw it.
+    pub fn is_gone(&self) -> bool {
+        self.gone
+    }
+
     /// Flying at an enemy.
     pub fn is_pouncing(&self) -> bool {
         matches!(self.errand, Errand::Pounce { .. })
+    }
+
+    /// Lola lost a life, and the world holds still: a cat on the ground sits
+    /// down, one in the air vanishes rather than hang there.
+    pub(crate) fn mourn(&mut self, events: &mut Vec<GameEvent>) {
+        if self.anim == FamiliarAnim::Leap {
+            self.puff(events);
+            self.gone = true;
+        } else {
+            self.anim = FamiliarAnim::Sit;
+        }
+        self.errand = Errand::Follow;
+        self.leap = None;
+    }
+
+    /// A command now would be for an enemy.
+    pub(crate) fn sees_enemy(&self, level: &Level, player: &Player, enemies: &[Enemy]) -> bool {
+        [self.center(), player.center()]
+            .iter()
+            .any(|from| nearest_enemy(level, player, enemies, *from).is_some())
     }
 
     /// One step, after the player and the enemies have moved.

@@ -275,7 +275,8 @@ pub const HERO_HURT: Art = &[
     "..kbbbk.kbbbk...",
 ];
 
-/// Out of hearts: facing us, dizzy, arms flung up.
+/// Out of hearts: facing us, dizzy, arms flung up. The scarf has come off:
+/// it falls as debris.
 pub const HERO_DEAD: Art = &[
     "................",
     ".kk..........kk.",
@@ -288,7 +289,7 @@ pub const HERO_DEAD: Art = &[
     "..ktkskssksktk..",
     "..ktkcskkscktk..",
     "..ktkksssskktk..",
-    "...kOoooooooOk..",
+    "...kTttttttTTk..",
     "...ktttthtttk...",
     "...kpppppppPk...",
     "...kppk..kppk...",

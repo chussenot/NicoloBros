@@ -18,8 +18,6 @@ use super::character::DASH_DISTANCE;
 use super::physics::tile_coord;
 use super::{Character, Enemy, EnemyKind, EnemyState, Input, Level, Tile, World, TILE};
 
-/// How far ahead an enemy makes the bot send Lola's cat.
-const CAT_CALL_RANGE: f32 = 6.0 * TILE;
 /// How far past the front foot the bot looks for the end of the ground.
 const GAP_LOOKAHEAD: f32 = 6.0;
 /// How far ahead a wall makes the bot jump.
@@ -48,17 +46,11 @@ fn safe_column(level: &Level, x: f32, row: i32) -> bool {
         .is_some_and(Tile::supports)
 }
 
-/// The cat is ready and there is an enemy ahead, near the player's height.
+/// The cat is ready and would find an enemy.
 fn wants_cat(world: &World) -> bool {
-    let b = world.player().aabb();
     !world.player().is_dead()
-        && world.familiar().is_some_and(|cat| cat.is_ready())
-        && world.enemies().iter().any(|e| {
-            let c = e.aabb().center();
-            let dx = (c.x - b.center_x()) * world.player().facing().sign();
-            e.is_harmful()
-                && (0.0..CAT_CALL_RANGE).contains(&dx)
-                && (c.y - b.center_y()).abs() < TILE
+        && world.familiar().is_some_and(|cat| {
+            cat.is_ready() && cat.sees_enemy(world.level(), world.player(), world.enemies())
         })
 }
 

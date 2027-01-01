@@ -123,7 +123,7 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     if info.character == Character::Lola {
         // At her heels, as in play.
         let cat = &sprites.cat_ready.run[super::entities::cycle(tick, 10, 2, 0)];
-        let sx = start - 14.0 * cast_px - cat.w * cast_px * 0.5;
+        let sx = start - 18.0 * cast_px - cat.w * cast_px * 0.5;
         cat.draw_screen(sx, ground - cat.h * cast_px, cast_px, WHITE);
     }
     draw_rectangle(
@@ -137,8 +137,12 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     centred(
         font,
         &format!(
-            "< {} >  LEFT RIGHT: CHOOSE",
-            info.character.name().to_uppercase()
+            "< {} >  LEFT RIGHT: CHOOSE{}",
+            info.character.name().to_uppercase(),
+            match info.character {
+                Character::Nico => "",
+                Character::Lola => "    C: DASH    V: SEND THE CAT",
+            }
         ),
         cx,
         ground + 14.0 * u,

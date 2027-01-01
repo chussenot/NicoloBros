@@ -515,6 +515,9 @@ impl World {
         self.lives = self.lives.saturating_sub(1);
         self.stomp_chain = 0;
         events.push(GameEvent::PlayerDied);
+        if let Some(cat) = self.familiar.as_mut() {
+            cat.mourn(events);
+        }
     }
 
     /// Back at the last activated checkpoint (or the start) with full hearts

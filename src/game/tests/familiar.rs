@@ -380,8 +380,30 @@ fn a_lost_life_brings_it_back_to_her_side() {
     while player(&game).is_dead() {
         game.step(&NONE);
     }
-    assert!(cat(&game).is_ready());
+    assert!(cat(&game).is_ready() && !cat(&game).is_gone());
     assert!((player(&game).feet().x - cat(&game).feet().x).abs() < 40.0);
+}
+
+#[test]
+fn it_never_hangs_in_the_air_while_she_is_dead() {
+    // Into the pit at a run, with the cat right behind.
+    let mut game = lola(
+        "\
+..............................
+..............................
+....P.........................
+##########...#################",
+    );
+    let mut events = Vec::new();
+    while !player(&game).is_dead() {
+        game.step(&RIGHT);
+        events = game.drain_events();
+    }
+    assert!(cat(&game).is_gone());
+    assert_eq!(
+        count(&events, |e| matches!(e, GameEvent::CatPuffed { .. })),
+        1
+    );
 }
 
 #[test]

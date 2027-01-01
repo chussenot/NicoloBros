@@ -27,6 +27,8 @@ byte for byte.
 
 - Window and input: [macroquad](https://github.com/not-fl3/macroquad) 0.4,
   with its own audio backend switched off.
+- Debris physics: [Rapier](https://github.com/dimforge/rapier) 0.36, for the
+  pieces of enemies, coins and scarves only. It never touches gameplay.
 - Sound: Sonomorph's chip8 engine, pinned by revision in `Cargo.toml`.
 
 ## How to play
@@ -58,7 +60,13 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 - **Lola**: Nico's sister, a recolour that walks, runs and jumps identically.
   Her extra is a **dash** on **C**: 0.2 s at 480 px/s (three tiles) in the
   way she faces, flat even in the air, then a 0.5 s cooldown. A wall or a hit
-  ends it early. Nico ignores C. Details: [docs/characters.md](docs/characters.md).
+  ends it early. Nico ignores C.
+  She is also followed everywhere by her **black cat**. **V** sends it up to
+  seven tiles: it pounces on the nearest enemy ahead (100 points), or with none
+  in reach brings back up to five coins. Its eyes glow when it is ready; it
+  rests 1.5 s between errands. Details: [docs/characters.md](docs/characters.md).
+
+![Lola's cat bounds back to her while the beetle it caught falls to pieces](docs/img/cat.png)
 
 ![Lola mid-dash, with her trail](docs/img/dash.png)
 
@@ -77,6 +85,7 @@ Regenerate the picture (release build, any display; the same command under
 | Jump (hold for higher) | Space, Z, W or Up |
 | Run (hold) | Left or right Shift, or X |
 | Dash (Lola only) | C |
+| Send the cat (Lola only) | V |
 | Choose character (title) | Left / Right arrows, or A / D |
 | Start / confirm | Enter (or keypad Enter) |
 | Pause / resume | Esc or P (Enter also resumes) |
@@ -102,7 +111,7 @@ bars.
 
 You need:
 
-- Rust 1.85 or newer (`rust-version` in `Cargo.toml`).
+- Rust 1.90 or newer (`rust-version` in `Cargo.toml`).
 - A C compiler. Sonomorph's chip8 engine is C. `build.rs` compiles it and runs
   it at build time to render the sounds. The game binary itself runs no C.
 - On Linux, for the default `audio` feature: the ALSA development files and
@@ -202,7 +211,7 @@ a window or an audio device.
 | Simulation | `src/game/` | Physics, level, player, enemies, score and screens. Pure Rust and deterministic: no macroquad, no Sonomorph, no clock, no randomness. `Game::step` advances exactly one tick of 1/120 s. |
 | Events | `src/events.rs` | The contract between the simulation and everything that reacts to it: the simulation pushes `GameEvent`s (jumped, landed, coin, stomp, hurt, died, checkpoint, level complete, game over) and reports a `Screen`. |
 | Audio | `src/audio/` | Maps events and screens to Sonomorph commands, and plays them. See [Audio architecture](#audio-architecture). |
-| Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, particles, HUD, menus, input and the frame clock. It only reads the simulation. |
+| Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, particles, Rapier debris, HUD, menus, input and the frame clock. It only reads the simulation. |
 | Main | `src/main.rs` | Parses the flags, opens the 1280×720 window and runs the frame loop. |
 
 Each frame, `main.rs` reads the keyboard, then `render::app::App::update`:
@@ -222,7 +231,8 @@ Then `App::draw` renders:
 
 - the sky gradient, with clouds, far mountains and near hills in parallax;
 - the tiles in view, and only those;
-- the coins, flags, goal pole, enemies and player, then the particles;
+- the debris, then the coins, flags, goal pole, enemies, cat and player, then
+  the particles;
 - the HUD and the overlay for the current screen.
 
 The camera follows the player's feet with a dead zone and smoothing, clamped to
@@ -242,7 +252,7 @@ In short:
   engine. The game has no synthesizer or mixer of its own, and macroquad's
   audio backend is not linked.
 - **Scores are text.** `audio/music/*.abc` (four tracks: title, level, level
-  clear, game over) and `audio/sfx/*.abc` (seven effects) are ABC scores in
+  clear, game over) and `audio/sfx/*.abc` (ten effects) are ABC scores in
   Sonomorph's chip8 dialect, all written for this game.
 - **Rendered at build time.** `build.rs` renders each score with
   `sonomorph::chip8::render_file` at 22,050 Hz, using the `render` feature of
@@ -250,7 +260,7 @@ In short:
   exact length. Effects and stingers have their trailing silence trimmed.
   Everything is encoded to 8-bit mu-law in `OUT_DIR`. A score that fails to
   render, or renders only silence, fails the build.
-- **Embedded.** `src/audio/cue.rs` names the eleven cues and embeds the
+- **Embedded.** `src/audio/cue.rs` names the fourteen cues and embeds the
   rendered bytes with `include_bytes!`. The game binary carries the audio and
   runs no C.
 - **Mixed on its own thread.** With the `audio` feature, `Audio` opens a
@@ -322,7 +332,8 @@ Cargo.toml          macroquad (no audio backend); Sonomorph, twice: runtime and 
 build.rs            renders audio/**/*.abc to mu-law at build time
 audio/
   music/            title, level, level_clear, game_over (.abc)
-  sfx/              jump, land, coin, stomp, hurt, die, checkpoint (.abc)
+  sfx/              jump, dash, land, coin, stomp, hurt, die, checkpoint,
+                    meow, swipe (.abc)
 docs/
   audio.md          the audio reference
   img/              the README's screenshots (scripts/screenshots.sh)
@@ -336,13 +347,14 @@ src/
     world.rs        one session: rules, score, lives, hearts, timer
     player.rs       movement, jumping, damage, animation state
     enemy.rs        walker and hopper
+    familiar.rs     Lola's cat
     level.rs        tile map parser; levels/level1.txt
     physics.rs      boxes and tile collision
     autopilot.rs    the bot behind --autoplay and the level-completion test
     tests/          scripted runs through level 1
   audio/
     mod.rs          Audio: the device, volume, mute, silent fallback
-    cue.rs          the eleven embedded cues
+    cue.rs          the fourteen embedded cues
     director.rs     events and screens to mixer commands
     tests.rs        cue budgets and director behaviour
   main.rs           the binary: flags, window, frame loop
@@ -359,8 +371,9 @@ src/
     font.rs, text.rs  the 5×7 pixel font
     background.rs   sky gradient, clouds and parallax layers
     tiles.rs        the level's tiles, culled to the view
-    entities.rs     coins, flags, goal, enemies and player
+    entities.rs     coins, flags, goal, enemies, cat and player
     particles.rs    particles, popups, flashes, shake
+    debris.rs       Rapier: pieces of enemies, coin bits, dropped scarves
     hud.rs          the top bar
     screens.rs      title, pause, level clear and game over
 ```

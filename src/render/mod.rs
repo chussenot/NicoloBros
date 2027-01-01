@@ -8,7 +8,7 @@
 //! - Pure, unit-tested logic: [`camera`] (follow, dead zone, clamping,
 //!   world-to-screen), [`input`] (key edges reach exactly one step),
 //!   [`timestep`] (the fixed-step accumulator), [`particles`] (feedback
-//!   state), [`pixmap`] and [`font`] (pixel art and glyphs as data),
+//!   state), [`debris`] (Rapier bodies), [`pixmap`] and [`font`] (pixel art and glyphs as data),
 //!   [`cli`] (flags), and [`app`]'s frame update.
 //! - Drawing, which only reads: [`background`], [`tiles`], [`entities`],
 //!   [`hud`], [`screens`], [`text`], [`sprites`].
@@ -19,6 +19,7 @@ pub mod art;
 pub mod background;
 pub mod camera;
 pub mod cli;
+pub mod debris;
 pub mod entities;
 pub mod font;
 pub mod hud;

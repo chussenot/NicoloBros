@@ -17,6 +17,9 @@ const POLE_DARK: Rgba = [26, 28, 44, 255];
 const POLE_LIGHT: Rgba = [214, 220, 232, 255];
 const KNOB: Rgba = [255, 214, 64, 255];
 
+/// How much of an enemy's squash shows it flat (0 to 1).
+const SQUASH_SHOWN: f32 = 0.2;
+
 /// Which frame of an `n`-frame loop to show at `tick`, `ticks_per_frame`
 /// steps a frame, offset by `phase`.
 pub fn cycle(tick: u64, ticks_per_frame: u64, n: usize, phase: u64) -> usize {
@@ -35,7 +38,7 @@ pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) 
     for enemy in world.enemies() {
         draw_enemy(enemy, view, sprites, tick);
     }
-    if let Some(cat) = world.familiar() {
+    if let Some(cat) = world.familiar().filter(|cat| !cat.is_gone()) {
         draw_cat(cat, view, sprites, tick);
     }
     draw_player(world.player(), view, sprites, tick);
@@ -156,12 +159,11 @@ fn draw_enemy(enemy: &Enemy, view: &View, sprites: &Sprites, tick: u64) {
         return;
     }
     let flip = flip_for(enemy.facing());
-    // Squashed enemies blink away over the last part of their squash.
-    let alpha = match enemy.squash_progress() {
-        Some(p) if p > 0.6 && cycle(tick, 4, 2, 0) == 1 => 0.25,
-        _ => 1.0,
-    };
-    let colour = faded([255, 255, 255, 255], alpha);
+    // Flat for an instant, for the impact; then only its debris is left.
+    if enemy.squash_progress().is_some_and(|p| p > SQUASH_SHOWN) {
+        return;
+    }
+    let colour = WHITE;
     match enemy.kind() {
         EnemyKind::Walker => {
             let sprite = match enemy.state() {

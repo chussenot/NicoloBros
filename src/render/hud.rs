@@ -1,11 +1,47 @@
 //! The heads-up display: score, coins, lives, hearts, time left and sound.
 
 use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::World;
+use nicolo_bros::game::{boss::BOSS_HP, Boss, BossKind, World};
 
 use super::palette::{self, to_color, Rgba};
 use super::sprites::Sprites;
 use super::text::PixelFont;
+
+/// The boss's name and the hits it has left, under the HUD while the fight is
+/// on.
+pub fn draw_boss(boss: &Boss, font: &PixelFont, screen_w: f32, screen_h: f32) {
+    if !boss.is_fighting() {
+        return;
+    }
+    let u = ui_scale(screen_h);
+    let px = (2.0 * u).round().max(1.0);
+    let name = match boss.kind() {
+        BossKind::Beetle => "THE BEETLE KING",
+        BossKind::Bat => "THE BAT QUEEN",
+        BossKind::Hedgehog => "THE KING OF SPINES",
+    };
+    let (cell_w, cell_h, gap) = (54.0 * u, 12.0 * u, 6.0 * u);
+    let w = BOSS_HP as f32 * (cell_w + gap) - gap;
+    let (left, top) = ((screen_w - w) * 0.5, 92.0 * u);
+    let panel_w = w.max(PixelFont::width(name, px)) + 28.0 * u;
+    draw_rectangle(
+        (screen_w - panel_w) * 0.5,
+        64.0 * u,
+        panel_w,
+        50.0 * u,
+        to_color(palette::PANEL),
+    );
+    font.draw_centered_shadowed(name, screen_w * 0.5, 71.0 * u, px, palette::TEXT, 1.0);
+    for i in 0..BOSS_HP {
+        let colour = if i < boss.hp() {
+            palette::TEXT_WARN
+        } else {
+            [66, 72, 102, 255]
+        };
+        let x = left + i as f32 * (cell_w + gap);
+        draw_rectangle(x, top, cell_w, cell_h, to_color(colour));
+    }
+}
 
 /// What the HUD shows about sound.
 #[derive(Clone, Copy, Debug, PartialEq)]

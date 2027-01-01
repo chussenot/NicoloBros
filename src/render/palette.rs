@@ -5,6 +5,8 @@
 //! hills, text) are named constants below it. All of it is plain data, so it
 //! is tested without a window.
 
+use nicolo_bros::game::Theme;
+
 /// A colour as red, green, blue and alpha bytes.
 pub type Rgba = [u8; 4];
 
@@ -73,6 +75,13 @@ pub const PALETTE: &[(char, Rgba)] = &[
     // Spikes
     ('8', rgba(200, 206, 222, 255)), // steel
     ('9', rgba(112, 122, 150, 255)), // steel shadow
+    // Ice
+    ('%', rgba(232, 250, 255, 255)), // ice, lit
+    ('&', rgba(150, 214, 240, 255)), // ice
+    ('$', rgba(92, 158, 206, 255)),  // ice shadow
+    // The world map's water
+    ('@', rgba(70, 140, 214, 255)),
+    ('~', rgba(168, 216, 246, 255)),
 ];
 
 /// The colour for a pixel-map character, or `None` for an unknown one.
@@ -82,6 +91,116 @@ pub fn lookup(ch: char) -> Option<Rgba> {
         .iter()
         .find(|(c, _)| *c == ch)
         .map(|(_, colour)| *colour)
+}
+
+/// The ground, bricks and planks of a world, where they differ from the
+/// meadow's: the same pictures in other colours.
+pub fn theme_lookup(theme: Theme) -> fn(char) -> Option<Rgba> {
+    match theme {
+        Theme::Meadow => lookup,
+        Theme::Cave => cave_lookup,
+        Theme::Glacier => glacier_lookup,
+    }
+}
+
+fn cave_lookup(ch: char) -> Option<Rgba> {
+    Some(match ch {
+        // Glowing moss on violet rock.
+        'f' => rgba(132, 232, 206, 255),
+        'e' => rgba(54, 158, 150, 255),
+        'E' => rgba(34, 104, 112, 255),
+        'd' => rgba(92, 84, 128, 255),
+        'D' => rgba(66, 58, 98, 255),
+        'x' => rgba(42, 36, 68, 255),
+        'a' => rgba(132, 122, 170, 255),
+        // Cut stone.
+        '1' => rgba(112, 118, 158, 255),
+        '2' => rgba(72, 76, 112, 255),
+        '3' => rgba(154, 160, 196, 255),
+        '4' => rgba(42, 42, 68, 255),
+        _ => return lookup(ch),
+    })
+}
+
+fn glacier_lookup(ch: char) -> Option<Rgba> {
+    Some(match ch {
+        // Snow on blue rock.
+        'f' => rgba(255, 255, 255, 255),
+        'e' => rgba(236, 244, 252, 255),
+        'E' => rgba(178, 204, 232, 255),
+        'd' => rgba(108, 136, 178, 255),
+        'D' => rgba(78, 104, 148, 255),
+        'x' => rgba(50, 70, 112, 255),
+        'a' => rgba(152, 178, 212, 255),
+        // Blocks of packed snow.
+        '1' => rgba(170, 200, 228, 255),
+        '2' => rgba(118, 150, 190, 255),
+        '3' => rgba(220, 236, 250, 255),
+        '4' => rgba(72, 100, 146, 255),
+        _ => return lookup(ch),
+    })
+}
+
+/// A world's air: what is drawn behind its tiles.
+#[derive(Clone, Copy, Debug)]
+pub struct Scenery {
+    pub sky_top: Rgba,
+    pub sky_bottom: Rgba,
+    pub far: Rgba,
+    pub far_light: Rgba,
+    pub near: Rgba,
+    pub near_dark: Rgba,
+    pub near_light: Rgba,
+    pub clouds: bool,
+    pub snow: bool,
+    /// The map's ground, and its second shade.
+    pub map: Rgba,
+    pub map_dark: Rgba,
+}
+
+/// The scenery of `theme`.
+pub fn scenery(theme: Theme) -> Scenery {
+    match theme {
+        Theme::Meadow => Scenery {
+            sky_top: SKY_TOP,
+            sky_bottom: SKY_BOTTOM,
+            far: FAR_HILL,
+            far_light: FAR_HILL_LIGHT,
+            near: NEAR_HILL,
+            near_dark: NEAR_HILL_DARK,
+            near_light: NEAR_HILL_LIGHT,
+            clouds: true,
+            snow: false,
+            map: rgba(118, 196, 104, 255),
+            map_dark: rgba(102, 180, 94, 255),
+        },
+        Theme::Cave => Scenery {
+            sky_top: rgba(30, 28, 54, 255),
+            sky_bottom: rgba(74, 72, 116, 255),
+            far: rgba(62, 62, 104, 255),
+            far_light: rgba(80, 82, 128, 255),
+            near: rgba(48, 46, 82, 255),
+            near_dark: rgba(38, 36, 66, 255),
+            near_light: rgba(66, 84, 116, 255),
+            clouds: false,
+            snow: false,
+            map: rgba(82, 76, 118, 255),
+            map_dark: rgba(72, 66, 106, 255),
+        },
+        Theme::Glacier => Scenery {
+            sky_top: rgba(70, 98, 168, 255),
+            sky_bottom: rgba(206, 224, 244, 255),
+            far: rgba(146, 174, 214, 255),
+            far_light: rgba(226, 238, 250, 255),
+            near: rgba(176, 202, 230, 255),
+            near_dark: rgba(132, 162, 202, 255),
+            near_light: rgba(244, 250, 255, 255),
+            clouds: true,
+            snow: true,
+            map: rgba(222, 234, 246, 255),
+            map_dark: rgba(206, 222, 240, 255),
+        },
+    }
 }
 
 // Colours used by code rather than by pixel maps.

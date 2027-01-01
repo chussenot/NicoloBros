@@ -9,10 +9,10 @@
 //!   world-to-screen), [`input`] (key edges reach exactly one step),
 //!   [`timestep`] (the fixed-step accumulator), [`particles`] (feedback
 //!   state), [`debris`] (Rapier bodies), [`pixmap`] and [`font`] (pixel art and glyphs as data),
-//!   [`cli`] (flags), and [`app`]'s frame update.
+//!   [`cli`] (flags), [`save`] (the save file), and [`app`]'s frame update.
 //! - Drawing, which only reads: [`background`], [`tiles`], [`entities`],
-//!   [`hud`], [`screens`], [`text`], [`sprites`].
-//! - Data: [`palette`] and [`art`], the original pixel art as text.
+//!   [`hud`], [`screens`], [`overworld`] (the world map), [`text`], [`sprites`].
+//! - Data: [`palette`], [`art`] and [`world_art`], the original pixel art as text.
 
 pub mod app;
 pub mod art;
@@ -24,14 +24,17 @@ pub mod entities;
 pub mod font;
 pub mod hud;
 pub mod input;
+pub mod overworld;
 pub mod palette;
 pub mod particles;
 pub mod pixmap;
+pub mod save;
 pub mod screens;
 pub mod sprites;
 pub mod text;
 pub mod tiles;
 pub mod timestep;
+pub mod world_art;
 
 /// Everything uploaded to the GPU at startup.
 pub struct Graphics {

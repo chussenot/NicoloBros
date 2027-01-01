@@ -8,10 +8,11 @@
 use std::f32::consts::TAU;
 
 use macroquad::prelude::draw_rectangle;
+use nicolo_bros::game::{Theme, TILE};
 
 use super::art::ART_PX;
 use super::camera::View;
-use super::palette::{self, mix, to_color, Rgba};
+use super::palette::{self, mix, to_color, Rgba, Scenery};
 use super::pixmap::PixelMap;
 use super::sprites::{Sprite, Sprites};
 
@@ -28,39 +29,83 @@ const NEAR_PARALLAX: f32 = 0.5;
 
 /// World y of each layer's bottom edge, when the camera rests at the bottom
 /// of the level ([`REST_TOP`]).
+/// A level 18 tiles high.
+const USUAL_HEIGHT: f32 = 18.0 * TILE;
 const FAR_BASE_Y: f32 = 520.0;
 const NEAR_BASE_Y: f32 = 556.0;
 /// The view's top when the camera sits on the ground of an 18-row level.
 const REST_TOP: f32 = 96.0;
 
-/// The two generated hill layers.
+/// The two generated hill layers of each theme.
 pub struct Background {
+    meadow: Layers,
+    cave: Layers,
+    glacier: Layers,
+}
+
+struct Layers {
     far: Sprite,
     near: Sprite,
+}
+
+impl Layers {
+    fn load(theme: Theme) -> Self {
+        let scenery = palette::scenery(theme);
+        Self {
+            far: Sprite::from_map(&far_mountains(&scenery)),
+            near: Sprite::from_map(&near_hills(&scenery)),
+        }
+    }
 }
 
 impl Background {
     /// Generates and uploads the layers. Needs the window.
     pub fn load() -> Self {
         Self {
-            far: Sprite::from_map(&far_mountains()),
-            near: Sprite::from_map(&near_hills()),
+            meadow: Layers::load(Theme::Meadow),
+            cave: Layers::load(Theme::Cave),
+            glacier: Layers::load(Theme::Glacier),
         }
     }
 
-    /// Draws sky, clouds, mountains and hills for `view`. `secs` drives the
-    /// cloud drift.
-    pub fn draw(&self, sprites: &Sprites, view: &View, secs: f32, sky: (Rgba, Rgba)) {
-        draw_sky(view, sky);
-        draw_clouds(sprites, view, secs);
-        self.draw_layer(&self.far, view, FAR_PARALLAX, FAR_BASE_Y, palette::FAR_HILL);
+    /// Draws sky, clouds, mountains, hills and snow for `view`. `secs` drives
+    /// what drifts; `level_h` is how deep the level is, in world pixels: the
+    /// hills stand at the foot of it. `sky` replaces the theme's own (top, bottom).
+    pub fn draw(
+        &self,
+        sprites: &Sprites,
+        view: &View,
+        secs: f32,
+        level_h: f32,
+        theme: Theme,
+        sky: Option<(Rgba, Rgba)>,
+    ) {
+        let scenery = palette::scenery(theme);
+        let layers = match theme {
+            Theme::Meadow => &self.meadow,
+            Theme::Cave => &self.cave,
+            Theme::Glacier => &self.glacier,
+        };
+        // The layers are placed for a level of the usual height.
+        let view = &View {
+            top: view.top - (level_h - USUAL_HEIGHT),
+            ..*view
+        };
+        draw_sky(view, sky.unwrap_or((scenery.sky_top, scenery.sky_bottom)));
+        if scenery.clouds {
+            draw_clouds(sprites, view, secs);
+        }
+        self.draw_layer(&layers.far, view, FAR_PARALLAX, FAR_BASE_Y, scenery.far);
         self.draw_layer(
-            &self.near,
+            &layers.near,
             view,
             NEAR_PARALLAX,
             NEAR_BASE_Y,
-            palette::NEAR_HILL_DARK,
+            scenery.near_dark,
         );
+        if scenery.snow {
+            draw_snow(view, secs);
+        }
     }
 
     /// One repeating layer, its bottom at `base_y` (world) and the screen
@@ -153,6 +198,29 @@ fn draw_clouds(sprites: &Sprites, view: &View, secs: f32) {
     }
 }
 
+/// Snow falling in front of the hills: each flake's path is a function of
+/// time, so there is nothing to keep.
+fn draw_snow(view: &View, secs: f32) {
+    const FLAKES: u32 = 70;
+    let size = (ART_PX * view.zoom).round().max(1.0);
+    let (w, h) = (view.screen_w + size, view.screen_h + size);
+    for i in 0..FLAKES {
+        let seed = (i.wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32;
+        let depth = 0.4 + 0.6 * (i as f32 * 0.37).fract();
+        let sway = (secs * 0.9 + i as f32).sin() * 14.0;
+        let x = seed * w * 7.0 + (sway - view.left * depth * 0.6) * view.zoom;
+        let y = (i as f32 * 0.618).fract() * h + secs * 46.0 * depth * view.zoom;
+        let shade = (150.0 + 105.0 * depth) as u8;
+        draw_rectangle(
+            x.rem_euclid(w) - size,
+            y.rem_euclid(h) - size,
+            size,
+            size,
+            to_color([255, 255, 255, shade]),
+        );
+    }
+}
+
 /// `t` in 0..1 as a triangle wave in 0..1, peaking at 0.5.
 fn triangle(t: f32) -> f32 {
     1.0 - 2.0 * (t.rem_euclid(1.0) - 0.5).abs()
@@ -174,41 +242,41 @@ pub fn hill_height(x: usize) -> f32 {
         + 3.0 * (TAU * t * 7.0).sin()
 }
 
-/// The far mountains: hazy blue, a lighter ridge line, light peaks and a
+/// The far mountains: hazy, a lighter ridge line, light peaks and a
 /// band of haze along the foot.
-pub fn far_mountains() -> PixelMap {
+pub fn far_mountains(scenery: &Scenery) -> PixelMap {
     PixelMap::from_fn(FAR_W, FAR_H, |x, y| {
         let top = FAR_H as f32 - mountain_height(x).round();
         let y = y as f32;
         if y < top {
             [0, 0, 0, 0]
         } else if y < top + 2.0 || (y < top + 8.0 && top < 34.0) {
-            palette::FAR_HILL_LIGHT
+            scenery.far_light
         } else if y >= FAR_H as f32 - 16.0 {
             // Haze gathering at the foot of the range.
-            mix(palette::FAR_HILL, palette::FAR_HILL_LIGHT, 0.4)
+            mix(scenery.far, scenery.far_light, 0.4)
         } else {
-            palette::FAR_HILL
+            scenery.far
         }
     })
 }
 
-/// The near hills: rounded and green, a dark outline, a light rim and
+/// The near hills: rounded, a dark outline, a light rim and
 /// scattered darker bushes.
-pub fn near_hills() -> PixelMap {
+pub fn near_hills(scenery: &Scenery) -> PixelMap {
     PixelMap::from_fn(NEAR_W, NEAR_H, |x, y| {
         let top = NEAR_H as f32 - hill_height(x).round();
         let y = y as f32;
         if y < top {
             [0, 0, 0, 0]
         } else if y < top + 1.0 {
-            palette::NEAR_HILL_DARK
+            scenery.near_dark
         } else if y < top + 3.0 {
-            palette::NEAR_HILL_LIGHT
+            scenery.near_light
         } else if (x * 7 + y as usize * 13) % 29 == 0 || (x * 7 + y as usize * 13 + 1) % 29 == 0 {
-            palette::NEAR_HILL_DARK
+            scenery.near_dark
         } else {
-            palette::NEAR_HILL
+            scenery.near
         }
     })
 }
@@ -239,7 +307,8 @@ mod tests {
 
     #[test]
     fn generated_layers_are_opaque_at_the_bottom_and_clear_at_the_top() {
-        for map in [far_mountains(), near_hills()] {
+        let scenery = palette::scenery(Theme::Meadow);
+        for map in [far_mountains(&scenery), near_hills(&scenery)] {
             for x in 0..map.width() {
                 assert_eq!(map.pixel(x, map.height() - 1)[3], 255);
                 assert_eq!(map.pixel(x, 0)[3], 0);

@@ -1,14 +1,15 @@
 //! The level's tiles, culled to the view.
 
-use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::{Level, Tile, TILE};
+use macroquad::prelude::draw_rectangle;
+use nicolo_bros::game::{Cell, Level, Player, Tile, TILE};
 
 use super::camera::View;
-use super::palette::{to_color, Rgba};
+use super::palette::{faded, theme_lookup, Rgba};
 use super::sprites::Sprites;
 
-/// The dark edge drawn where ground meets open air at its side.
-const EDGE: Rgba = [96, 52, 26, 255];
+/// The palette character of the dark edge drawn where ground meets open air
+/// at its side.
+const EDGE: char = 'x';
 /// How wide that edge is, in world pixels (one art pixel).
 const EDGE_W: f32 = 2.0;
 /// How far below a grassy top the side edge starts.
@@ -21,53 +22,89 @@ pub fn fill_variant(tx: i32, ty: i32) -> usize {
     ((h >> 3) & 1) as usize
 }
 
-/// Draws every tile the view can see.
-pub fn draw(level: &Level, view: &View, sprites: &Sprites) {
+/// How see-through a false wall is with the player in it.
+const INSIDE_ALPHA: f32 = 0.3;
+/// A false wall opens up this far around the player, in tiles.
+const INSIDE_REACH: i32 = 9;
+
+/// The false wall the player is in, if any: their cell, as `draw` takes it.
+pub fn inside(level: &Level, player: &Player) -> Option<Cell> {
+    let body = player.aabb();
+    let (cols, rows) = (body.tile_cols(), body.tile_rows());
+    (rows.0..=rows.1)
+        .flat_map(|y| (cols.0..=cols.1).map(move |x| Cell::new(x, y)))
+        .find(|c| level.tile(c.x, c.y) == Tile::Hidden)
+}
+
+/// Draws every tile the view can see. `inside` is the false wall to see
+/// through.
+pub fn draw(level: &Level, view: &View, sprites: &Sprites, inside: Option<Cell>) {
     let (c0, c1, r0, r1) = view.visible_cells(TILE);
     for ty in r0.max(0)..=r1.min(level.height() - 1) {
         for tx in c0.max(0)..=c1.min(level.width() - 1) {
-            draw_tile(level, view, sprites, tx, ty);
+            let near =
+                |c: Cell| (c.x - tx).abs() <= INSIDE_REACH && (c.y - ty).abs() <= INSIDE_REACH;
+            let see_through = level.tile(tx, ty) == Tile::Hidden && inside.is_some_and(near);
+            let alpha = if see_through { INSIDE_ALPHA } else { 1.0 };
+            draw_tile(level, view, sprites, tx, ty, alpha);
         }
     }
 }
 
 /// One tile, plus its side edges where ground meets air.
-pub fn draw_tile(level: &Level, view: &View, sprites: &Sprites, tx: i32, ty: i32) {
+fn draw_tile(level: &Level, view: &View, sprites: &Sprites, tx: i32, ty: i32, alpha: f32) {
     let tile = level.tile(tx, ty);
+    let set = sprites.tiles(level.rules().theme);
     let left = tx as f32 * TILE;
     let top = ty as f32 * TILE;
+    // A false wall is drawn as what stands next to it.
+    let brick = tile == Tile::Brick
+        || tile == Tile::Hidden
+            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(dx, dy)| level.tile(tx + dx, ty + dy) == Tile::Brick);
     let sprite = match tile {
         Tile::Air => return,
-        Tile::Ground => {
-            if level.tile(tx, ty - 1).is_solid() {
-                &sprites.ground_fill[fill_variant(tx, ty)]
+        _ if brick => &set.brick,
+        Tile::Ground | Tile::Hidden | Tile::Brick => {
+            if level.tile(tx, ty - 1).looks_solid() {
+                &set.ground_fill[fill_variant(tx, ty)]
             } else {
-                &sprites.ground_top
+                &set.ground_top
             }
         }
-        Tile::Brick => &sprites.brick,
-        Tile::OneWay => &sprites.one_way,
+        Tile::Ice => &sprites.ice,
+        Tile::OneWay => &set.one_way,
         Tile::Spikes => &sprites.spikes,
     };
-    sprite.draw_world(view, left, top, false, WHITE);
+    let white = faded([255, 255, 255, 255], alpha);
+    sprite.draw_world(view, left, top, false, white);
 
-    if tile == Tile::Ground {
-        let grassy = !level.tile(tx, ty - 1).is_solid();
+    if matches!(tile, Tile::Ground | Tile::Hidden) && !brick {
+        let edge_colour = theme_lookup(level.rules().theme)(EDGE).unwrap_or([0, 0, 0, 255]);
+        let grassy = !level.tile(tx, ty - 1).looks_solid();
         let from = if grassy { top + GRASS_DEPTH } else { top };
         // The map's own sides are walls, not cliffs: no edge there.
-        if tx > 0 && !level.tile(tx - 1, ty).is_solid() {
-            edge(view, left, from, top + TILE);
+        if tx > 0 && !level.tile(tx - 1, ty).looks_solid() {
+            edge(view, left, from, top + TILE, edge_colour, alpha);
         }
-        if tx + 1 < level.width() && !level.tile(tx + 1, ty).is_solid() {
-            edge(view, left + TILE - EDGE_W, from, top + TILE);
+        if tx + 1 < level.width() && !level.tile(tx + 1, ty).looks_solid() {
+            edge(
+                view,
+                left + TILE - EDGE_W,
+                from,
+                top + TILE,
+                edge_colour,
+                alpha,
+            );
         }
     }
 }
 
-fn edge(view: &View, x: f32, y0: f32, y1: f32) {
+fn edge(view: &View, x: f32, y0: f32, y1: f32, colour: Rgba, alpha: f32) {
     let (sx0, sy0) = view.to_screen(x, y0);
     let (sx1, sy1) = view.to_screen(x + EDGE_W, y1);
-    draw_rectangle(sx0, sy0, sx1 - sx0, sy1 - sy0, to_color(EDGE));
+    draw_rectangle(sx0, sy0, sx1 - sx0, sy1 - sy0, faded(colour, alpha));
 }
 
 #[cfg(test)]

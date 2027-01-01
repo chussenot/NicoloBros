@@ -3,7 +3,7 @@
 //! [`super::input`].
 
 use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::{Character, World};
+use nicolo_bros::game::{Character, Exit, Outcome, World};
 
 use super::hud::{padded, ui_scale};
 use super::palette::{self, faded, to_color, Rgba};
@@ -15,6 +15,8 @@ pub struct TitleInfo {
     pub high_score: u32,
     /// The character picked for the run.
     pub character: Character,
+    /// There is a game to go on with.
+    pub under_way: bool,
     /// Seconds since the program started (animation).
     pub secs: f32,
 }
@@ -153,7 +155,11 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     if blink(info.secs, 1.0) {
         centred(
             font,
-            "PRESS ENTER TO START",
+            if info.under_way {
+                "PRESS ENTER TO CONTINUE"
+            } else {
+                "PRESS ENTER TO START"
+            },
             cx,
             ground + 44.0 * u,
             (4.0 * u).round(),
@@ -185,12 +191,35 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     }
 }
 
-/// The pause overlay.
-pub fn draw_pause(font: &PixelFont, w: f32, h: f32) {
+/// Seconds the level's name stays up when it starts.
+pub const BANNER_SECS: f32 = 2.4;
+
+/// The level's number and name, sliding in and out as it starts.
+pub fn draw_banner(font: &PixelFont, number: &str, name: &str, since: f32, w: f32, h: f32) {
+    if since >= BANNER_SECS {
+        return;
+    }
+    let u = ui_scale(h);
+    let shown = (since / 0.25)
+        .min((BANNER_SECS - since) / 0.35)
+        .clamp(0.0, 1.0);
+    let bar = 92.0 * u * shown;
+    let cy = h * 0.3;
+    draw_rectangle(0.0, cy - bar * 0.5, w, bar, faded([12, 14, 34, 255], 0.7));
+    if shown < 1.0 {
+        return;
+    }
+    let px = (4.0 * u).round();
+    centred(font, number, w * 0.5, cy - 36.0 * u, px, palette::TEXT_GOLD);
+    centred(font, name, w * 0.5, cy + 4.0 * u, px, palette::TEXT);
+}
+
+/// The pause overlay. `to_map`: the level can be left.
+pub fn draw_pause(font: &PixelFont, to_map: bool, w: f32, h: f32) {
     let u = ui_scale(h);
     dim(w, h, 0.45);
     let (cx, cy) = (w * 0.5, h * 0.5);
-    panel(cx, cy, 520.0 * u, 200.0 * u, u);
+    panel(cx, cy, 620.0 * u, 200.0 * u, u);
     centred(
         font,
         "PAUSED",
@@ -202,7 +231,11 @@ pub fn draw_pause(font: &PixelFont, w: f32, h: f32) {
     let small = (3.0 * u).round();
     centred(
         font,
-        "ENTER OR ESC: RESUME",
+        if to_map {
+            "ENTER: RESUME   BACKSPACE: MAP"
+        } else {
+            "ENTER OR ESC: RESUME"
+        },
         cx,
         cy + 10.0 * u,
         small,
@@ -218,20 +251,42 @@ pub fn draw_pause(font: &PixelFont, w: f32, h: f32) {
     );
 }
 
-/// The victory screen: the score with the time bonus counting in.
-pub fn draw_victory(font: &PixelFont, world: &World, high_score: u32, since: f32, w: f32, h: f32) {
+/// The victory screen: the score with the time bonus counting in, and what
+/// the level brought.
+pub fn draw_victory(
+    font: &PixelFont,
+    world: &World,
+    outcome: Option<Outcome>,
+    high_score: u32,
+    since: f32,
+    w: f32,
+    h: f32,
+) {
     let u = ui_scale(h);
     dim(w, h, (since / 0.4).clamp(0.0, 1.0) * 0.4);
     let (cx, cy) = (w * 0.5, h * 0.5);
     panel(cx, cy, 600.0 * u, 330.0 * u, u);
     centred(
         font,
-        "LEVEL CLEAR!",
+        match world.exit() {
+            Some(Exit::Secret) => "SECRET EXIT!",
+            _ => "LEVEL CLEAR!",
+        },
         cx,
         cy - 135.0 * u,
         (7.0 * u).round(),
         palette::TEXT_GOLD,
     );
+    if let Some(news) = outcome.and_then(news) {
+        centred(
+            font,
+            news,
+            cx,
+            cy + 84.0 * u,
+            (2.0 * u).round().max(1.0),
+            [96, 232, 210, 255],
+        );
+    }
 
     let px = (3.0 * u).round();
     let bonus = world.time_bonus();
@@ -267,6 +322,19 @@ pub fn draw_victory(font: &PixelFont, world: &World, high_score: u32, since: f32
             (3.0 * u).round(),
             palette::TEXT,
         );
+    }
+}
+
+/// What to tell about a finished level, if anything.
+fn news(outcome: Outcome) -> Option<&'static str> {
+    if outcome.finale {
+        Some("PEACE IS BACK IN ALL THE WORLDS. THANK YOU FOR PLAYING!")
+    } else if outcome.exit == Exit::Secret {
+        Some("A HIDDEN PATH OPENS ON THE MAP")
+    } else if outcome.lives > 0 {
+        Some("A STAR! ONE MORE LIFE")
+    } else {
+        None
     }
 }
 
@@ -314,7 +382,7 @@ pub fn draw_game_over(
     if since > 1.0 {
         centred(
             font,
-            "ENTER: TRY AGAIN    ESC: TITLE",
+            "ENTER: TRY AGAIN    ESC: LEAVE",
             cx,
             cy + 80.0 * u,
             px,

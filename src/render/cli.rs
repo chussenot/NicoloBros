@@ -1,5 +1,5 @@
-//! Command-line options. Parsed by hand from `std::env::args`: five flags do
-//! not need a dependency.
+//! Command-line options. Parsed by hand from `std::env::args`: a handful of
+//! flags does not need a dependency.
 
 use nicolo_bros::game::Character;
 use std::path::PathBuf;
@@ -19,6 +19,14 @@ pub struct Options {
     /// The built-in bot plays (and `start` is implied): a demo, and the
     /// source of the README's gameplay screenshots.
     pub autoplay: bool,
+    /// `--map`: begin on the world map.
+    pub map: bool,
+    /// `--level W-L` (`1-2`, `3-star`): begin in this level, open or not.
+    pub level: Option<String>,
+    /// `--new-game`: forget the save and start over.
+    pub new_game: bool,
+    /// `--save PATH`: the save file to use instead of the usual one.
+    pub save: Option<PathBuf>,
     /// `--character NAME`: who plays (the title screen's pick otherwise).
     pub character: Option<Character>,
 }
@@ -38,6 +46,7 @@ pub enum CliError {
     BadFrames(String),
     ScreenshotNeedsFrames,
     BadCharacter(String),
+    BadLevel(String),
 }
 
 impl std::fmt::Display for CliError {
@@ -53,6 +62,9 @@ impl std::fmt::Display for CliError {
             }
             CliError::BadCharacter(value) => {
                 write!(f, "--character wants nico or lola, not {value:?}")
+            }
+            CliError::BadLevel(value) => {
+                write!(f, "--level wants a level like 1-2 or 3-star, not {value:?}")
             }
             CliError::ScreenshotNeedsFrames => {
                 write!(
@@ -73,16 +85,24 @@ USAGE:
 
 OPTIONS:
     --mute               Never open an audio device (no sound at all)
-    --start              Begin on the Playing screen instead of the title
+    --start              Begin on the first level instead of the title
+    --level W-L          Begin in this level: 1-2, 3-star... (implies --start)
+    --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
+    --new-game           Forget the save and start over
+    --save PATH          Use this save file instead of the usual one
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     -h, --help           Print this help
 
+    With --start, --level, --autoplay or --frames nothing is read from the usual
+    save or written to it.
+
 CONTROLS:
     Left/Right, A/D      Move            Shift or X        Run
     Space, Z, W, Up      Jump            C                 Dash (Lola)
+    Arrows, WASD         Walk the map    Backspace         Leave (paused)
     Enter                Start / confirm V                 Send the cat (Lola)
     Esc or P             Pause           M                 Mute
     - and =              Volume down / up
@@ -107,6 +127,27 @@ where
             "--mute" if inline.is_none() => options.mute = true,
             "--start" if inline.is_none() => options.start = true,
             "--autoplay" if inline.is_none() => options.autoplay = true,
+            "--map" if inline.is_none() => options.map = true,
+            "--new-game" if inline.is_none() => options.new_game = true,
+            "--level" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--level"))?;
+                let well_formed = value.split_once('-').is_some_and(|(world, level)| {
+                    world.parse::<u32>().is_ok() && !level.is_empty()
+                });
+                if !well_formed {
+                    return Err(CliError::BadLevel(value));
+                }
+                options.level = Some(value);
+            }
+            "--save" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|v| !v.is_empty())
+                    .ok_or(CliError::MissingValue("--save"))?;
+                options.save = Some(PathBuf::from(value));
+            }
             "--character" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -143,6 +184,15 @@ where
     Ok(Command::Run(options))
 }
 
+impl Options {
+    /// Where to keep the progress: the file asked for, else the usual one,
+    /// unless this run is a demo or a check that must leave it alone.
+    pub fn save_path(&self, usual: Option<PathBuf>) -> Option<PathBuf> {
+        let aside = self.start || self.autoplay || self.level.is_some() || self.frames.is_some();
+        self.save.clone().or(usual.filter(|_| !aside))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,7 +214,7 @@ mod tests {
             screenshot: Some(PathBuf::from("/tmp/x.png")),
             start: true,
             autoplay: false,
-            character: None,
+            ..Options::default()
         };
         let spaced = args(&[
             "--mute",
@@ -203,6 +253,64 @@ mod tests {
             parse(args(&["--character"])),
             Err(CliError::MissingValue("--character"))
         );
+    }
+
+    #[test]
+    fn level_save_and_new_game() {
+        let expected = Options {
+            level: Some("3-star".into()),
+            new_game: true,
+            save: Some(PathBuf::from("/tmp/s.toml")),
+            ..Options::default()
+        };
+        assert_eq!(
+            parse(args(&[
+                "--level=3-star",
+                "--new-game",
+                "--save",
+                "/tmp/s.toml"
+            ])),
+            Ok(Command::Run(expected))
+        );
+        for bad in ["3", "-1", "one-2", "1-"] {
+            assert_eq!(
+                parse(args(&["--level", bad])),
+                Err(CliError::BadLevel(bad.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn demos_and_checks_leave_the_usual_save_alone() {
+        let usual = Some(PathBuf::from("/home/n/save.toml"));
+        assert_eq!(Options::default().save_path(usual.clone()), usual);
+        let demo = |options: Options| options.save_path(usual.clone());
+        for options in [
+            Options {
+                start: true,
+                ..Options::default()
+            },
+            Options {
+                autoplay: true,
+                ..Options::default()
+            },
+            Options {
+                level: Some("1-1".into()),
+                ..Options::default()
+            },
+            Options {
+                frames: Some(1),
+                ..Options::default()
+            },
+        ] {
+            assert_eq!(demo(options), None);
+        }
+        let asked = Options {
+            frames: Some(1),
+            save: Some(PathBuf::from("/tmp/s.toml")),
+            ..Options::default()
+        };
+        assert_eq!(demo(asked), Some(PathBuf::from("/tmp/s.toml")));
     }
 
     #[test]

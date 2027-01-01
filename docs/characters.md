@@ -32,9 +32,13 @@ Rules, in step order:
 - **Gravity**: none while dashing; vertical speed is held at 0, so an air dash is
   flat. Jump-held and coyote state are untouched; a jump press during a dash is
   buffered by the normal jump buffer and not acted on until the dash ends.
-- **Horizontal speed**: forced to `DASH_SPEED`; walk/run input and
-  acceleration are ignored. At the end the speed becomes `RUN_SPEED` in the same
-  direction (the dash does not carry its full speed out), vertical speed stays 0.
+- **Horizontal speed**: forced to `DASH_SPEED`, or kept if the hero was already
+  faster that way; walk/run input and acceleration are ignored. At the end the
+  hero keeps that speed, and vertical speed stays 0. Above `RUN_SPEED` the excess
+  then decays while the direction is held, at `OVERSPEED_DECEL` or at the rate of
+  letting go where that is gentler (in the air, on ice), so a jump in the first
+  moments goes further than a running one. Letting go on the ground brakes as
+  from any speed, and never loses less than holding on.
 - **Ends early** (cooldown starts at once, `DashEnded` is emitted once at the
   centre): hitting a wall, being hurt (knockback then applies as normal), or
   dying. Losing a life also clears the cooldown on respawn.

@@ -362,8 +362,9 @@ fn wants_cat(world: &World) -> bool {
     })
 }
 
-/// Lola dashes only along a long, plain stretch: the dash is flat, ends at run
-/// speed and is no shield, so nothing may be in reach.
+/// Lola dashes only along a long, plain stretch: the dash is flat and is no shield,
+/// so nothing may be in reach. It ends at full speed, and the stretch leaves room to
+/// brake from it (60 px).
 fn can_dash(world: &World) -> bool {
     let player = world.player();
     if player.character() != Character::Lola

@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::game::autopilot::Autopilot;
-use crate::game::character::{DASH_COOLDOWN_TICKS, DASH_DISTANCE, DASH_TICKS};
-use crate::game::player::{PlayerAnim, RUN_SPEED};
+use crate::game::character::{DASH_COOLDOWN_TICKS, DASH_DISTANCE, DASH_SPEED, DASH_TICKS};
+use crate::game::player::PlayerAnim;
 
 const FLAT: &str = "\
 ..............................
@@ -99,7 +99,7 @@ fn press_starts_a_dash_that_lasts_exactly_its_ticks() {
         "{}",
         run.x() - x0
     );
-    assert_eq!(run.world.player().velocity().x, RUN_SPEED);
+    assert_eq!(run.world.player().velocity().x, DASH_SPEED, "all of it");
     assert_eq!(run.world.player().velocity().y, 0.0);
     assert!(run.world.player().on_ground(), "still standing after");
 }

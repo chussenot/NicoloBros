@@ -31,7 +31,9 @@ pub const AIR_ACCEL: f32 = 1000.0;
 pub const AIR_TURN_ACCEL: f32 = 1800.0;
 /// Slowing down in the air with no direction held (momentum carries).
 pub const AIR_DECEL: f32 = 250.0;
-/// Slowing from run speed to walk speed when run is let go.
+/// Slowing down to the top speed with a direction held: from a run to a walk
+/// when run is let go, and from what a technique gave. Above a run it never
+/// takes more than letting go would (see [`Player::update`]).
 pub const OVERSPEED_DECEL: f32 = 700.0;
 /// On ice, the share of the ground's acceleration that is left...
 pub const ICE_ACCEL: f32 = 0.4;
@@ -316,8 +318,15 @@ impl Player {
         } else {
             (1.0, 1.0)
         };
+        let letting_go = if self.on_ground {
+            GROUND_DECEL * brake
+        } else {
+            AIR_DECEL
+        };
         if dashing {
-            self.vel.x = DASH_SPEED * self.facing.sign();
+            // Never slower than the hero already goes that way.
+            let speed = (self.vel.x * self.facing.sign()).max(DASH_SPEED);
+            self.vel.x = speed * self.facing.sign();
         } else if dir != 0.0 {
             self.facing = if dir < 0.0 {
                 Facing::Left
@@ -332,7 +341,9 @@ impl Player {
                 (false, false) => AIR_ACCEL,
                 (false, true) => AIR_TURN_ACCEL,
             };
-            let rate = if self.vel.x * dir > max {
+            let rate = if self.vel.x * dir > RUN_SPEED {
+                OVERSPEED_DECEL.min(letting_go)
+            } else if self.vel.x * dir > max {
                 OVERSPEED_DECEL
             } else {
                 accel
@@ -340,12 +351,7 @@ impl Player {
             self.vel.x = approach(self.vel.x, dir * max, rate * TICK);
             self.skidding = self.on_ground && reversing && self.vel.x.abs() > SKID_MIN_SPEED;
         } else {
-            let decel = if self.on_ground {
-                GROUND_DECEL * brake
-            } else {
-                AIR_DECEL
-            };
-            self.vel.x = approach(self.vel.x, 0.0, decel * TICK);
+            self.vel.x = approach(self.vel.x, 0.0, letting_go * TICK);
         }
 
         // Jump, with buffering and coyote time.
@@ -402,7 +408,7 @@ impl Player {
             if hit.left || hit.right {
                 self.end_dash(events);
             } else if self.dash_left == 1 {
-                self.vel.x = RUN_SPEED * self.facing.sign();
+                // The speed stays the hero's: it decays from the next step.
                 self.end_dash(events);
             } else {
                 self.dash_left -= 1;

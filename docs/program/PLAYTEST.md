@@ -9,4 +9,4 @@ judge.
 | #5 | `cargo run --release -- --level 1-3` | Beat the boss | Do the freezes and slow motion help, or get in the way? |
 | lab | `cargo run --release -- --lab momentum --character lola` | Cross it fast, then faster | Does each technique pay, and do they chain by feel? |
 | #5 | `cargo run --release -- --level 2-2` | Play on a real GPU | Is it smooth, and are enemies easy to see in the dark? |
-| lab | `cargo run --release -- --lab momentum --character nico` | Bounce along the chain of enemies, and after long falls | Is the moment to press jump for a bounce easy to feel? |
+| lab | `cargo run --release -- --lab momentum --character nico` | Jump just before landing from a full jump, several times in a row | Is the moment to press jump for a bounce easy to feel? |

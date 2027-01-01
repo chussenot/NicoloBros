@@ -104,7 +104,9 @@ that would reverse it.
 - **Options:** a list of players; one played hero and one optional partner.
 - **Choice:** a partner, swapped with the played hero on a switch. Hearts, lives and score
   belong to the party. The helper cannot be hurt, collect or finish, and reappears
-  when stuck or left behind, unless told to wait. Playing alone stays the default.
-- **Evidence:** the camera, the sound, the cat and the bot all read one `player()`. A swap
-  leaves them right without a change; a list would touch every one of them.
+  when stuck or left behind, unless told to wait. The cat belongs to Lola, played or
+  not. Playing alone stays the default.
+- **Evidence:** the camera, the sound, the effects and the bot all read one `player()`. A
+  swap leaves them right without a change; a list would touch every one of them. The cat
+  is the exception: it has to be told where Lola is.
 - **Reversed if:** a third hero is wanted.

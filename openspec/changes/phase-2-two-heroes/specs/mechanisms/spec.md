@@ -7,16 +7,16 @@ Parts of a level that change during play.
 ## ADDED Requirements
 
 ### Requirement: Cracked blocks
-A cracked block SHALL be solid until a slam breaks it, and SHALL stay broken until the
-level is entered again.
+A cracked block SHALL be solid until a slam breaks it. Losing a life SHALL bring every
+block back: a broken floor never leaves the level impossible to finish.
 
 #### Scenario: After a lost life
 - **WHEN** a block is broken and a life is then lost
-- **THEN** the block is still broken
+- **THEN** the block is whole again
 
 ### Requirement: Plates and gates
 Every gate of a level SHALL be open while Nico stands on any plate of it, and closed
-otherwise. A gate SHALL NOT close on a hero: it stays open until both are out of it.
+otherwise. A gate SHALL NOT close on a hero or an enemy: it stays open until all are out of it.
 
 #### Scenario: Open and closed
 - **WHEN** Nico steps onto a plate, then off it
@@ -38,8 +38,9 @@ A lab room SHALL be finished with both heroes and by neither alone.
 - **THEN** it reaches the goal
 
 #### Scenario: Alone
-- **WHEN** the bot plays the room with either hero alone
-- **THEN** it does not reach the goal
+- **WHEN** every place either hero can reach alone is listed, with gates shut for Lola and
+  Nico's jump and slam for Nico
+- **THEN** the goal is not in the list, and it is for the two together
 
 ### Requirement: The cost stays bounded
 The cost of one step of the bot's search SHALL be recorded before and after this phase,

@@ -75,7 +75,7 @@ OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the Playing screen instead of the title
     --autoplay           A built-in bot plays the level (implies --start)
-    --character NAME     Play as nico (default) or lola (Lola can dash)
+    --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     -h, --help           Print this help
@@ -83,7 +83,7 @@ OPTIONS:
 CONTROLS:
     Left/Right, A/D      Move            Shift or X        Run
     Space, Z, W, Up      Jump            C                 Dash (Lola)
-    Enter                Start / confirm
+    Enter                Start / confirm V                 Send the cat (Lola)
     Esc or P             Pause           M                 Mute
     - and =              Volume down / up
 ";

@@ -1,0 +1,21 @@
+X:1
+T:meow
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% MEOW: Lola's cat sets off. Two joined pulses, one that scoops up into its
+% note and one that droops away from it, over a soft triangle: "mi-aow".
+% 20 ms steps; about 0.25 s.
+%%hold on
+%%bandlimit on
+%%instrument mi wave=pulse amp=40 duty=35 attack=0 decay=120 sustain=60 release=10 gate=100 pitch=-6 pitch_time=70 fx=0
+%%instrument aow wave=pulse amp=42 duty=45 attack=0 decay=170 sustain=0 release=40 gate=100 pitch=5 pitch_time=170 vibrato=14 fx=0
+%%instrument throat wave=triangle amp=34 attack=0 decay=160 sustain=0 release=40 gate=100 fx=0
+V:mi instrument=mi
+| a4 z12 |
+V:aow instrument=aow
+| z4 f9 z3 |
+V:throat instrument=throat
+| A4 F8 z4 |

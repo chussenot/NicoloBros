@@ -3,6 +3,7 @@
 
 use super::character::Character;
 use super::enemy::Enemy;
+use super::familiar::Familiar;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Vec2};
 use super::player::{DeathCause, Player};
@@ -24,6 +25,8 @@ pub const COIN_SCORE: u32 = 50;
 /// chain doubles, up to [`STOMP_SCORE_MAX`].
 pub const STOMP_SCORE: u32 = 100;
 pub const STOMP_SCORE_MAX: u32 = 6400;
+/// Points for an enemy the cat defeats: flat, and outside the stomp chain.
+pub const CAT_SCORE: u32 = 100;
 /// Points per whole second left on the timer at the goal.
 pub const TIME_BONUS_PER_SEC: u32 = 10;
 
@@ -129,6 +132,8 @@ pub struct World {
     level: Level,
     pub(crate) player: Player,
     pub(crate) enemies: Vec<Enemy>,
+    /// Lola's cat.
+    familiar: Option<Familiar>,
     coins: Vec<Coin>,
     checkpoints: Vec<Checkpoint>,
     goal: Option<Goal>,
@@ -153,6 +158,11 @@ fn spawn_enemies(level: &Level) -> Vec<Enemy> {
         .collect()
 }
 
+/// The cat, for the character that has one.
+fn familiar_of(player: &Player, level: &Level) -> Option<Familiar> {
+    (player.character() == Character::Lola).then(|| Familiar::beside(player, level))
+}
+
 /// The hurting part of a spike tile: its lower half, a little narrower.
 fn spike_box(cell: Cell) -> Aabb {
     Aabb::new(
@@ -173,8 +183,10 @@ impl World {
     /// Like [`World::new`], playing as `character` (kept through respawns).
     pub fn with_character(level: Level, character: Character) -> World {
         let respawn = level.player_start().floor();
+        let player = Player::spawn_as(respawn, character);
         World {
-            player: Player::spawn_as(respawn, character),
+            familiar: familiar_of(&player, &level),
+            player,
             enemies: spawn_enemies(&level),
             coins: level
                 .coin_cells()
@@ -219,6 +231,11 @@ impl World {
     /// Live enemies, including squashed ones still on screen.
     pub fn enemies(&self) -> &[Enemy] {
         &self.enemies
+    }
+
+    /// Lola's cat; `None` for a character without one.
+    pub fn familiar(&self) -> Option<&Familiar> {
+        self.familiar.as_ref()
     }
 
     /// Every coin of the level, collected or not.
@@ -323,6 +340,7 @@ impl World {
         let level = &self.level;
         self.enemies.retain_mut(|e| e.update(level, target));
 
+        self.update_familiar(input, events);
         self.collect_coins(events);
         self.touch_checkpoints(events);
         if self.touch_goal(events) {
@@ -337,16 +355,55 @@ impl World {
 
     fn collect_coins(&mut self, events: &mut Vec<GameEvent>) {
         let body = self.player.aabb();
-        for coin in &mut self.coins {
-            if !coin.collected && body.overlaps(&coin.aabb()) {
-                coin.collected = true;
-                self.coin_count += 1;
-                self.score += COIN_SCORE;
-                events.push(GameEvent::CoinCollected {
-                    x: coin.center.x,
-                    y: coin.center.y,
-                });
+        for i in 0..self.coins.len() {
+            if body.overlaps(&self.coins[i].aabb()) {
+                self.take_coin(i, events);
             }
+        }
+    }
+
+    /// Collects coin `i`, whoever reached it. Nothing if it is gone already.
+    fn take_coin(&mut self, i: usize, events: &mut Vec<GameEvent>) {
+        let coin = &mut self.coins[i];
+        if coin.collected {
+            return;
+        }
+        coin.collected = true;
+        self.coin_count += 1;
+        self.score += COIN_SCORE;
+        events.push(GameEvent::CoinCollected {
+            x: coin.center.x,
+            y: coin.center.y,
+        });
+    }
+
+    /// Moves the cat and applies what it did.
+    fn update_familiar(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        let Some(cat) = self.familiar.as_mut() else {
+            return;
+        };
+        let deed = cat.update(
+            &self.level,
+            &self.player,
+            &self.enemies,
+            &self.coins,
+            input.familiar_pressed,
+            events,
+        );
+        if let Some(i) = deed.coin {
+            self.take_coin(i, events);
+        }
+        let prey = deed
+            .strike
+            .and_then(|id| self.enemies.iter_mut().find(|e| e.id() == id));
+        if let Some(enemy) = prey {
+            enemy.squash();
+            self.score += CAT_SCORE;
+            let at = enemy.aabb();
+            events.push(GameEvent::CatStruck {
+                x: at.center_x(),
+                y: at.top(),
+            });
         }
     }
 
@@ -375,6 +432,9 @@ impl World {
         self.score += self.time_bonus;
         self.status = WorldStatus::Complete;
         events.push(GameEvent::LevelComplete);
+        if let Some(cat) = self.familiar.as_mut() {
+            cat.celebrate(&self.level, &self.player, events);
+        }
         true
     }
 
@@ -458,6 +518,9 @@ impl World {
         self.lives = self.lives.saturating_sub(1);
         self.stomp_chain = 0;
         events.push(GameEvent::PlayerDied);
+        if let Some(cat) = self.familiar.as_mut() {
+            cat.mourn(events);
+        }
     }
 
     /// Back at the last activated checkpoint (or the start) with full hearts
@@ -469,6 +532,7 @@ impl World {
         self.time_left_ticks = TIME_LIMIT_TICKS;
         self.stomp_chain = 0;
         self.enemies = spawn_enemies(&self.level);
+        self.familiar = familiar_of(&self.player, &self.level);
     }
 }
 
@@ -519,7 +583,43 @@ mod tests {
         start_pressed: false,
         pause_pressed: false,
         dash_pressed: false,
+        familiar_pressed: false,
     };
+
+    #[test]
+    fn a_cat_strike_leaves_the_stomp_chain_alone() {
+        let level = Level::parse(
+            "\
+..............
+..............
+..............
+P....w........
+##############",
+        )
+        .unwrap();
+        let mut world = World::with_character(level, Character::Lola);
+        // Lola is in the air, two stomps into a chain.
+        world.player.body.y -= 60.0;
+        world.player.on_ground = false;
+        world.stomp_chain = 2;
+        let mut events = Vec::new();
+        let call = Input {
+            familiar_pressed: true,
+            ..Input::default()
+        };
+        world.step(&call, &mut events);
+        while !events
+            .iter()
+            .any(|e| matches!(e, GameEvent::CatStruck { .. }))
+        {
+            assert!(world.tick < 200, "the cat strikes");
+            // Hold her up there.
+            world.player.vel = Vec2::ZERO;
+            world.step(&Input::default(), &mut events);
+        }
+        assert_eq!(world.stomp_chain, 2);
+        assert_eq!(world.score, CAT_SCORE);
+    }
 
     #[test]
     fn coin_collected_once_with_one_event() {

@@ -6,7 +6,7 @@ Two playable characters. Code: `src/game/character.rs`.
 |---|---|---|
 | Look | the original hero | recolour of Nico, same sprites, same size |
 | Walk / run / jump | as tuned in `src/game/player.rs` | identical, no differences |
-| Ability | none | dash |
+| Ability | none | dash, and a cat |
 
 **Lola** is Nico's sister: same box (22x30 px), same feel, a different palette
 (the art bead picks the colours). Her one trick is a short horizontal dash,
@@ -44,6 +44,52 @@ Rules, in step order:
 - Not invulnerable while dashing: enemies and spikes hurt as usual. A dash is
   flat, so it cannot stomp.
 - Paused / other screens: no step runs, so nothing changes.
+
+## The cat (Lola only)
+
+Code: `src/game/familiar.rs`. Key: **V** (`Input::familiar_pressed`, an edge).
+Part of the simulation, so it is as deterministic as the rest.
+
+| Number | Value |
+|---|---|
+| Reach | `CAT_REACH` = 224 px (7 tiles) from Lola's centre |
+| Coins per trip | `CAT_MAX_COINS` = 5 |
+| Cooldown | `CAT_COOLDOWN_TICKS` = 180 ticks (1.5 s), from its return |
+| Speed | `CAT_SPEED` = 560 px/s on an errand |
+| Kill | `CAT_SCORE` = 100 points, flat |
+| Way back | at most `RETURN_TICKS` = 240 ticks (2 s) |
+
+- **Following** replays Lola's own path `FOLLOW_STEPS` (22) moving steps late.
+  It therefore jumps where she jumped, and cannot get stuck or need
+  pathfinding. When she stops it finishes any jump, then sits at least
+  `REST_GAP` (24 px) from her if there is floor to sit on.
+- **V, in order**: the nearest enemy ahead of Lola; else the nearest coins on any
+  side; else a "?" and no cooldown. Targets need a straight line clear of solid
+  tiles; planks do not block it. If the cat has no clear line but Lola does, it
+  starts from her side, in a puff.
+- **Presses** during an errand or the cooldown are ignored, not buffered. Its
+  eyes glow when it is ready.
+- **Return**: it runs or bounds back. If the line is blocked or time runs out, it
+  vanishes and reappears by Lola.
+- **Score**: a kill neither uses nor extends the stomp chain, so a chain of
+  stomps stays the better-paid, riskier way. Coins count as usual.
+- It cannot be hurt and does not trigger checkpoints or the goal. When Lola
+  loses a life it sits, or vanishes if it was in the air, and is back at her
+  side when she respawns. At the goal, a cat in the air joins her.
+- Events: `CatSent`, `CatStruck`, `CatPuffed`, `CatIdle`.
+
+## Debris
+
+Code: `src/render/debris.rs`, the only user of Rapier. Enemies break into parts,
+coins throw bits, and a lost life drops the scarf (five links on hinges). Lola's
+dash and the cat's pounce push what lies around. The simulation never reads any
+of it: it is drawn, and that is all.
+
+- Rapier sees the level as fixed boxes, one per horizontal run of like tiles.
+  Planks are solid from both sides for debris. Spikes are not solid.
+- It steps at the simulation's 1/120 s, only while the game is not paused.
+- At most `MAX_PIECES` (96); the oldest give way. Pieces fade out after 1.6 to
+  5 s, or go when they fall below the level.
 
 ## Contract for the next beads
 

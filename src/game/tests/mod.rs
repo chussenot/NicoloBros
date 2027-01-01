@@ -5,6 +5,7 @@ mod autopilot;
 mod characters;
 mod dash;
 mod determinism;
+mod familiar;
 mod reach;
 
 use super::*;
@@ -25,6 +26,7 @@ fn press_pause() -> Input {
 
 const RIGHT: Input = Input {
     dash_pressed: false,
+    familiar_pressed: false,
     left: false,
     right: true,
     jump: false,

@@ -46,6 +46,14 @@ fn safe_column(level: &Level, x: f32, row: i32) -> bool {
         .is_some_and(Tile::supports)
 }
 
+/// The cat is ready and would find an enemy.
+fn wants_cat(world: &World) -> bool {
+    !world.player().is_dead()
+        && world.familiar().is_some_and(|cat| {
+            cat.is_ready() && cat.sees_enemy(world.level(), world.player(), world.enemies())
+        })
+}
+
 /// The bot's memory between steps. Start one per run.
 #[derive(Debug, Default)]
 pub struct Autopilot {
@@ -56,6 +64,13 @@ pub struct Autopilot {
 impl Autopilot {
     /// The input for the next step of `world`.
     pub fn input(&mut self, world: &World) -> Input {
+        Input {
+            familiar_pressed: wants_cat(world),
+            ..self.steer(world)
+        }
+    }
+
+    fn steer(&mut self, world: &World) -> Input {
         let p = world.player();
         if p.is_dead() {
             self.holding_jump = false;

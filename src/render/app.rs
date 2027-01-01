@@ -11,6 +11,7 @@ use nicolo_bros::game::{Game, GameEvent, Input, Level, Screen, TICK};
 
 use super::camera::{Camera, CameraConfig, View};
 use super::cli::Options;
+use super::debris::{self, Debris};
 use super::hud::{self, SoundStatus};
 use super::input::{Controls, Held, Pressed};
 use super::palette;
@@ -35,6 +36,7 @@ pub struct App {
     clock: FixedStep,
     camera: Camera,
     feedback: Feedback,
+    debris: Debris,
     /// The world's step count last frame, to notice a fresh run (it drops).
     last_world_tick: Option<u64>,
     last_screen: Screen,
@@ -79,6 +81,7 @@ impl App {
             clock: FixedStep::new(TICK),
             camera: Camera::new(view_h * 16.0 / 9.0, view_h, CameraConfig::default()),
             feedback: Feedback::new(),
+            debris: Debris::new(),
             last_world_tick: None,
             screen_secs: 0.0,
             secs: 0.0,
@@ -191,6 +194,7 @@ impl App {
 
         if fresh {
             self.feedback.clear();
+            self.debris.reset(world.level());
             self.camera.snap_to(feet.x, feet.y, level_w, level_h);
         }
         let stomp_points = match score_before {
@@ -202,6 +206,7 @@ impl App {
             _ => 0,
         };
         self.feedback.on_events(events, Some(world), stomp_points);
+        self.debris.on_events(events, world);
 
         if self.game.screen() == Screen::Paused {
             self.camera.hold(level_w, level_h);
@@ -209,6 +214,10 @@ impl App {
         }
         self.feedback.ambient(world, dt);
         self.feedback.update(dt);
+        if self.game.screen() == Screen::Playing {
+            self.debris.stir(world);
+        }
+        self.debris.update(dt);
         if world.player().is_dead() {
             self.camera.hold(level_w, level_h);
         } else {
@@ -235,6 +244,7 @@ impl App {
             (palette::SKY_TOP, palette::SKY_BOTTOM),
         );
         tiles::draw(world.level(), &view, &gfx.sprites);
+        debris::draw(&self.debris, &view, &gfx.sprites);
         entities::draw(world, &view, &gfx.sprites, &self.feedback);
         particles::draw(&self.feedback, &view, &gfx.font);
 
@@ -417,6 +427,28 @@ mod tests {
         let frozen = app.game.world().expect("paused").tick();
         idle(&mut app, 30);
         assert_eq!(app.game.world().expect("paused").tick(), frozen);
+    }
+
+    #[test]
+    fn debris_flies_in_play_holds_while_paused_then_fades() {
+        let mut app = playing(&[
+            "..............................",
+            "...P.ooo...C........G.........",
+            "##############################",
+        ]);
+        walk_right(&mut app, 30);
+        assert!(app.debris.pieces().count() > 0, "a coin's bits");
+        let pause = Pressed {
+            pause: true,
+            ..Pressed::default()
+        };
+        press(&mut app, pause);
+        let held: Vec<_> = app.debris.pieces().collect();
+        idle(&mut app, 30);
+        assert_eq!(app.debris.pieces().collect::<Vec<_>>(), held);
+        press(&mut app, pause);
+        idle(&mut app, 200);
+        assert_eq!(app.debris.pieces().count(), 0, "faded out");
     }
 
     #[test]

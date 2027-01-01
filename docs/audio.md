@@ -50,7 +50,7 @@ volume, mute               │ Vec<chip8::Command<Cue>>
   score that fails to render, or renders only silence, fails the build with
   its path in the message. `cargo:rerun-if-changed` covers build.rs, each
   score and both directories.
-- **`Cue`** (`src/audio/cue.rs`) names the eleven sounds and implements
+- **`Cue`** (`src/audio/cue.rs`) names the fourteen sounds and implements
   `chip8::Sound`: `pcm` is the embedded bytes, read in place by the mixer;
   `holds_music` is true for the two stingers and for `Die` (see below);
   `priority` keeps rare, meaningful sounds over frequent ones when all 32
@@ -127,6 +127,9 @@ held screen costs nothing and no loop is ever restarted by repetition.
 | `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since the player last landed, up to five steps | with `x` | no |
 | `DashStarted { x, .. }` | `dash` | 0.55 | 1.0 | with `x` | no |
 | `DashEnded` | none (a visual puff only) | | | | |
+| `CatSent { x, .. }` | `meow` | 0.5 | 1.0 | with `x` | no |
+| `CatStruck { x, .. }` | `swipe` | 0.7 | 1.0: it is not part of the stomp combo | with `x` | no |
+| `CatPuffed`, `CatIdle` | none (visual only) | | | | |
 | `PlayerHurt` | `hurt` | 0.7 | 1.0 | centre | 0.25 s |
 | `PlayerDied` | `die` | 0.8 | 1.0 | centre | its length |
 | `CheckpointReached { x, .. }` | `checkpoint` | 0.65 | 1.0 | with `x` | 0.4 s |
@@ -185,6 +188,8 @@ trim). Peaks are below full scale in every cue; the mixer's gains and
 | `GameOver` | `audio/music/game_over.abc` | Last life lost: descending stinger, holds the music | 3.831 s | 3.875 s | -4.06 dBFS | -17.3 dBFS |
 | `Jump` | `audio/sfx/jump.abc` | Rising blip | 0.107 s | 0.160 s | -4.58 dBFS | -15.7 dBFS |
 | `Dash` | `audio/sfx/dash.abc` | Lola's dash: a noise whoosh over a pulse zip (not yet measured; budget 0.25 s in the tests) | n/a | n/a | n/a |
+| `Meow` | `audio/sfx/meow.abc` | Lola's cat sets off: a two-part pulse slide (not yet measured; budget 0.35 s in the tests) | n/a | n/a | n/a |
+| `Swipe` | `audio/sfx/swipe.abc` | The cat's claws: two noise rips and a pop (not yet measured; budget 0.2 s in the tests) | n/a | n/a | n/a |
 | `Land` | `audio/sfx/land.abc` | Soft low thud | 0.059 s | 0.100 s | -3.10 dBFS | -15.5 dBFS |
 | `Coin` | `audio/sfx/coin.abc` | Bright two-note chime, D6 up a major sixth to B6 | 0.367 s | 0.400 s | -3.19 dBFS | -14.4 dBFS |
 | `Stomp` | `audio/sfx/stomp.abc` | Enemy squashed: squelch, then pop | 0.119 s | 0.160 s | -6.30 dBFS | -13.2 dBFS |

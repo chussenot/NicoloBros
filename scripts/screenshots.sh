@@ -21,7 +21,9 @@ play|--start --frames 600
 planks|--autoplay --frames 1000
 checkpoint|--autoplay --frames 1600
 enemies|--autoplay --frames 2200
-level-clear|--autoplay --frames 3300'
+level-clear|--autoplay --frames 3300
+dash|--autoplay --character lola --frames 50
+cat|--autoplay --character lola --frames 230'
 
 render() {
     local name=${1%%|*} flags=${1#*|}

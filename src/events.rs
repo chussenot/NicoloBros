@@ -37,6 +37,14 @@ pub enum GameEvent {
     DashStarted { x: f32, y: f32, facing_right: bool },
     /// A dash ended, for any reason, at (`x`, `y`), the player's centre.
     DashEnded { x: f32, y: f32 },
+    /// Lola's cat set off from (`x`, `y`), its centre, for an enemy or coins.
+    CatSent { x: f32, y: f32 },
+    /// The cat defeated an enemy whose top-centre is (`x`, `y`).
+    CatStruck { x: f32, y: f32 },
+    /// The cat vanished from, or reappeared at, (`x`, `y`), its centre.
+    CatPuffed { x: f32, y: f32 },
+    /// The cat was called but had nothing to go for. (`x`, `y`) is its centre.
+    CatIdle { x: f32, y: f32 },
 }
 
 /// The screen the game is on. The audio layer picks the music from it.

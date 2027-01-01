@@ -53,6 +53,8 @@ pub const PAN_WIDTH: f32 = 0.6;
 
 const JUMP_GAIN: f32 = 0.5;
 const DASH_GAIN: f32 = 0.55;
+const MEOW_GAIN: f32 = 0.5;
+const SWIPE_GAIN: f32 = 0.7;
 /// Cycled through, one jump at a time: within a third of a semitone.
 const JUMP_PITCHES: [f32; 4] = [1.0, 1.018, 0.988, 1.009];
 const LAND_GAIN_SOFT: f32 = 0.3;
@@ -164,6 +166,15 @@ impl Director {
             }
             // The end of a dash is a visual puff only.
             GameEvent::DashEnded { .. } => {}
+            GameEvent::CatSent { x, .. } => {
+                out.push(play(Cue::Meow, MEOW_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            // The player's stomp combo is not the cat's: its pitch is fixed.
+            GameEvent::CatStruck { x, .. } => {
+                out.push(play(Cue::Swipe, SWIPE_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            // Visual only.
+            GameEvent::CatPuffed { .. } | GameEvent::CatIdle { .. } => {}
             GameEvent::Landed { speed } => {
                 self.combo = 0;
                 // A NaN speed is no impact: silent too.

@@ -1,0 +1,17 @@
+X:1
+T:swipe
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=750
+K:C
+% SWIPE: the cat's claws land. Two quick rips of bright noise, then a small
+% high pop, so it never reads as Lola's own stomp. 20 ms steps; about 0.16 s.
+%%hold on
+%%bandlimit on
+%%instrument rip wave=noise amp=52 attack=0 decay=35 sustain=0 release=8 gate=90 noise=long pitch=7 pitch_time=35 fx=0
+%%instrument pop wave=pulse amp=48 duty=30 attack=0 decay=70 sustain=0 release=20 gate=100 pitch=-7 pitch_time=35 fx=0
+V:rip instrument=rip
+| c'2 c'2 z6 |
+V:pop instrument=pop
+| z4 g4 z2 |

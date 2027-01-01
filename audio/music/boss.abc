@@ -10,6 +10,14 @@ K:Em
 % Form: A (bars 1-8), a nagging riff on a galloping pedal bass, with the
 % tritone A# leaning on B; B (bars 9-16), the tune falls over falling chords
 % and runs down the dominant into the riff again.
+% How it is split into layers the game mixes live, and its harmony, a bar at a
+% time (docs/audio.md). build.rs reads these lines; the engine skips them.
+% @layer base bass kick stab
+% @layer groove snare hat
+% @layer lead lead
+% @layer spark spark
+% @layer danger dread
+% @chords Em Em C B | Em Em Am B | Em D C B | Em Am B B
 %%hold on
 %%loop on
 %%bandlimit on
@@ -20,6 +28,8 @@ K:Em
 %%instrument kick wave=triangle amp=72 attack=4 decay=70 sustain=0 release=30 gate=60 pitch=22 pitch_time=50 accents=marked fx=0
 %%instrument snare wave=noise amp=28 attack=0 decay=70 sustain=0 release=50 gate=50 noise=long pitch=10 pitch_time=35 accents=marked fx=0
 %%instrument hat wave=noise amp=9 attack=0 decay=14 sustain=0 release=12 gate=25 noise=metal accents=marked fx=0
+%%instrument spark wave=pulse amp=16 duty=25 attack=1 decay=70 sustain=10 release=50 gate=70 accents=marked fx=1
+%%instrument dread wave=pulse amp=22 duty=12 attack=2 decay=70 sustain=25 release=40 gate=80 accents=marked fx=0
 %%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=20 mix=100
 %%effect 1 delay_steps=3 delay_feedback=22 delay_mix=16 drive=0 lowpass=24 mix=90
 V:lead instrument=lead
@@ -52,3 +62,15 @@ V:hat instrument=hat
 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 |
 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 |
 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 | z2 c''2 z2 c''2 z2 c''2 z2 c''2 |
+% Chord tones in running sixteenths: heard when the player is on a streak.
+V:spark instrument=spark
+| !mf!e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | c1 e1 g1 c'1 e'1 c'1 g1 e1 e1 g1 c'1 e'1 g'1 e'1 c'1 g1 | ^d1 f1 b1 ^d'1 f'1 ^d'1 b1 f1 f1 b1 ^d'1 f'1 b'1 f'1 ^d'1 b1 |
+| e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | ^d1 f1 b1 ^d'1 f'1 ^d'1 b1 f1 f1 b1 ^d'1 f'1 b'1 f'1 ^d'1 b1 |
+| e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | d1 f1 a1 d'1 f'1 d'1 a1 f1 f1 a1 d'1 f'1 a'1 f'1 d'1 a1 | c1 e1 g1 c'1 e'1 c'1 g1 e1 e1 g1 c'1 e'1 g'1 e'1 c'1 g1 | ^d1 f1 b1 ^d'1 f'1 ^d'1 b1 f1 f1 b1 ^d'1 f'1 b'1 f'1 ^d'1 b1 |
+| e1 g1 b1 e'1 g'1 e'1 b1 g1 g1 b1 e'1 g'1 b'1 g'1 e'1 b1 | c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | ^d1 f1 b1 ^d'1 f'1 ^d'1 b1 f1 f1 b1 ^d'1 f'1 b'1 f'1 ^d'1 b1 | ^d1 f1 b1 ^d'1 f'1 ^d'1 b1 f1 f1 b1 ^d'1 f'1 b'1 f'1 ^d'1 b1 |
+% The root insisting, leaning on the semitone above: heard near danger.
+V:dread instrument=dread
+| !mf!E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | C,1 z1 C,1 z1 C,1 z1 C,1 z1 C,1 z1 C,1 z1 ^C,1 z1 C,1 z1 | B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 C,1 z1 B,,1 z1 |
+| E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 C,1 z1 B,,1 z1 |
+| E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | D,1 z1 D,1 z1 D,1 z1 D,1 z1 D,1 z1 D,1 z1 ^D,1 z1 D,1 z1 | C,1 z1 C,1 z1 C,1 z1 C,1 z1 C,1 z1 C,1 z1 ^C,1 z1 C,1 z1 | B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 C,1 z1 B,,1 z1 |
+| E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 ^E,1 z1 E,1 z1 | A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 C,1 z1 B,,1 z1 | B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 B,,1 z1 C,1 z1 B,,1 z1 |

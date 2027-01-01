@@ -3,7 +3,7 @@
 //! [`GameEvent`]s and by reading the world; it never touches the
 //! simulation. [`Feedback`] is pure and tested; [`draw`] paints it.
 
-use macroquad::prelude::{draw_rectangle, screen_height, screen_width};
+use macroquad::prelude::draw_rectangle;
 use nicolo_bros::game::world::{BOSS_SCORE, CAT_SCORE, COIN_SCORE};
 use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
 
@@ -23,6 +23,9 @@ const DASH_COLOURS: [Rgba; 3] = [
 
 /// The cat's magic smoke.
 const SMOKE_COLOURS: [Rgba; 3] = [[92, 80, 130, 255], [150, 132, 190, 255], [46, 40, 64, 255]];
+
+/// Running at least this fast raises dust, px/s.
+const RUN_DUST: f32 = 280.0;
 
 /// Seconds between a dash's afterimages.
 const TRAIL_EVERY: f32 = 0.03;
@@ -312,6 +315,14 @@ impl Feedback {
                 let back = -player.velocity().x.signum() * 6.0;
                 self.dust(f.x + back, f.y, 1, 50.0);
             }
+        } else if player.on_ground() && player.velocity().x.abs() > RUN_DUST {
+            // A puff at each stride of a full run.
+            self.dust_timer -= dt;
+            if self.dust_timer <= 0.0 {
+                self.dust_timer = 0.15;
+                let f = player.feet();
+                self.dust(f.x - player.velocity().x.signum() * 10.0, f.y, 2, 36.0);
+            }
         } else {
             self.dust_timer = 0.0;
         }
@@ -599,8 +610,8 @@ pub fn stomp_points(score_delta: u32, events: &[GameEvent], time_bonus: u32) -> 
 }
 
 /// Paints the particles and popups in the world, then the flash over the
-/// whole screen.
-pub fn draw(feedback: &Feedback, view: &View, font: &PixelFont) {
+/// whole screen if `flashes`.
+pub fn draw(feedback: &Feedback, view: &View, font: &PixelFont, flashes: bool) {
     for p in feedback.particles() {
         let (x, y) = view.to_screen(p.x, p.y);
         let s = view.scale(p.size).max(1.0);
@@ -618,14 +629,8 @@ pub fn draw(feedback: &Feedback, view: &View, font: &PixelFont) {
         let (x, y) = view.to_screen(popup.x, popup.y);
         font.draw_centered_shadowed(&popup.text, x, y, px, popup.colour, popup.alpha());
     }
-    if let Some((colour, alpha)) = feedback.flash() {
-        draw_rectangle(
-            0.0,
-            0.0,
-            screen_width(),
-            screen_height(),
-            faded(colour, alpha),
-        );
+    if let Some((colour, alpha)) = feedback.flash().filter(|_| flashes) {
+        draw_rectangle(0.0, 0.0, view.screen_w, view.screen_h, faded(colour, alpha));
     }
 }
 

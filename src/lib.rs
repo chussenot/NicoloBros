@@ -8,6 +8,8 @@
 //! - [`events`]: the contract between the simulation and everything that
 //!   reacts to it (sound, visual feedback). The simulation pushes
 //!   [`events::GameEvent`]s; the frontend drains them once a frame.
+//! - [`mood`]: how the moment feels (pace, streak, danger), read from the
+//!   world; the music and the picture both follow it.
 //! - [`audio`]: every sound in the game, rendered by Sonomorph at build time
 //!   and played through its mixer. Never blocks, and plays silent when there
 //!   is no device.
@@ -18,3 +20,4 @@
 pub mod audio;
 pub mod events;
 pub mod game;
+pub mod mood;

@@ -2,8 +2,10 @@
 
 Every sound in NicoloBros, music and effects, comes from
 [Sonomorph](https://github.com/chussenot/sonomorph)'s chip8 engine. The game
-has no other audio engine and no synthesizer or mixer of its own: it writes
-scores, Sonomorph renders and mixes them, and the game decides what plays when.
+has no other audio engine and no synthesizer: it writes scores and Sonomorph
+renders them. Sonomorph's mixer plays the effects and says which loop is on;
+the game mixes the **layers of that loop** itself, live, so that the music
+follows the way you play ([The music follows the play](#the-music-follows-the-play)).
 
 ## Sonomorph revision
 
@@ -14,7 +16,7 @@ Sonomorph **0.4.1**, pinned by revision
 |---|---|---|
 | `[build-dependencies]` | `render` | `chip8::render_file`, the C engine compiled by `cc`: build.rs renders the scores. Needs a C compiler. |
 | `[dependencies]` | none | `chip8::Mixer`, `chip8::Command`, `chip8::Sound`, `chip8::MixerConfig`, `chip8::mulaw`: pure Rust, no device. |
-| `[dependencies]`, via the game's `audio` feature (default) | `output` | `chip8::Output`: the mixer on the default device through cpal. On Linux it needs the ALSA headers (`libasound2-dev`). |
+| `[dependencies]`, via the game's `audio` feature (default) | `output` | `output::Device` and `output::Mix`: our own mix, with Sonomorph's mixer in it, on the default device through cpal. On Linux it needs the ALSA headers (`libasound2-dev`). |
 
 With Cargo's edition-2021 resolver the build dependency's `render` never
 reaches the game binary: the game ships rendered bytes and runs no C.
@@ -25,18 +27,21 @@ reaches the game binary: the game ships rendered bytes and runs no C.
 audio/music/*.abc ─┐                                          (build time)
 audio/sfx/*.abc   ─┴─ build.rs: chip8::render_file(path, 22_050)
                         → i16 mono → trim (non-loops only) → chip8::mulaw::encode
-                        → OUT_DIR/<name>.ulaw
+                        → OUT_DIR/<name>.ulaw, and for a loop one
+                          OUT_DIR/<name>.<layer>.ulaw a layer + scores.rs
                                 │ include_bytes!
                                 ▼                               (run time)
 GameEvent, Screen ──► Director (src/audio/director.rs, pure)
-volume, mute               │ Vec<chip8::Command<Cue>>
+volume, mute, Mood         │ Vec<chip8::Command<Cue>>, Blend, Note
                            ▼
                      Audio (src/audio/mod.rs)
-                           │ Output::send: a bounded channel, never blocks
+                           │ Device::send: a bounded channel, never blocks
                            ▼
-              chip8::Mixer on cpal's audio callback thread
-              (effects, stingers that duck, one crossfaded music loop,
-               tanh soft limit) ──► default output device
+              Band (src/audio/band.rs) on cpal's audio callback thread
+              (chip8::Mixer: effects, stingers, which loop plays;
+               Band: the loop's layers, filters, tape speed, notes on
+               the beat, soft limit) ──► default output device
+                           │ Clock: the beat, read by the picture
 ```
 
 - **Scores** (`audio/`) are ABC text, Sonomorph's chip8 dialect. Each file
@@ -50,7 +55,7 @@ volume, mute               │ Vec<chip8::Command<Cue>>
   score that fails to render, or renders only silence, fails the build with
   its path in the message. `cargo:rerun-if-changed` covers build.rs, each
   score and both directories.
-- **`Cue`** (`src/audio/cue.rs`) names the fourteen sounds and implements
+- **`Cue`** (`src/audio/cue.rs`) names the twenty-two sounds and implements
   `chip8::Sound`: `pcm` is the embedded bytes, read in place by the mixer;
   `holds_music` is true for the two stingers and for `Die` (see below);
   `priority` keeps rare, meaningful sounds over frequent ones when all 32
@@ -58,13 +63,18 @@ volume, mute               │ Vec<chip8::Command<Cue>>
 - **`Director`** (`src/audio/director.rs`) is pure and deterministic: it maps
   `GameEvent`, `Screen`, volume and mute to `chip8::Command`s and remembers
   only what it last asked for. All the sound logic is here, and all of it is
-  tested against a real `chip8::Mixer` with no device.
+  tested against the real `Band` with no device.
+- **`Band`** (`src/audio/band.rs`) is the mix. It holds a `chip8::Mixer` with
+  its music gain at zero: the mixer still decides which loop is on, its fades
+  and when a stinger holds it, and `Band` plays that loop's layers in its
+  place, all from one play head, so they cannot drift apart.
+- **`Score`** (`src/audio/score.rs`) is what a loop knows of itself: tempo,
+  chords and layers. build.rs writes them from the ABC files.
 - **`Audio`** (`src/audio/mod.rs`) is the director plus, with the `audio`
-  feature, an `Option<chip8::Output<Cue>>` opened with
-  `Output::open_with(mixer_config())`. Mixing runs on cpal's callback thread,
+  feature, an optional `sonomorph::output::Device` running the `Band`. Mixing runs on cpal's callback thread,
   never on the render thread; `send` puts a command on a bounded queue (1,024
   places) that the callback drains before each buffer, so it never blocks. If
-  there is no device, `open_with` fails, one line on stderr says why, and the
+  there is no device, opening fails, one line on stderr says why, and the
   game plays silent. **The output plays until `Audio` is dropped**: dropping it
   closes the stream and releases the device.
 
@@ -86,9 +96,9 @@ Sonomorph offers three ways to sound a game:
 
 | Path | What it is | For NicoloBros |
 |---|---|---|
-| **chip8, rendered at build time** (chosen) | ABC scores → `render_file` in build.rs → mu-law bytes embedded → `chip8::Mixer`/`Output` | An 8-bit platformer wants 8-bit sound, and this is the engine BRYX ships. The binary carries about 1.5 MB of audio and no C; renders are deterministic, so the sound is the same on every machine; the run-time half is pure Rust and tests headless; re-rendering all eleven scores and relinking takes under two seconds in a debug build. |
+| **chip8, rendered at build time** (chosen) | ABC scores → `render_file` in build.rs → mu-law bytes embedded → `chip8::Mixer`/`Output` | An 8-bit platformer wants 8-bit sound, and this is the engine BRYX ships. The binary carries about 16.5 MB of audio (a loop is kept once a layer) and no C; renders are deterministic, so the sound is the same on every machine; the run-time half is pure Rust and tests headless; re-rendering all eleven scores and relinking takes under two seconds in a debug build. |
 | Advanced engine (studio), rendered at build time | `.score` files → `advanced::render_score` (`render-advanced`) → QOA stereo at 48 kHz → `advanced::Mixer` | Orchestral and band instruments, samples, buses, reverbs: the wrong palette for this game, and its renders are seconds per score and megabytes per minute. Worth it for a game that wants a produced soundtrack. |
-| Live play | `advanced::LiveOutput` (`render-advanced` + `output`) plays the studio on the device as notes are due; `chip8::JamSession` (`jam`) renders seeded variations at run time | Puts the C engine and its CPU cost in the game binary and on the audio path, to buy music that can change as it plays. Nothing in this game needs that: its music follows the screen, and a crossfade between two pre-rendered loops does it. |
+| Live play | `advanced::LiveOutput` (`render-advanced` + `output`) plays the studio on the device as notes are due; `chip8::JamSession` (`jam`) renders seeded variations at run time | Puts the C engine and its CPU cost in the game binary and on the audio path, to buy music whose very notes change. The music here does change as it plays, but by mixing layers rendered at build time and by single notes pitched into the chord: the same freedom where the game needs it, for five table look-ups a sample. |
 
 ## How the game sounds
 
@@ -103,7 +113,7 @@ held screen costs nothing and no loop is ever restarted by repetition.
 | `Title` | `title` loop, level 1. |
 | `Map` | `map` loop, level 1. |
 | `Playing` | the loop of the level's theme, level 1: `level` (meadow), `caverns` or `glacier`; `boss` while a boss fight is on. |
-| `Paused` | the same loop, eased to `PAUSED_MUSIC_LEVEL` (0.3); resuming eases it back, no restart. |
+| `Paused` | the same loop, muffled and eased to `PAUSED_MUSIC_LEVEL` (0.3); resuming eases it back, no restart. |
 | `LevelComplete` | the music fades out and the `level_clear` stinger plays (once); silence after it. |
 | `GameOver` | the music fades out and the `game_over` stinger plays (once); silence after it. |
 
@@ -117,6 +127,47 @@ held screen costs nothing and no loop is ever restarted by repetition.
   instead of making the next track wait for it.
 - Sonomorph crossfades loops over 1.2 s and holds a new track while a
   stinger sounds.
+
+### The music follows the play
+
+Each frame the frontend reads the world into a `Mood` (`src/mood.rs`): seven
+numbers from 0 to 1. The director turns it into a `Blend` (how loud each layer
+is, how open the sound, how fast the tape), and sends it when it has changed
+enough to hear.
+
+Every loop is cut into five layers by its voices:
+
+| Layer | Holds | Heard |
+|---|---|---|
+| `base` | bass and harmony | always |
+| `groove` | drums | with the hero's speed: none standing, all at a run; never under 80% in a boss fight |
+| `lead` | the tune | 40% standing, full from half speed |
+| `spark` | running sixteenths | on a streak: coins, stomps and dashes in a row |
+| `danger` | a low, insisting root and semitone | as an enemy or the boss comes near |
+
+`base` + `groove` + `lead` is the loop as it was written. And over the layers:
+
+| You | The music |
+|---|---|
+| fly | loses its bass, and lands with it |
+| take a hit | goes muffled, as ringing ears, and clears in about a second |
+| are on your last heart | stays a little dull |
+| lose a life | slows like a stopped tape |
+| have under 30 s left | speeds up |
+| stroll on the map | the drums walk with you |
+
+**You play notes too.** A jump, a coin, a stomp, a dash or the cat's pounce
+adds a note to the music: a pluck for Nico, a chime for Lola. It waits for the
+next sixteenth (or sounds at once if it is less than 30% of one late), and it is
+taken from the chord of the bar, so it is never wrong. Each deed in a row climbs
+a step of the chord; 1.6 s without one, or a hit, and the climb starts over. The
+effect itself still sounds at once: only the note waits.
+
+**The picture hears the music.** `Audio::beat` gives the place in the music, in
+beats. Coins, lights and the goal swell on it.
+
+Layer changes land on an eighth and are eased; filters, speed and volume glide.
+A test moves everything at once and holds that nothing clicks.
 
 ### Effects follow the events
 
@@ -173,6 +224,8 @@ let mut audio = Audio::new(AudioSettings::default());   // once
 audio.set_view(camera_center_x, screen_width_in_world_px / 2.0); // optional
 audio.on_tune(Tune::Cave); // while in a level: its loop
 audio.on_screen(game.screen());
+audio.on_mood(mood.mood(), hurry); // the music follows the play
+let beat = audio.beat(dt);         // and the picture the music
 for event in game.drain_events() {
     audio.on_event(&event);
 }
@@ -238,9 +291,28 @@ everything else, and wrap without a click.
    --features render sonomorph-render` installs it.) `--measure` prints the
    length, peak, RMS, `sounding_secs` and, for a loop, `seam_jump`: about 1
    is a seam no worse than the music's own steps.
-3. To add a sound: put a new score in `audio/sfx/` (or `audio/music/`), add a
+3. To hear what the game makes of it, record a run: `scripts/trailer.sh
+   out.mp4 1200 --autoplay --level 2-1` writes picture and sound, without a
+   sound card.
+4. To add a sound: put a new score in `audio/sfx/` (or `audio/music/`), add a
    variant to `Cue` with its name, its `include_bytes!` arm and its place in
    `Cue::ALL`, give it a `priority`, and have the director play it.
+
+A loop also says what its voices are, in comments that build.rs reads:
+
+```
+% @layer base   bass pad
+% @layer groove kick hat
+% @layer lead   tune
+% @layer spark  arp
+% @layer danger dread
+% @chords G G C D  Em C Am,D G
+```
+
+`@chords` has one chord a bar; `Am,D` splits a bar in two. Either every voice is
+in exactly one layer, and one layer is `base`, or there is no `@layer` line and
+the loop is all `base`: it plays whole and simply does not react. Anything else
+fails the build, and chords that do not fill the loop fail the tests.
 
 What this engine expects of a score, learned writing these:
 
@@ -297,9 +369,10 @@ by replacing Sonomorph.
    (every effect, at once, without a fade). That is why `Die` holds the music:
    it is the only way to fade it when the game-over stinger follows it.
 6. **No clock and no scheduling on the mixer.** It plays what it is told, now;
-   a delayed sound or a beat-synchronized change would need the game's own
-   timing. The director needs neither.
-7. **Device noise on a headless machine.** Opening `chip8::Output` where ALSA
+   a delayed sound or a beat-synchronized change needs the caller's own timing.
+   `sonomorph::output::Mix` is what makes that possible: `Band` counts the
+   samples in the callback, and hands the mixer each note when it is due.
+7. **Device noise on a headless machine.** Opening the device where ALSA
    has no card prints ALSA's own error lines to stderr before Sonomorph's
    `OutputError` comes back; the game then plays silent as designed.
 8. **The ABC dialect's edges are only in the source.** One accidental per

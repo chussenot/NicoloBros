@@ -14,6 +14,8 @@ pub struct Options {
     pub frames: Option<u64>,
     /// With `frames`: save the last frame here as a PNG.
     pub screenshot: Option<PathBuf>,
+    /// With `frames`: save every frame and the sound in this folder.
+    pub record: Option<PathBuf>,
     /// Begin on the Playing screen instead of the title.
     pub start: bool,
     /// The built-in bot plays (and `start` is implied): a demo, and the
@@ -27,6 +29,8 @@ pub struct Options {
     pub new_game: bool,
     /// `--save PATH`: the save file to use instead of the usual one.
     pub save: Option<PathBuf>,
+    /// `--calm`: no shaking, flashing or bending of the picture.
+    pub calm: bool,
     /// `--character NAME`: who plays (the title screen's pick otherwise).
     pub character: Option<Character>,
 }
@@ -45,6 +49,7 @@ pub enum CliError {
     MissingValue(&'static str),
     BadFrames(String),
     ScreenshotNeedsFrames,
+    RecordNeedsFrames,
     BadCharacter(String),
     BadLevel(String),
 }
@@ -65,6 +70,9 @@ impl std::fmt::Display for CliError {
             }
             CliError::BadLevel(value) => {
                 write!(f, "--level wants a level like 1-2 or 3-star, not {value:?}")
+            }
+            CliError::RecordNeedsFrames => {
+                write!(f, "--record needs --frames (how long to record)")
             }
             CliError::ScreenshotNeedsFrames => {
                 write!(
@@ -91,9 +99,11 @@ OPTIONS:
     --autoplay           A built-in bot plays the level (implies --start)
     --new-game           Forget the save and start over
     --save PATH          Use this save file instead of the usual one
+    --calm               No shaking, flashing or bending of the picture
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
+    --record DIR         With --frames: save every frame and the sound there
     -h, --help           Print this help
 
     With --start, --level, --autoplay or --frames nothing is read from the usual
@@ -105,7 +115,7 @@ CONTROLS:
     Arrows, WASD         Walk the map    Backspace         Leave (paused)
     Enter                Start / confirm V                 Send the cat (Lola)
     Esc or P             Pause           M                 Mute
-    - and =              Volume down / up
+    - and =              Volume down / up F                 Calmer effects
 ";
 
 /// Parses the arguments after the program name.
@@ -128,6 +138,7 @@ where
             "--start" if inline.is_none() => options.start = true,
             "--autoplay" if inline.is_none() => options.autoplay = true,
             "--map" if inline.is_none() => options.map = true,
+            "--calm" if inline.is_none() => options.calm = true,
             "--new-game" if inline.is_none() => options.new_game = true,
             "--level" => {
                 let value = inline
@@ -168,6 +179,13 @@ where
                     .ok_or(CliError::BadFrames(value))?;
                 options.frames = Some(frames);
             }
+            "--record" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|v| !v.is_empty())
+                    .ok_or(CliError::MissingValue("--record"))?;
+                options.record = Some(PathBuf::from(value));
+            }
             "--screenshot" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -180,6 +198,9 @@ where
     }
     if options.screenshot.is_some() && options.frames.is_none() {
         return Err(CliError::ScreenshotNeedsFrames);
+    }
+    if options.record.is_some() && options.frames.is_none() {
+        return Err(CliError::RecordNeedsFrames);
     }
     Ok(Command::Run(options))
 }
@@ -372,6 +393,25 @@ mod tests {
             parse(args(&["--screenshot", "a.png"])),
             Err(CliError::ScreenshotNeedsFrames)
         );
+        assert_eq!(
+            parse(args(&["--record", "a"])),
+            Err(CliError::RecordNeedsFrames)
+        );
+    }
+
+    #[test]
+    fn calm_and_record() {
+        let asked = Options {
+            calm: true,
+            record: Some("out".into()),
+            frames: Some(5),
+            ..Options::default()
+        };
+        assert_eq!(
+            parse(args(&["--calm", "--record", "out", "--frames=5"])),
+            Ok(Command::Run(asked))
+        );
+        assert!(USAGE.contains("--calm") && USAGE.contains("--record"));
     }
 
     #[test]

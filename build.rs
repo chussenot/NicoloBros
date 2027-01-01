@@ -17,6 +17,12 @@
 //!   zero, `|s| <= 256`), so its mixer voice frees itself the moment the
 //!   sound ends.
 //!
+//! The music is rendered in layers, so the game can mix it as it plays: a
+//! loop's `% @layer <name> <voices>` lines say which voices make each of
+//! [`LAYERS`], each layer becomes `OUT_DIR/<stem>.<layer>.ulaw`, all of one
+//! length, and `% @chords` gives the harmony. `OUT_DIR/scores.rs` ties them
+//! together for `src/audio/score.rs`.
+//!
 //! A score that does not render, or renders only silence, fails the build
 //! with its path in the message.
 
@@ -33,6 +39,16 @@ const SCORE_DIRS: [&str; 2] = ["audio/music", "audio/sfx"];
 /// Trailing samples at or under this magnitude are trimmed from a non-loop:
 /// one 8-bit step of the 16-bit render.
 const SILENCE: u16 = 256;
+
+/// The layers of a loop, in the order `src/audio/score.rs` names them.
+const LAYERS: [&str; 5] = ["base", "groove", "lead", "spark", "danger"];
+
+/// One file to render: a score, or one layer of it.
+struct Job {
+    abc: PathBuf,
+    /// The output's name, without `.ulaw`.
+    name: String,
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -58,24 +74,165 @@ fn main() {
     scores.sort();
     check_unique_stems(&scores);
 
-    // The engine is reentrant: render on every core, one score at a time each.
+    let (loops, shots): (Vec<_>, Vec<_>) = scores.iter().partition(|p| loops(&read(p)));
+    let mut jobs: Vec<Job> = shots
+        .into_iter()
+        .map(|p| Job {
+            abc: p.clone(),
+            name: stem(p),
+        })
+        .collect();
+    let mut table = String::new();
+    for score in loops {
+        table += &split(score, &out_dir, &mut jobs);
+    }
+    std::fs::write(out_dir.join("scores.rs"), table)
+        .unwrap_or_else(|err| panic!("audio: cannot write the table of scores: {err}"));
+
+    // The engine is reentrant: render on every core, one file at a time each.
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|scope| {
-        for _ in 0..workers.min(scores.len()) {
+        for _ in 0..workers.min(jobs.len()) {
             scope.spawn(|| {
-                while let Some(score) =
-                    scores.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                while let Some(job) =
+                    jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
-                    let bytes = render(score);
-                    let out = out_dir.join(format!("{}.ulaw", stem(score)));
-                    std::fs::write(&out, bytes).unwrap_or_else(|err| {
+                    let out = out_dir.join(format!("{}.ulaw", job.name));
+                    std::fs::write(&out, render(&job.abc)).unwrap_or_else(|err| {
                         panic!("audio: cannot write {}: {err}", out.display())
                     });
                 }
             });
         }
     });
+}
+
+/// Splits a loop into one score per layer, queues them, and returns the Rust
+/// constant that describes it. Every voice belongs to exactly one layer; a
+/// score with no `@layer` line is all `base`.
+fn split(score: &Path, out_dir: &Path, jobs: &mut Vec<Job>) -> String {
+    let (text, stem) = (read(score), stem(score));
+    let bad = |what: String| -> ! { panic!("audio: {}: {what}", score.display()) };
+    let tagged = |tag: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|l| l.strip_prefix("% @")?.strip_prefix(tag))
+            .map(str::to_owned)
+            .collect()
+    };
+    let voice_of = |line: &str| -> Option<String> {
+        let rest = line.strip_prefix("V:")?;
+        rest.split_whitespace().next().map(str::to_owned)
+    };
+    let voices: Vec<String> = text.lines().filter_map(voice_of).collect();
+
+    let mut layers: Vec<(String, Vec<String>)> = tagged("layer")
+        .iter()
+        .map(|line| {
+            let mut words = line.split_whitespace().map(str::to_owned);
+            let name = words.next().unwrap_or_default();
+            if !LAYERS.contains(&name.as_str()) {
+                bad(format!("no layer is called {name:?}: {LAYERS:?}"));
+            }
+            (name, words.collect())
+        })
+        .collect();
+    if layers.is_empty() {
+        layers.push(("base".to_owned(), voices.clone()));
+    }
+    if !layers.iter().any(|(name, _)| name == "base") {
+        bad("no base layer: standing still would be silent".to_owned());
+    }
+    for voice in &voices {
+        let n = layers.iter().filter(|(_, v)| v.contains(voice)).count();
+        if n != 1 {
+            bad(format!("voice {voice} is in {n} layers, not one"));
+        }
+    }
+    for voice in layers.iter().flat_map(|(_, v)| v) {
+        if !voices.contains(voice) {
+            bad(format!("a layer names {voice}, which is not a voice"));
+        }
+    }
+
+    let mut fields = String::new();
+    for layer in LAYERS {
+        let Some((_, kept)) = layers.iter().find(|(name, _)| name == layer) else {
+            fields += "        &[],\n";
+            continue;
+        };
+        let mut keep = true;
+        let part: String = text
+            .lines()
+            .filter(|line| {
+                if let Some(voice) = voice_of(line) {
+                    keep = kept.contains(&voice);
+                }
+                keep
+            })
+            .flat_map(|line| [line, "\n"])
+            .collect();
+        let name = format!("{stem}.{layer}");
+        let abc = out_dir.join(format!("{name}.abc"));
+        std::fs::write(&abc, part)
+            .unwrap_or_else(|err| panic!("audio: cannot write {}: {err}", abc.display()));
+        fields +=
+            &format!("        include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}.ulaw\")),\n");
+        jobs.push(Job { abc, name });
+    }
+
+    let bpm: f32 = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Q:1/4="))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_else(|| bad("no tempo (Q:1/4=...)".to_owned()));
+    let mut chords = String::new();
+    for bar in tagged("chords")
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .filter(|word| *word != "|")
+    {
+        // `C` lasts the bar; `C,G` changes half-way.
+        let (first, second) = bar.split_once(',').unwrap_or((bar, bar));
+        for name in [first, second] {
+            let triad = triad(name).unwrap_or_else(|| bad(format!("{name:?} is not a chord")));
+            chords += &format!("{triad:?}, ");
+        }
+    }
+    format!(
+        "pub const {}: Score = Score {{\n    bpm: {bpm:?},\n    chords: &[{chords}],\n    layers: [\n{fields}    ],\n}};\n",
+        stem.to_uppercase()
+    )
+}
+
+/// The notes of `G`, `F#`, `Am`, `F#m`, in semitones above C, lowest first.
+fn triad(name: &str) -> Option<[u8; 3]> {
+    let (name, third) = match name.strip_suffix('m') {
+        Some(root) => (root, 3),
+        None => (name, 4),
+    };
+    let (letter, sharp) = match name.strip_suffix('#') {
+        Some(letter) => (letter, 1),
+        None => (name, 0),
+    };
+    let root = match letter {
+        "C" => 0,
+        "D" => 2,
+        "E" => 4,
+        "F" => 5,
+        "G" => 7,
+        "A" => 9,
+        "B" => 11,
+        _ => return None,
+    } + sharp;
+    let mut notes = [root % 12, (root + third) % 12, (root + 7) % 12];
+    notes.sort_unstable();
+    Some(notes)
+}
+
+fn read(score: &Path) -> String {
+    std::fs::read_to_string(score)
+        .unwrap_or_else(|err| panic!("audio: cannot read score {}: {err}", score.display()))
 }
 
 /// Writes `OUT_DIR/worlds.rs`: the `WORLDS` table `src/game/campaign.rs`
@@ -120,8 +277,7 @@ fn embed_worlds(out_dir: &Path) {
 
 /// One score, rendered, trimmed unless it loops, and encoded to mu-law.
 fn render(score: &Path) -> Vec<u8> {
-    let text = std::fs::read_to_string(score)
-        .unwrap_or_else(|err| panic!("audio: cannot read score {}: {err}", score.display()));
+    let text = read(score);
     let mut samples = sonomorph::chip8::render_file(score, SAMPLE_RATE)
         .unwrap_or_else(|err| panic!("audio: score {} did not render: {err}", score.display()));
     if !loops(&text) {

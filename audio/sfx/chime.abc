@@ -1,0 +1,21 @@
+X:1
+T:chime
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=600
+K:C
+% CHIME: Lola's note, as `pluck` is Nico's. A glassy C5 with its octave and
+% twelfth ringing above it. Played at other pitches, in the music's chord.
+%%hold on
+%%bandlimit on
+%%instrument bell wave=triangle amp=46 attack=0 decay=240 sustain=0 release=120 gate=100 fx=0
+%%instrument glass wave=sine amp=26 attack=0 decay=150 sustain=0 release=90 gate=100 fx=0
+%%instrument air wave=sine amp=14 attack=0 decay=90 sustain=0 release=60 gate=100 fx=0
+%%effect 0 delay_steps=5 delay_feedback=28 delay_mix=22 drive=0 lowpass=8 mix=100
+V:bell instrument=bell
+| c10 z16 |
+V:glass instrument=glass
+| c'8 z18 |
+V:air instrument=air
+| g'5 z21 |

@@ -3,7 +3,10 @@
 use macroquad::prelude::{draw_rectangle, WHITE};
 use nicolo_bros::game::{boss::BOSS_HP, Boss, BossKind, World};
 
-use super::palette::{self, to_color, Rgba};
+use super::art::ART_PX;
+use super::camera::View;
+use super::feel::Flight;
+use super::palette::{self, faded, to_color, Rgba};
 use super::sprites::Sprites;
 use super::text::PixelFont;
 
@@ -75,15 +78,46 @@ pub fn ui_scale(screen_h: f32) -> f32 {
     (screen_h / 720.0).max(0.5)
 }
 
+/// Where the coin counter's picture is, for coins that fly to it.
+pub fn coin_spot(sprites: &Sprites, screen_h: f32) -> (f32, f32) {
+    let u = ui_scale(screen_h);
+    let px = (3.0 * u).round().max(1.0);
+    let icon_px = (2.0 * u).round().max(1.0);
+    let x = (20.0 * u).round() + PixelFont::width("SCORE ", px) + PixelFont::width("000000", px);
+    (
+        x + 36.0 * u + sprites.coin[0].w * icon_px * 0.5,
+        (54.0 * u).round() * 0.5,
+    )
+}
+
+/// Draws the coins on their way from the level to the counter.
+pub fn draw_flights(flights: &[Flight], view: &View, sprites: &Sprites) {
+    let (to_x, to_y) = coin_spot(sprites, view.screen_h);
+    for flight in flights {
+        let t = flight.progress();
+        let (x, y) = view.to_screen(flight.x, flight.y);
+        // A bow in the path, and a little smaller at the end.
+        let bow = (t * std::f32::consts::PI).sin() * view.screen_h * 0.06;
+        let coin = &sprites.coin[(t * 12.0) as usize % 3];
+        let px = view.zoom * ART_PX * (1.0 - 0.35 * t);
+        coin.draw_screen(
+            x + (to_x - x) * t - coin.w * px * 0.5,
+            y + (to_y - y) * t + bow - coin.h * px * 0.5,
+            px,
+            faded([255, 255, 255, 255], 0.9),
+        );
+    }
+}
+
 /// Draws the HUD strip across the top of the screen.
 pub fn draw(
     world: &World,
     sound: SoundStatus,
     sprites: &Sprites,
     font: &PixelFont,
-    screen_w: f32,
-    screen_h: f32,
+    (screen_w, screen_h): (f32, f32),
     blink: bool,
+    coin_bump: f32,
 ) {
     let u = ui_scale(screen_h);
     let bar_h = (54.0 * u).round();
@@ -110,7 +144,15 @@ pub fn draw(
     // Coins.
     let icon_px = (2.0 * u).round().max(1.0);
     let coin = &sprites.coin[0];
-    coin.draw_screen(x, mid - coin.h * icon_px * 0.5, icon_px, WHITE);
+    // It swells as a coin flies in.
+    let swell = icon_px * (1.0 + 0.45 * coin_bump);
+    let middle = x + coin.w * icon_px * 0.5;
+    coin.draw_screen(
+        middle - coin.w * swell * 0.5,
+        mid - coin.h * swell * 0.5,
+        swell,
+        WHITE,
+    );
     x += coin.w * icon_px + 6.0 * u;
     let coins = format!("×{}", padded(world.coin_count(), 2));
     font.draw_shadowed(&coins, x, text_y, px, palette::TEXT_GOLD, 1.0);

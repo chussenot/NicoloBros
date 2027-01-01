@@ -1,0 +1,18 @@
+X:1
+T:pluck
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=600
+K:C
+% PLUCK: Nico's note. A short, round C5; the game plays it at other pitches,
+% in the chord the music is on, so that what he does is part of the tune.
+%%hold on
+%%bandlimit on
+%%instrument pluck wave=pulse amp=40 duty=40 attack=0 decay=130 sustain=8 release=70 gate=100 fx=0
+%%instrument body wave=triangle amp=36 attack=0 decay=160 sustain=0 release=60 gate=100 fx=0
+%%effect 0 delay_steps=5 delay_feedback=22 delay_mix=18 drive=0 lowpass=20 mix=100
+V:pluck instrument=pluck
+| c8 z16 |
+V:body instrument=body
+| c8 z16 |

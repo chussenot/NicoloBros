@@ -10,6 +10,14 @@ K:Am
 % A slow tune in a big room: the echo is half of the arrangement. Drips fall
 % off the beat, high and alone; the bass walks root, fifth, octave below.
 % The last bar is the dominant, E, so the seam is a cadence into A minor.
+% How it is split into layers the game mixes live, and its harmony, a bar at a
+% time (docs/audio.md). build.rs reads these lines; the engine skips them.
+% @layer base bass pad
+% @layer groove thud tick
+% @layer lead lead drip
+% @layer spark spark
+% @layer danger dread
+% @chords Am Am F E | Am Dm E Am | F G Am E
 %%hold on
 %%loop on
 %%bandlimit on
@@ -20,6 +28,8 @@ K:Am
 %%instrument pad wave=pulse amp=9 duty=50 attack=60 decay=300 sustain=70 release=300 gate=96 accents=marked fx=1
 %%instrument tick wave=noise amp=10 attack=0 decay=20 sustain=0 release=16 gate=30 noise=metal accents=marked fx=2
 %%instrument thud wave=triangle amp=66 attack=4 decay=90 sustain=0 release=40 gate=60 pitch=18 pitch_time=60 accents=marked fx=0
+%%instrument spark wave=triangle amp=26 attack=1 decay=70 sustain=10 release=50 gate=70 accents=marked fx=1
+%%instrument dread wave=pulse amp=18 duty=12 attack=2 decay=70 sustain=25 release=40 gate=80 accents=marked fx=0
 %%effect 0 delay_steps=0 delay_feedback=0 delay_mix=0 drive=0 lowpass=20 mix=100
 %%effect 1 delay_steps=3 delay_feedback=40 delay_mix=30 drive=0 lowpass=30 reverb=25 reverb_size=80 reverb_damp=40 mix=90
 %%effect 2 delay_steps=5 delay_feedback=45 delay_mix=40 drive=0 lowpass=20 reverb=20 reverb_size=80 reverb_damp=40 mix=90
@@ -47,3 +57,13 @@ V:thud instrument=thud
 | !f!E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |
 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |
 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 | E,,2 z8 E,,2 z4 |
+% Chord tones in running sixteenths: heard when the player is on a streak.
+V:spark instrument=spark
+| !mf!c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | c1 f1 a1 c'1 f'1 c'1 a1 f1 f1 a1 c'1 f'1 a'1 f'1 c'1 a1 | e1 ^g1 b1 e'1 ^g'1 e'1 b1 ^g1 ^g1 b1 e'1 ^g'1 b'1 ^g'1 e'1 b1 |
+| c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | d1 f1 a1 d'1 f'1 d'1 a1 f1 f1 a1 d'1 f'1 a'1 f'1 d'1 a1 | e1 ^g1 b1 e'1 ^g'1 e'1 b1 ^g1 ^g1 b1 e'1 ^g'1 b'1 ^g'1 e'1 b1 | c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 |
+| c1 f1 a1 c'1 f'1 c'1 a1 f1 f1 a1 c'1 f'1 a'1 f'1 c'1 a1 | d1 g1 b1 d'1 g'1 d'1 b1 g1 g1 b1 d'1 g'1 b'1 g'1 d'1 b1 | c1 e1 a1 c'1 e'1 c'1 a1 e1 e1 a1 c'1 e'1 a'1 e'1 c'1 a1 | e1 ^g1 b1 e'1 ^g'1 e'1 b1 ^g1 ^g1 b1 e'1 ^g'1 b'1 ^g'1 e'1 b1 |
+% The root insisting, leaning on the semitone above: heard near danger.
+V:dread instrument=dread
+| !mf!A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | F,1 z1 F,1 z1 F,1 z1 F,1 z1 F,1 z1 F,1 z1 ^F,1 z1 F,1 z1 | E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 F,1 z1 E,1 z1 |
+| A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | D,1 z1 D,1 z1 D,1 z1 D,1 z1 D,1 z1 D,1 z1 ^D,1 z1 D,1 z1 | E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 F,1 z1 E,1 z1 | A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 |
+| F,1 z1 F,1 z1 F,1 z1 F,1 z1 F,1 z1 F,1 z1 ^F,1 z1 F,1 z1 | G,1 z1 G,1 z1 G,1 z1 G,1 z1 G,1 z1 G,1 z1 ^G,1 z1 G,1 z1 | A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 A,,1 z1 ^A,,1 z1 A,,1 z1 | E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 E,1 z1 F,1 z1 E,1 z1 |

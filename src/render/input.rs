@@ -43,6 +43,8 @@ pub struct Pressed {
     pub escape: bool,
     /// M.
     pub mute: bool,
+    /// F: calmer effects, or all of them.
+    pub calm: bool,
     /// `-`.
     pub volume_down: bool,
     /// `=` (the `+` key).
@@ -91,6 +93,7 @@ pub fn read_keys() -> (Held, Pressed) {
         pause: any_pressed(&PAUSE),
         escape: is_key_pressed(KeyCode::Escape),
         mute: is_key_pressed(KeyCode::M),
+        calm: is_key_pressed(KeyCode::F),
         volume_down: any_pressed(&VOLUME_DOWN),
         volume_up: any_pressed(&VOLUME_UP),
     };

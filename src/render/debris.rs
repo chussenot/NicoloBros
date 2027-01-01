@@ -33,6 +33,8 @@ const SHOVE_RADIUS: f32 = 52.0;
 /// How much of a shove's speed a piece takes, and its hop, px/s.
 const SHOVE_SHARE: f32 = 0.7;
 const SHOVE_HOP: f32 = 170.0;
+/// A landing faster than this shakes what lies around, px/s.
+const HEAVY_LANDING: f32 = 600.0;
 /// Thickness of a one-way plank's collider, px.
 const PLANK: f32 = 10.0;
 /// Links in a dropped scarf.
@@ -176,8 +178,18 @@ impl Debris {
         for event in events {
             match *event {
                 GameEvent::EnemyStomped { x, y } => self.break_enemy(world, x, y, 0.0),
-                GameEvent::BossHit { x, y } => self.chip_boss(world, x, y, 1),
-                GameEvent::BossDefeated { x, y } => self.chip_boss(world, x, y, 3),
+                GameEvent::BossHit { x, y } => {
+                    self.blast(x, y, 160.0, 420.0);
+                    self.chip_boss(world, x, y, 1);
+                }
+                GameEvent::BossDefeated { x, y } => {
+                    self.blast(x, y, 400.0, 620.0);
+                    self.chip_boss(world, x, y, 3);
+                }
+                GameEvent::Landed { speed } if speed > HEAVY_LANDING => {
+                    let feet = world.player().feet();
+                    self.blast(feet.x, feet.y, 84.0, 300.0);
+                }
                 GameEvent::CatStruck { x, y } => {
                     // Knocked away from Lola, the way the cat was flying.
                     let away = (x - world.player().center().x).signum();
@@ -223,6 +235,24 @@ impl Debris {
             if near && slower {
                 rb.set_linvel(metres(target, -SHOVE_HOP), true);
                 rb.set_angvel(vx.signum() * 12.0, true);
+            }
+        }
+    }
+
+    /// A shock at (`x`, `y`): pieces within `reach` px are thrown away from it
+    /// and up, at up to `speed` px/s, less the further they are.
+    pub fn blast(&mut self, x: f32, y: f32, reach: f32, speed: f32) {
+        for body in &self.bodies {
+            let rb = &mut self.physics.bodies[body.handle];
+            let at = rb.translation() * TILE;
+            let (dx, dy) = (at.x - x, at.y - y);
+            let far = dx.hypot(dy);
+            if far < reach {
+                let push = speed * (1.0 - far / reach);
+                let side = dx / far.max(1.0);
+                let was = rb.linvel() * TILE;
+                rb.set_linvel(metres(was.x + side * push, was.y - push), true);
+                rb.set_angvel(side * 14.0, true);
             }
         }
     }

@@ -136,6 +136,7 @@ fn deed(event: &GameEvent) -> f32 {
         GameEvent::DashStarted { .. }
         | GameEvent::Rebounded { .. }
         | GameEvent::Bounced { .. }
+        | GameEvent::BlockBroken { .. }
         | GameEvent::Sprung { .. } => 0.06,
         GameEvent::EnemyStomped { .. } | GameEvent::CatStruck { .. } => 0.22,
         GameEvent::CheckpointReached { .. } => 0.3,

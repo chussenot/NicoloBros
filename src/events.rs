@@ -23,6 +23,11 @@ pub enum GameEvent {
     Rebounded { x: f32, y: f32 },
     /// Nico turned a heavy landing into a high jump. (`x`, `y`) is his feet.
     Bounced { x: f32, y: f32 },
+    /// Nico started to slam down. (`x`, `y`) is his centre. [`GameEvent::Landed`]
+    /// follows when a floor stops him.
+    SlamStarted { x: f32, y: f32 },
+    /// A slam broke the cracked block centred on (`x`, `y`).
+    BlockBroken { x: f32, y: f32 },
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
     /// A coin was picked up.

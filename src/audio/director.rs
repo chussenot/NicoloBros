@@ -243,6 +243,13 @@ impl Director {
             GameEvent::Bounced { x, .. } => {
                 out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.85, 0.0))
             }
+            GameEvent::SlamStarted { x, .. } => {
+                out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 0.7, 0.0))
+            }
+            // A stomp, low: something gives way.
+            GameEvent::BlockBroken { x, .. } => {
+                out.push(play(Cue::Stomp, STOMP_GAIN, self.pan(x), 0.6, 0.0))
+            }
             // A jump, lower and louder: the same spring in the step, a bigger coil.
             GameEvent::Sprung { x, .. } => {
                 out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.7, 0.0))

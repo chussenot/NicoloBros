@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 2, two heroes (`openspec/changes/phase-2-two-heroes`). Phases 0 and 1 are done.
-- **Last result:** gate 1 passes (GD-027).
-- **Next bead:** the first ready child of `nb-2iz`.
+- **Last result:** Nico's slam, cracked blocks, Lola's air control.
+- **Next bead:** `nb-2iz.2`, two heroes in the world.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

@@ -70,7 +70,14 @@ fn check(name: &str) {
         }
     }
 
-    let graph = explore(&level, level.player_start());
+    for character in Character::ALL {
+        check_margins(name, &level, character);
+    }
+}
+
+/// Everything in reach without techniques, and no dead end.
+fn check_margins(name: &str, level: &Level, character: Character) {
+    let graph = explore(level, character, level.player_start());
     let goal = level.goal_cell().expect("validated");
     let mut targets = vec![goal];
     targets.extend(level.checkpoint_cells());
@@ -78,14 +85,17 @@ fn check(name: &str) {
     for target in targets {
         assert!(
             graph.reached.contains(&target),
-            "{name}: {target:?} out of reach; furthest {:?}",
+            "{name} as {character:?}: {target:?} out of reach; furthest {:?}",
             graph.reached.iter().max_by_key(|c| c.x)
         );
     }
     let to_goal = can_reach(&graph, goal);
     let mut stuck: Vec<_> = graph.reached.difference(&to_goal).collect();
     stuck.sort_by_key(|c| (c.x, c.y));
-    assert!(stuck.is_empty(), "{name}: dead ends: {stuck:?}");
+    assert!(
+        stuck.is_empty(),
+        "{name} as {character:?}: dead ends: {stuck:?}"
+    );
     let missed: Vec<Cell> = level
         .coin_cells()
         .iter()
@@ -93,7 +103,10 @@ fn check(name: &str) {
         .filter(|(i, _)| !graph.coins.contains(i))
         .map(|(_, c)| *c)
         .collect();
-    assert!(missed.is_empty(), "{name}: coins out of reach: {missed:?}");
+    assert!(
+        missed.is_empty(),
+        "{name} as {character:?}: coins out of reach: {missed:?}"
+    );
 }
 
 macro_rules! levels {

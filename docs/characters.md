@@ -6,7 +6,8 @@ Two playable characters. Code: `src/game/character.rs`.
 |---|---|---|
 | Look | the original hero | recolour of Nico, same sprites, same size |
 | Walk / run / jump | as tuned in `src/game/player.rs` | identical |
-| In the air | bounce | wall rebound, dash |
+| Steering in the air | `AIR_ACCEL` = 1000, `AIR_TURN_ACCEL` = 1800 px/s² | `LOLA_AIR_ACCEL` = 1400, `LOLA_AIR_TURN_ACCEL` = 2600 px/s² |
+| In the air | bounce, slam | wall rebound, dash |
 | Ability | none | dash, and a cat |
 
 **Lola** is Nico's sister: same box (22x30 px), same speeds and jumps on the ground, a
@@ -70,6 +71,18 @@ a full jump): a jump of 5.4 tiles instead of 4, 6 at a run. The height does not 
 fall, so bounces chain without growing. Pressed later than the tick after the landing it
 is a plain jump.
 Emits `GameEvent::Bounced`, not `Jumped`.
+
+## The slam (Nico only)
+
+Key: **Down** or **S**, in the air (`Input::slam_pressed`, an edge: holding it does
+nothing more). Straight down at `SLAM_SPEED` = 1100 px/s, the speed along the ground kept,
+until he lands, stomps, is hurt or takes a spring.
+
+- Breaks every cracked block he comes down on and goes on through it, unless part of him
+  lands on something else. Blocks come back when a life is lost.
+- Lands heavily from any height: jump pressed just before gives the bounce, no higher than
+  after any heavy landing.
+- Emits `GameEvent::SlamStarted`, `BlockBroken` for each block, then `Landed`.
 
 ## The cat (Lola only)
 

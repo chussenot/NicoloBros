@@ -235,6 +235,11 @@ impl Feedback {
                 }
                 GameEvent::Rebounded { x, y } => self.dust(x, y, 6, 90.0),
                 GameEvent::Bounced { x, y } => self.dust(x, y, 10, 140.0),
+                GameEvent::SlamStarted { x, y } => self.dust(x, y, 4, 60.0),
+                GameEvent::BlockBroken { x, y } => {
+                    self.burst(x, y, 14, 220.0, &SMOKE_COLOURS);
+                    self.shake(0.12, 2.0);
+                }
                 GameEvent::Sprung { x, y } => {
                     self.burst(x, y, 8, 200.0, &[palette::TEXT, palette::TEXT_GOLD])
                 }

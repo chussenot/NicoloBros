@@ -372,6 +372,26 @@ pub const SPRING: Art = &[
     "kkkkkkkkkkkkkkkk",
 ];
 
+/// A cracked block: pale stone split by a wide black crack, corners missing.
+pub const CRACKED: Art = &[
+    "..kkkkkkkkkkkk..",
+    ".k999999k99999k.",
+    "k99888889k88889k",
+    "k988888k8888888k",
+    "k98888k88888888k",
+    "k98888kk8888k88k",
+    "k988888kk88k888k",
+    "k8888888kkk8888k",
+    "k88k88888kk8888k",
+    "k888kkkkkk88888k",
+    "k88888888k88888k",
+    "k8888888k888888k",
+    "k88888kk8888K88k",
+    "kK888k8888888KKk",
+    ".kKKKKkKKKKKKKk.",
+    "..kkkkkkkkkkkk..",
+];
+
 /// The world map: scenery, places and stars.
 pub const MAP_TREE: Art = &[
     "......kkkk......",
@@ -529,6 +549,7 @@ pub const ALL: &[(&str, Art)] = &[
     ("bit_crown", BIT_CROWN),
     ("ice", ICE),
     ("spring", SPRING),
+    ("cracked", CRACKED),
     ("map_tree", MAP_TREE),
     ("map_peak", MAP_PEAK),
     ("map_water", MAP_WATER),

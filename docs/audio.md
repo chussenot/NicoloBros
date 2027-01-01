@@ -181,6 +181,8 @@ A test moves everything at once and holds that nothing clicks.
 | `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since the player last landed, up to five steps | with `x` | no |
 | `Rebounded { x, .. }` | `jump` | 0.5 | 1.2 | with `x` | no |
 | `Bounced { x, .. }` | `jump` | 0.7 | 0.85 | with `x` | no |
+| `SlamStarted { x, .. }` | `dash` | 0.55 | 0.7 | with `x` | no |
+| `BlockBroken { x, .. }` | `stomp` | 0.8 | 0.6: something gives way | with `x` | no |
 | `Sprung { x, .. }` | `jump` | 0.7 | 0.7: a bigger coil | with `x` | no |
 | `DashStarted { x, .. }` | `dash` | 0.55 | 1.0 | with `x` | no |
 | `DashEnded` | none (a visual puff only) | | | | |

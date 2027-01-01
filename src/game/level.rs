@@ -22,6 +22,7 @@
 //! | `s`  | hedgehog: walks; cannot be stomped |
 //! | `i`  | ice (solid, slippery) |
 //! | `~`  | spring (solid): throws up whoever touches its top |
+//! | `X`  | cracked block (solid, until Nico slams down on it) |
 //! | `-`  | moving platform, one per run: glides along its row ([`super::platform`]) |
 //! | `|`  | moving platform, one per run: glides up and down |
 //! | `%`  | false wall: looks like ground, but anyone can walk through it |
@@ -67,6 +68,8 @@ pub enum Tile {
     Ice,
     /// Solid, and throws up a player who touches its top.
     Spring,
+    /// Solid until a slam comes down on it.
+    Cracked,
     /// A false wall: draw it as ground, but it stops nobody.
     Hidden,
 }
@@ -74,7 +77,10 @@ pub enum Tile {
 impl Tile {
     /// Blocks movement from every side.
     pub fn is_solid(self) -> bool {
-        matches!(self, Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring)
+        matches!(
+            self,
+            Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked
+        )
     }
 
     /// Looks solid: a solid tile, or a false wall.
@@ -287,6 +293,7 @@ impl Level {
                     '^' => Tile::Spikes,
                     'i' => Tile::Ice,
                     '~' => Tile::Spring,
+                    'X' => Tile::Cracked,
                     '%' => Tile::Hidden,
                     'o' => {
                         coins.push(cell);
@@ -451,6 +458,17 @@ impl Level {
             }
         }
         Ok(())
+    }
+
+    /// Takes the cracked block at `cell` away.
+    pub(crate) fn break_block(&mut self, cell: Cell) {
+        debug_assert_eq!(self.tile(cell.x, cell.y), Tile::Cracked);
+        self.tiles[(cell.y * self.width + cell.x) as usize] = Tile::Air;
+    }
+
+    /// Puts back a block that [`Level::break_block`] took away.
+    pub(crate) fn restore_block(&mut self, cell: Cell) {
+        self.tiles[(cell.y * self.width + cell.x) as usize] = Tile::Cracked;
     }
 
     /// Width in tiles.

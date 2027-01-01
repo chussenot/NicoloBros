@@ -29,6 +29,8 @@ pub struct Pressed {
     pub jump: bool,
     /// C (Lola's dash).
     pub dash: bool,
+    /// Down or S (Nico's slam).
+    pub slam: bool,
     /// V (sends Lola's cat).
     pub familiar: bool,
     /// Enter.
@@ -86,6 +88,7 @@ pub fn read_keys() -> (Held, Pressed) {
     let pressed = Pressed {
         jump: any_pressed(&JUMP),
         dash: any_pressed(&DASH),
+        slam: any_pressed(&DOWN),
         familiar: any_pressed(&FAMILIAR),
         start: any_pressed(&START),
         confirm: any_pressed(&CONFIRM),
@@ -105,6 +108,7 @@ pub fn read_keys() -> (Held, Pressed) {
 struct Pending {
     jump: bool,
     dash: bool,
+    slam: bool,
     familiar: bool,
     start: bool,
     pause: bool,
@@ -141,6 +145,7 @@ impl Controls {
         self.held = held;
         self.pending.jump |= pressed.jump;
         self.pending.dash |= pressed.dash;
+        self.pending.slam |= pressed.slam;
         self.pending.familiar |= pressed.familiar;
         match screen {
             Screen::Title => {
@@ -177,6 +182,7 @@ impl Controls {
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
             dash_pressed: self.pending.dash,
+            slam_pressed: self.pending.slam,
             familiar_pressed: self.pending.familiar,
             up: self.held.up,
             down: self.held.down,

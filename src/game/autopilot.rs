@@ -50,9 +50,11 @@ struct Keys {
     jump: bool,
     /// Jump pressed again, off a wall.
     off_wall: bool,
+    /// Nico's slam, onto cracked blocks.
+    slam: bool,
 }
 
-const CHOICES: [Keys; 9] = [
+const CHOICES: [Keys; 10] = [
     keys(1, false),
     keys(1, true),
     keys(0, false),
@@ -62,6 +64,10 @@ const CHOICES: [Keys; 9] = [
     off_wall(1),
     off_wall(0),
     off_wall(-1),
+    Keys {
+        slam: true,
+        ..keys(0, false)
+    },
 ];
 
 const fn keys(dir: i8, jump: bool) -> Keys {
@@ -69,14 +75,14 @@ const fn keys(dir: i8, jump: bool) -> Keys {
         dir,
         jump,
         off_wall: false,
+        slam: false,
     }
 }
 
 const fn off_wall(dir: i8) -> Keys {
     Keys {
-        dir,
-        jump: true,
         off_wall: true,
+        ..keys(dir, true)
     }
 }
 
@@ -93,7 +99,8 @@ const FAR: u16 = 9999;
 
 impl Field {
     /// `secret`: false walls may be walked through.
-    fn to(level: &Level, target: Cell, secret: bool) -> Field {
+    /// `slam`: and so may cracked blocks, from above.
+    fn to(level: &Level, target: Cell, secret: bool, slam: bool) -> Field {
         let (width, height) = (level.width(), level.height());
         let mut field = Field {
             width,
@@ -105,7 +112,7 @@ impl Field {
                 && c.y >= 0
                 && c.x < width
                 && c.y < height
-                && !level.is_solid(c.x, c.y)
+                && (!level.is_solid(c.x, c.y) || slam && level.tile(c.x, c.y) == Tile::Cracked)
                 && level.tile(c.x, c.y) != Tile::Spikes
                 && (secret || level.tile(c.x, c.y) != Tile::Hidden)
         };
@@ -117,7 +124,9 @@ impl Field {
                 let n = Cell::new(c.x + dx, c.y + dy);
                 // A plank is a floor from above: no way down through it.
                 let through_plank = dy == -1 && level.tile(c.x, c.y).is_one_way();
-                if open(n) && !through_plank {
+                // Into a cracked block from above only: n is where he comes from.
+                let sideways = dy != -1 && level.tile(c.x, c.y) == Tile::Cracked;
+                if open(n) && !through_plank && !sideways {
                     let at = (n.y * width + n.x) as usize;
                     if field.tiles[at] == FAR {
                         field.tiles[at] = next;
@@ -209,7 +218,8 @@ impl Autopilot {
             let level = world.level();
             let secret = level.secret_cell().filter(|_| secret);
             let target = secret.or(level.goal_cell()).unwrap_or(level.player_start());
-            Field::to(level, target, secret.is_some())
+            let slam = world.player().character() == Character::Nico;
+            Field::to(level, target, secret.is_some(), slam)
         });
         let fighting = world.boss().is_some_and(|b| b.is_fighting());
         let least = if fighting { SEARCH_FIGHT } else { SEARCH };
@@ -243,8 +253,10 @@ impl Autopilot {
                 let rising = from.world.player().velocity().y < 0.0;
                 let held = from.from.is_some_and(|(_, k)| k.jump);
                 // Jump does something from the ground, held on the way up, or
-                // pressed again off a wall.
-                let useful = if keys.off_wall {
+                // pressed again off a wall; a slam, over a cracked block.
+                let useful = if keys.slam {
+                    over_cracked_block(&from.world)
+                } else if keys.off_wall {
                     from.world.player().can_rebound()
                 } else {
                     !keys.jump || !airborne || rising && held
@@ -373,9 +385,22 @@ fn press(world: &World, keys: Keys, first: bool) -> Input {
         jump: keys.jump,
         jump_pressed: keys.jump && first && (keys.off_wall || world.player().on_ground()),
         dash_pressed: first && right && !keys.jump && can_dash(world),
+        slam_pressed: first && keys.slam,
         familiar_pressed: first && wants_cat(world),
         ..Input::default()
     }
+}
+
+/// Nico is in the air and a slam from here would break something.
+fn over_cracked_block(world: &World) -> bool {
+    let (player, level) = (world.player(), world.level());
+    if player.character() != Character::Nico || player.on_ground() || player.is_slamming() {
+        return false;
+    }
+    let (col, feet) = (tile_coord(player.center().x), tile_coord(player.feet().y));
+    (feet..level.height())
+        .find(|row| level.supports(col, *row))
+        .is_some_and(|row| level.tile(col, row) == Tile::Cracked)
 }
 
 /// The cat is ready and would find an enemy.

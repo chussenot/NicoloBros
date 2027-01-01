@@ -10,8 +10,9 @@
 //!
 //! The margins are built in: every move is made at WALK speed (never
 //! running) and every jump takes off from the middle of a tile, a good 27 px
-//! before the last moment a player could jump from that ledge. Enemies are
-//! ignored here; the autopilot test plays through them.
+//! before the last moment a player could jump from that ledge. Each hero is
+//! checked alone, without techniques. Enemies are ignored here; the autopilot
+//! test plays through them.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -100,9 +101,15 @@ fn moves() -> Vec<Move> {
 
 /// Where `m` from `from` ends up standing, if it survives, and the coins
 /// (indices into `coins`) it touched on the way.
-fn simulate(level: &Level, coins: &[Aabb], from: Spot, m: Move) -> Option<(Spot, Vec<usize>)> {
+fn simulate(
+    level: &Level,
+    hero: Character,
+    coins: &[Aabb],
+    from: Spot,
+    m: Move,
+) -> Option<(Spot, Vec<usize>)> {
     let mut touched = Vec::new();
-    let mut p = Player::spawn(from.floor());
+    let mut p = Player::spawn_as(from.floor(), hero);
     if m.moving {
         p.vel.x = m.dir * WALK_SPEED;
     }
@@ -149,7 +156,8 @@ pub(super) struct Graph {
     pub(super) coins: HashSet<usize>,
 }
 
-pub(super) fn explore(level: &Level, start: Spot) -> Graph {
+/// Everywhere `hero` can stand, from `start`.
+pub(super) fn explore(level: &Level, hero: Character, start: Spot) -> Graph {
     let moves = moves();
     let coin_boxes: Vec<Aabb> = World::new(level.clone())
         .coins()
@@ -163,7 +171,7 @@ pub(super) fn explore(level: &Level, start: Spot) -> Graph {
     while let Some(s) = queue.pop_front() {
         let out = edges.entry(s).or_default();
         for &m in &moves {
-            if let Some((n, touched)) = simulate(level, &coin_boxes, s, m) {
+            if let Some((n, touched)) = simulate(level, hero, &coin_boxes, s, m) {
                 coins.extend(touched);
                 if !out.contains(&n) {
                     out.push(n);
@@ -203,10 +211,16 @@ pub(super) fn can_reach(graph: &Graph, target: Spot) -> HashSet<Spot> {
 
 #[test]
 fn level1_goal_is_reachable_at_walking_speed_with_no_dead_ends() {
+    for hero in Character::ALL {
+        check_level1(hero);
+    }
+}
+
+fn check_level1(hero: Character) {
     let level = Level::level1();
     let start = level.player_start();
     let goal = level.goal_cell().expect("a goal");
-    let graph = explore(&level, start);
+    let graph = explore(&level, hero, start);
     let edge_count: usize = graph.edges.values().map(Vec::len).sum();
     println!(
         "reachability: {} spots, {} moves between them",
@@ -258,7 +272,7 @@ fn reachability_check_catches_a_blocker() {
 ########.....#########",
     )
     .unwrap();
-    let graph = explore(&level, level.player_start());
+    let graph = explore(&level, Character::Nico, level.player_start());
     assert!(!graph.reached.contains(&level.goal_cell().unwrap()));
     // While a three-tile pit is fine.
     let level = Level::parse(
@@ -272,6 +286,6 @@ fn reachability_check_catches_a_blocker() {
 ##########...#########",
     )
     .unwrap();
-    let graph = explore(&level, level.player_start());
+    let graph = explore(&level, Character::Nico, level.player_start());
     assert!(graph.reached.contains(&level.goal_cell().unwrap()));
 }

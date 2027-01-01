@@ -19,9 +19,13 @@ excess SHALL decay while the direction is held.
 - **WHEN** the hero jumps within the jump buffer of a dash's end
 - **THEN** the jump covers more distance than the same jump at a run
 
-#### Scenario: Letting go
+#### Scenario: Letting go on the ground
 - **WHEN** a dash ends with no direction held, on the ground
 - **THEN** the hero brakes as from any speed
+
+#### Scenario: Letting go never pays
+- **WHEN** the hero is above the top speed, on the ground or in the air
+- **THEN** holding the direction and run loses no more speed per tick than letting go
 
 ### Requirement: Bounces keep horizontal speed
 Stomps and springs SHALL leave the horizontal speed unchanged.

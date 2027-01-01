@@ -58,8 +58,8 @@ that would reverse it.
 - **Question:** phase 1 asks for a wall rebound, and phase 2 gives the wall jump to
   Lola. Who rebounds?
 - **Options:** both heroes now, Lola only later; Lola only from the start.
-- **Choice:** Lola only. Nico's answer to it is the bounce. Each works once per wall
-  side until landing, so nobody climbs a single wall.
+- **Choice:** Lola only. Nico's answer to it is the bounce. The rebound works once per
+  side until landing, so nobody climbs a shaft; the bounce may chain, without growing.
 - **Evidence:** taking a technique away in phase 2 would be a loss for the player,
   and GD-004 already makes the heroes asymmetric.
 - **Reversed if:** players as Nico miss it in the lab.

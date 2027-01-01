@@ -11,7 +11,8 @@ reference once a feature exists.
 **Promise:** speed is something you build, keep and spend.
 
 - Nothing that the player does well may cut their speed. Above top speed, the
-  excess decays while the direction is held. Walls, hits and letting go stop you.
+  excess decays while the direction is held. Walls and hits stop you. Letting go is never faster
+  than holding on.
 - Techniques feed each other: dash into spring, spring into wall, wall into
   stomp. Each is useful alone and better in a chain.
 - The same key does more with better timing; there are no combos to memorise.
@@ -25,8 +26,8 @@ reference once a feature exists.
 | Stomp | both | land on an enemy | height, score; speed untouched |
 | Moving platform | both | jump off it | its speed added to yours |
 
-A rebound works once per wall side until the hero lands, so a single wall can
-never be climbed: levels keep their shape.
+A rebound works once off a left wall and once off a right one until the hero
+lands, so nobody climbs out of a level: levels keep their shape.
 
 **Fails if:** the best way to move is to hold right, or a level is easier to
 skip than to play.
@@ -55,10 +56,11 @@ A *zone* is a group of cells with a known list of outcomes and weights.
 | State | Looks | Becomes |
 |---|---|---|
 | Unobserved | dotted outline, odds shown | observed, when a hero comes near or Lola looks |
-| Observed | solid tiles | another outcome, if a reroll is paid |
+| Observed | solid tiles | a new draw from the same table, if a reroll is paid |
 | Anchored | solid, with Nico's mark | nothing else, ever |
 
-A reroll shakes **every** observed zone that is not anchored. That is the whole
+A reroll shakes **every** observed zone that is not anchored, and is refused while a
+hero stands on or in one of them. That is the whole
 game: keep the good ones, as in a dice game, then roll the rest. It costs coins,
 more each time, and the price is on screen.
 

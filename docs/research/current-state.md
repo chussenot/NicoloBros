@@ -34,7 +34,7 @@ comparison between two runs all come from it. Each feature below must keep it.
 |---|---|---|
 | `Level` is immutable | `World::level` is an `Arc` | Breaking blocks, gates and fate zones need a copy on write. `Arc::make_mut` gives one without making clones dearer. |
 | `Player::update` sees only tiles | `player.rs` | Moving platforms need a second argument. |
-| The bot presses jump only on the ground | `autopilot.rs`, `press` | It cannot use an air technique. Levels that need one cannot be proved. |
+| The bot never runs, dashes only to the right from plain ground, and jumps only from the ground | `autopilot.rs`, `press` | What it finishes is possible at a walk. It cannot prove a technique: those need scripted inputs, or more keys for the bot. |
 | `reach.rs` runs the player without a world | `tests/reach.rs` | It sees tiles, not platforms or enemies. Campaign levels must stay free of required moving parts. |
 | `Progress` has no version | `journey.rs` | Missing fields default; renamed ones would be lost. Needed before phase 6. |
 | Tests build `Input` field by field | `tests/mod.rs`, `world.rs` | Each new key touches them. |

@@ -8,13 +8,18 @@ in shape.
 ## ADDED Requirements
 
 ### Requirement: Wall rebound
-Lola SHALL be able to jump off a wall she touches in the air. The rebound SHALL send
-her away from the wall with at least the running speed, or the speed she arrived with
-if higher, and SHALL work once per wall side until she lands.
+Lola SHALL be able to jump off a wall she touches in the air, or touched no more than
+`REBOUND_TICKS` ago. The rebound SHALL send her up, and away from the wall at the running
+speed or the speed she arrived with if higher. It SHALL work once off a wall on her left
+and once off a wall on her right until she stands on something, stomps, or takes a spring.
 
 #### Scenario: Arrive fast
-- **WHEN** Lola meets a wall in the air at dash speed and presses jump within the grace time
-- **THEN** she leaves the wall the other way at that speed
+- **WHEN** Lola meets a wall in the air at dash speed and presses jump within `REBOUND_TICKS`
+- **THEN** she leaves the wall the other way at that speed, rising
+
+#### Scenario: Two facing walls
+- **WHEN** Lola rebounds between two facing walls without landing
+- **THEN** she gets two rebounds, one for each side, and no third
 
 #### Scenario: A single wall cannot be climbed
 - **WHEN** Lola rebounds from a wall and comes back to it without landing

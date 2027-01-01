@@ -16,8 +16,16 @@ tick, and replayed into the same states.
 - **THEN** the hash of the world is the same at every tick
 
 #### Scenario: One input differs
-- **WHEN** one input of a recording is changed and it is replayed
+- **WHEN** one input of a recording is changed so that the state changes
 - **THEN** the comparison names the first tick where the two runs differ
+
+#### Scenario: A change without effect
+- **WHEN** the changed input has no effect, such as a dash pressed as Nico
+- **THEN** the comparison reports the runs as equal
+
+#### Scenario: A chain of techniques
+- **WHEN** a run that chains a dash, a spring and a wall rebound is replayed
+- **THEN** every hash is the same
 
 ### Requirement: The hash covers the whole state
 The hash SHALL depend on every field of the world that a step reads or writes, and

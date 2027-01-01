@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::game::character::{DASH_SPEED, DASH_TICKS};
-use crate::game::player::{OVERSPEED_DECEL, RUN_SPEED};
+use crate::game::player::{AIR_DECEL, GROUND_DECEL, JUMP_BUFFER_TICKS, RUN_SPEED};
 
 const RUN: Input = Input { run: true, ..RIGHT };
 
@@ -51,10 +51,7 @@ fn a_dash_ends_above_a_run_and_decays_to_it() {
         ticks += 1;
     }
     assert_eq!(speed, RUN_SPEED);
-    assert!(
-        ticks > player::JUMP_BUFFER_TICKS,
-        "time to use it: {ticks} ticks"
-    );
+    assert!(ticks > JUMP_BUFFER_TICKS, "time to use it: {ticks} ticks");
     step(&mut world, RUN);
     assert_eq!(world.player().velocity().x, RUN_SPEED, "and no lower");
 }
@@ -63,10 +60,51 @@ fn a_dash_ends_above_a_run_and_decays_to_it() {
 fn letting_go_on_the_ground_brakes() {
     let mut world = lola(&floor("#"));
     dash(&mut world, Input::default());
-    for _ in 0..40 {
+    let mut speed = world.player().velocity().x;
+    assert_eq!(speed, DASH_SPEED);
+    while speed > 0.0 {
         step(&mut world, Input::default());
+        let now = world.player().velocity().x;
+        let braked = (speed - GROUND_DECEL * TICK).max(0.0);
+        assert!((now - braked).abs() < 0.01, "{speed} then {now}");
+        speed = now;
     }
-    assert_eq!(world.player().velocity().x, 0.0);
+}
+
+/// How far Lola flies with jump pressed at tick `at` after a dash at tick 0, or
+/// after a plain run.
+fn flight(dashing: bool, at: u32) -> f32 {
+    let mut world = lola(&floor("#"));
+    for _ in 0..60 {
+        step(&mut world, RUN);
+    }
+    let mut left_at = None;
+    for tick in 0..200 {
+        let held = Input {
+            dash_pressed: dashing && tick == 0,
+            jump: tick >= at,
+            jump_pressed: tick == at,
+            ..RUN
+        };
+        let before = world.player().feet().x;
+        step(&mut world, held);
+        match left_at {
+            None if !world.player().on_ground() => left_at = Some(before),
+            Some(from) if world.player().on_ground() => return world.player().feet().x - from,
+            _ => {}
+        }
+    }
+    panic!("no flight");
+}
+
+#[test]
+fn a_jump_around_the_end_of_a_dash_goes_further() {
+    let plain = flight(false, 0);
+    let end = DASH_TICKS;
+    for at in end + 1 - JUMP_BUFFER_TICKS..=end + JUMP_BUFFER_TICKS {
+        let far = flight(true, at);
+        assert!(far > plain, "pressed at {at}: {far} px, {plain} run");
+    }
 }
 
 #[test]
@@ -108,12 +146,14 @@ fn a_stomp_at_dash_speed_keeps_it() {
     player.coyote = 0;
     player.vel = Vec2::new(DASH_SPEED, 400.0);
     let stomped = |e: &GameEvent| matches!(e, GameEvent::EnemyStomped { .. });
-    while !events.iter().any(stomped) {
+    let mut after_it = 0;
+    while after_it < 2 {
         let before = world.player().velocity().x;
         world.step(&RUN, &mut events);
         let after = world.player().velocity().x;
-        assert!(before - after <= OVERSPEED_DECEL * TICK + 0.001);
+        assert!((before - after).abs() <= AIR_DECEL * TICK + 0.001);
         assert!(world.tick() < 20, "a stomp");
+        after_it += usize::from(events.iter().any(stomped));
     }
     assert!(world.player().velocity().y < 0.0, "bounced");
     assert!(world.player().velocity().x > RUN_SPEED);

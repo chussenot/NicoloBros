@@ -35,8 +35,9 @@ Rules, in step order:
 - **Horizontal speed**: forced to `DASH_SPEED`, or kept if the hero was already
   faster that way; walk/run input and acceleration are ignored. At the end the
   hero keeps that speed, and vertical speed stays 0. Above `RUN_SPEED` the excess
-  then decays at `OVERSPEED_DECEL` while the direction is held, so a jump in the
-  first moments goes further than a running one. Letting go on the ground brakes as
+  then decays while the direction is held, at `OVERSPEED_DECEL` or at the rate of
+  letting go where that is gentler (in the air, on ice), so a jump in the first
+  moments goes further than a running one. Letting go on the ground brakes as
   from any speed, and never loses less than holding on.
 - **Ends early** (cooldown starts at once, `DashEnded` is emitted once at the
   centre): hitting a wall, being hurt (knockback then applies as normal), or

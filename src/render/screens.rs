@@ -282,7 +282,7 @@ pub fn draw_victory(
             font,
             news,
             cx,
-            cy + 84.0 * u,
+            cy + 94.0 * u,
             (2.0 * u).round().max(1.0),
             [96, 232, 210, 255],
         );
@@ -318,7 +318,7 @@ pub fn draw_victory(
             font,
             "PRESS ENTER",
             cx,
-            cy + 115.0 * u,
+            cy + 124.0 * u,
             (3.0 * u).round(),
             palette::TEXT,
         );
@@ -328,7 +328,7 @@ pub fn draw_victory(
 /// What to tell about a finished level, if anything.
 fn news(outcome: Outcome) -> Option<&'static str> {
     if outcome.finale {
-        Some("PEACE IS BACK IN ALL THE WORLDS. THANK YOU FOR PLAYING!")
+        Some("PEACE IN ALL THE WORLDS. THANK YOU FOR PLAYING!")
     } else if outcome.exit == Exit::Secret {
         Some("A HIDDEN PATH OPENS ON THE MAP")
     } else if outcome.lives > 0 {

@@ -15,15 +15,23 @@ jobs=${JOBS:-3}
 cargo build --release
 mkdir -p "$out"
 
+# The map is drawn from a copy: a run may write to its save.
+save=$(mktemp)
+trap 'rm -f "$save"' EXIT
+cp -f scripts/demo-save.toml "$save"
+
 # name | flags (frame counts picked by eye from an autoplay run)
-shots='title|--frames 180
-play|--start --frames 600
-planks|--autoplay --frames 1000
-checkpoint|--autoplay --frames 1600
-enemies|--autoplay --frames 2200
-level-clear|--autoplay --frames 3300
-dash|--autoplay --character lola --frames 50
-cat|--autoplay --character lola --frames 230'
+shots="title|--frames 180
+map|--map --save $save --frames 200
+play|--start --frames 90
+caverns|--autoplay --level 2-2 --frames 200
+glacier|--autoplay --level 3-star --frames 260
+boss-beetle|--autoplay --level 1-3 --frames 1000
+boss-bat|--autoplay --level 2-3 --frames 1000
+boss-spines|--autoplay --level 3-3 --frames 1200
+level-clear|--autoplay --level 1-3 --frames 1500
+dash|--autoplay --level 1-2 --character lola --frames 50
+cat|--autoplay --level 1-2 --character lola --frames 230"
 
 render() {
     local name=${1%%|*} flags=${1#*|}

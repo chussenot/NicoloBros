@@ -1,11 +1,10 @@
 # NicoloBros
 
 An original 2D side-scrolling platformer in Rust. You play Nico, a small hero
-in a teal hooded coat and an orange scarf, running and jumping across one
-hand-built level: grassy ground, brick blocks, thin one-way planks, spike
-strips and pits, with beetles that patrol and jellies on springs that hop at
-you. Collect coins, stomp enemies, touch the checkpoint flag and reach the goal
-pole before the timer runs out.
+in a teal hooded coat and an orange scarf, or his sister Lola and her black
+cat. Walk a map through three worlds of four levels each: a meadow, dark
+caverns and a slippery glacier. Each world ends with a boss and hides a secret
+exit that leads to a star level. Progress is saved.
 
 Everything on screen is pixel art drawn from ASCII maps in the source, and
 every sound is chip-tune music and effects written for the game and rendered by
@@ -14,14 +13,16 @@ third-party art or audio assets.
 
 | | | |
 |:---:|:---:|:---:|
-| ![The title screen](docs/img/title.png) | ![The start of level 1](docs/img/play.png) | ![Coins above one-way planks, with a beetle on the ground](docs/img/planks.png) |
-| **Title screen** | **Level 1 begins** | **One-way planks and coins** |
-| ![Nico touches the checkpoint flag, beside a spike strip](docs/img/checkpoint.png) | ![A jelly on a spring and a beetle on a brick staircase](docs/img/enemies.png) | ![The level-clear tally at the goal pole](docs/img/level-clear.png) |
-| **Checkpoint** | **Jelly and beetle** | **Level clear** |
+| ![The title screen](docs/img/title.png) | ![The map of the first world, with a path open to the star](docs/img/map.png) | ![The start of level 1-1](docs/img/play.png) |
+| **Title screen** | **World map** | **The Green Meadow** |
+| ![Planks beside a wall of violet rock](docs/img/caverns.png) | ![Nico jumps over a hedgehog on snow and ice](docs/img/glacier.png) | ![The level-clear tally](docs/img/level-clear.png) |
+| **The Hollow Caverns** | **The Silent Glacier** | **Level clear** |
+| ![The beetle king, one hit from defeat](docs/img/boss-beetle.png) | ![The bat queen](docs/img/boss-bat.png) | ![The king of spines winds up to roll](docs/img/boss-spines.png) |
+| **The beetle king** | **The bat queen** | **The king of spines** |
 
 Every image is a real frame from the release build, rendered headless under
 Xvfb. The gameplay frames come from `--autoplay`, where the bot that the tests
-use to prove the level can be finished plays it. Each frame advances the game
+use to prove every level can be finished plays it. Each frame advances the game
 exactly 1/60 s, so `scripts/screenshots.sh` regenerates the same images
 byte for byte.
 
@@ -33,24 +34,36 @@ byte for byte.
 
 ## How to play
 
-Reach the goal pole at the far right of the level.
+Walk the map to a level, press Enter, and reach its goal pole. That opens the
+path onward. The third level of each world has a boss, and its goal stays shut
+until the boss is beaten: stomp it three times.
+
+Three levels have a **second way out**, behind a wall that is not one. It opens
+the path to the world's star: one more life, and a shortcut to the next world.
 
 | Rule | Value |
 |---|---|
-| Lives | 3. A pit, running out of time, or a hit on your last heart costs one. |
+| Lives | 3, kept from level to level. A pit, running out of time, or a hit on your last heart costs one. |
 | Hearts | 2 per life. An enemy or spikes cost one heart and give a moment of invulnerability (Nico blinks). |
 | Timer | 300 seconds, refilled every time you respawn. |
 | Coin | 50 points. |
 | Stomp | Land on an enemy from above: 100 points, doubling for each further stomp before you touch the ground, up to 6400. |
 | Checkpoint | Touch the flag and it rises; after losing a life you come back there. |
 | Goal | Every second left on the timer is worth 10 points. |
+| Boss | Three stomps, 5000 points. |
+| Star | The first time you clear one: one more life. |
+| Game over | Back to the map with 3 lives and no points. Open paths stay open. |
 
 Jumps respond to how long you hold the button: tap for a short hop, hold to go
 higher. Running jumps go a little higher than standing ones. Hold jump as you
 stomp an enemy to bounce higher. A jump still works for a moment after you walk
 off a ledge, and a jump pressed just before landing happens when you land.
 
-The best score is kept for as long as the game runs; it is not saved.
+Hedgehogs cannot be stomped: jump over them, or send Lola's cat. Ice is
+slippery: turn early.
+
+Progress and the best score are saved on the map and at the end of each level.
+[docs/worlds.md](docs/worlds.md#the-save) says where.
 
 ### Characters
 
@@ -82,6 +95,9 @@ Regenerate the picture (release build, any display; the same command under
 | Action | Keys |
 |---|---|
 | Move | Left / Right arrows, or A / D |
+| Walk the map | Arrows, or W A S D |
+| Enter a level (map) | Enter, Space or Z |
+| Leave a level (paused) | Backspace |
 | Jump (hold for higher) | Space, Z, W or Up |
 | Run (hold) | Left or right Shift, or X |
 | Dash (Lola only) | C |
@@ -96,11 +112,12 @@ On each screen:
 
 | Screen | Enter | Esc | P |
 |---|---|---|---|
-| Title | start a run | quit the game | — |
+| Title | to the map | quit the game | — |
+| Map | enter the level | back to the title | — |
 | Playing | — | pause | pause |
 | Paused | resume | resume | resume |
-| Level clear | back to the title | back to the title | back to the title |
-| Game over | try again: straight into a new run | back to the title | back to the title |
+| Level clear | back to the map | back to the map | back to the map |
+| Game over | try the level again | back to the map | back to the map |
 
 Volume starts at 80% and is not saved between runs. The HUD shows the score,
 coins, lives, hearts and time on the top bar, and on the right the sound state:
@@ -149,14 +166,19 @@ shows `NO SOUND`.
 | Flag | What it does |
 |---|---|
 | `--mute` | Never open an audio device: no sound at all, and the HUD shows `MUTE`. |
-| `--start` | Begin on the playing screen instead of the title. |
-| `--autoplay` | A built-in bot plays the level, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
+| `--start` | Begin in level 1-1 instead of on the title. |
+| `--map` | Begin on the world map. |
+| `--level W-L` | Begin in this level, open or not: `1-2`, `3-star`. |
+| `--new-game` | Forget the save and start over. |
+| `--save PATH` | Use this save file instead of the usual one. |
+| `--autoplay` | A built-in bot plays level 1-1, or the one `--level` names, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
 | `--character NAME` | Play as `nico` (default) or `lola`, case-insensitive. The title screen still lets you change it. |
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `-h`, `--help` | Print the help. |
 
-Flags also accept `--flag=value`. An unknown flag, a missing or invalid value,
+Flags also accept `--flag=value`. With `--start`, `--level`, `--autoplay`
+or `--frames`, the usual save is neither read nor written. An unknown flag, a missing or invalid value,
 or an unwritable screenshot path prints the reason and the usage, then exits
 with status 2.
 
@@ -180,7 +202,11 @@ cargo test --no-default-features  # without it
 
 Neither needs a window or an audio device. The tests drive:
 
-- the simulation headless, including scripted runs through level 1;
+- the simulation headless, including scripted runs;
+- **every level of every world**: a bot finishes it with both characters, and by
+  its secret exit if it has one, and a separate check proves that a walking
+  player can reach the goal and every coin;
+- the map, the journey across it, and the save file;
 - every sound cue, and the sound director against a real Sonomorph mixer;
 - the frontend's pure parts against a real `Game`: the camera, the fixed
   timestep, input edges, the command-line parser, visual feedback, the pixel
@@ -192,14 +218,14 @@ The simulation steps at a fixed 1/120 s and `Game::step` takes no clock, no
 frame time and no randomness, so the same inputs give the same game.
 [docs/simulation.md](docs/simulation.md) is the contract. What the tests check:
 
-- Two lockstep autopilot runs of level 1 are equal on every tick (screen,
+- Two lockstep autopilot runs of level 1-2 are equal on every tick (screen,
   events and world), even when one run is slowed by 2 ms on every 7th tick.
-- The autopilot finishes level 1 at tick 6267 (52.2 s of the 300 s clock), and
-  a test bounds that at 7500 ticks. The bound is a chosen value, not a
+- The autopilot finishes level 1-2 at tick 3950 (32.9 s of the 300 s clock),
+  and a test bounds that at 4750 ticks. The bound is a chosen value, not a
   measurement.
 
-Not checked: levels other than level 1, and that a slowed run fails the tick
-budget.
+Not checked: lockstep runs of the other levels, and that a slowed run fails the
+tick budget.
 
 ## Architecture
 
@@ -208,8 +234,9 @@ a window or an audio device.
 
 | Part | Where | What it does |
 |---|---|---|
-| Simulation | `src/game/` | Physics, level, player, enemies, score and screens. Pure Rust and deterministic: no macroquad, no Sonomorph, no clock, no randomness. `Game::step` advances exactly one tick of 1/120 s. |
-| Events | `src/events.rs` | The contract between the simulation and everything that reacts to it: the simulation pushes `GameEvent`s (jumped, landed, coin, stomp, hurt, died, checkpoint, level complete, game over) and reports a `Screen`. |
+| Worlds | `worlds/` | Names, rules, maps and levels, as text. Embedded by `build.rs`. [docs/worlds.md](docs/worlds.md) is the guide to adding more. |
+| Simulation | `src/game/` | Physics, levels, player, enemies, bosses, the map, score and screens. Pure Rust and deterministic: no macroquad, no Sonomorph, no clock, no randomness. `Game::step` advances exactly one tick of 1/120 s. |
+| Events | `src/events.rs` | The contract between the simulation and everything that reacts to it: the simulation pushes `GameEvent`s (jumped, landed, coin, stomp, hurt, died, checkpoint, boss, map, level complete, game over) and reports a `Screen`. |
 | Audio | `src/audio/` | Maps events and screens to Sonomorph commands, and plays them. See [Audio architecture](#audio-architecture). |
 | Render | `src/render/` | The macroquad frontend: camera, sprites, tiles, parallax background, particles, Rapier debris, HUD, menus, input and the frame clock. It only reads the simulation. |
 | Main | `src/main.rs` | Parses the flags, opens the 1280×720 window and runs the frame loop. |
@@ -251,8 +278,9 @@ In short:
 - **One engine.** Every sound, music and effects, comes from Sonomorph's chip8
   engine. The game has no synthesizer or mixer of its own, and macroquad's
   audio backend is not linked.
-- **Scores are text.** `audio/music/*.abc` (four tracks: title, level, level
-  clear, game over) and `audio/sfx/*.abc` (ten effects) are ABC scores in
+- **Scores are text.** `audio/music/*.abc` (eight tracks: title, map,
+  three worlds, boss, level clear, game over) and `audio/sfx/*.abc` (twelve
+  effects) are ABC scores in
   Sonomorph's chip8 dialect, all written for this game.
 - **Rendered at build time.** `build.rs` renders each score with
   `sonomorph::chip8::render_file` at 22,050 Hz, using the `render` feature of
@@ -260,7 +288,7 @@ In short:
   exact length. Effects and stingers have their trailing silence trimmed.
   Everything is encoded to 8-bit mu-law in `OUT_DIR`. A score that fails to
   render, or renders only silence, fails the build.
-- **Embedded.** `src/audio/cue.rs` names the fourteen cues and embeds the
+- **Embedded.** `src/audio/cue.rs` names the twenty cues and embeds the
   rendered bytes with `include_bytes!`. The game binary carries the audio and
   runs no C.
 - **Mixed on its own thread.** With the `audio` feature, `Audio` opens a
@@ -271,7 +299,7 @@ In short:
 - **The Director decides.** `src/audio/director.rs` is pure and deterministic.
   It maps each `GameEvent` to an effect with its gain, pitch and pan: repeated
   jumps vary slightly in pitch, and stomps in one chain climb. It maps each
-  `Screen` to music: a title loop, a level loop that dips while paused, and a
+  `Screen` to music: a title loop, a map loop, a loop per world and one for bosses, which dip while paused, and a
   stinger for level clear and for game over. It sends a command only when
   something changes.
 - **Volume and mute.** `M`, `-` and `=` call `toggle_mute` and `set_volume`.
@@ -329,16 +357,20 @@ Sonomorph.
 
 ```
 Cargo.toml          macroquad (no audio backend); Sonomorph, twice: runtime and build-time
-build.rs            renders audio/**/*.abc to mu-law at build time
+build.rs            renders audio/**/*.abc to mu-law and embeds worlds/ at build time
 audio/
-  music/            title, level, level_clear, game_over (.abc)
+  music/            title, map, level, caverns, glacier, boss, level_clear,
+                    game_over (.abc)
   sfx/              jump, dash, land, coin, stomp, hurt, die, checkpoint,
-                    meow, swipe (.abc)
+                    meow, swipe, boss_hit, boss_down (.abc)
+worlds/             one folder per world: world.toml, map.txt, levels
 docs/
   audio.md          the audio reference
+  worlds.md         how to add levels and worlds
   img/              the README's screenshots (scripts/screenshots.sh)
 scripts/
   screenshots.sh    renders docs/img/ headless under Xvfb
+  demo-save.toml    the progress shown on its map
 src/
   lib.rs            the library: game, events, audio
   events.rs         GameEvent and Screen: what the simulation reports
@@ -346,15 +378,19 @@ src/
     mod.rs          Game: screens, step, events, high score
     world.rs        one session: rules, score, lives, hearts, timer
     player.rs       movement, jumping, damage, animation state
-    enemy.rs        walker and hopper
+    enemy.rs        beetle, jelly, bat and hedgehog
+    boss.rs         the three bosses
+    campaign.rs     reads the worlds
+    overworld.rs    a world's map: places and paths
+    journey.rs      where the hero is on it, and the progress
     familiar.rs     Lola's cat
-    level.rs        tile map parser; levels/level1.txt
+    level.rs        tile map parser
     physics.rs      boxes and tile collision
-    autopilot.rs    the bot behind --autoplay and the level-completion test
-    tests/          scripted runs through level 1
+    autopilot.rs    the bot behind --autoplay and the level-completion tests
+    tests/          scripted runs, every level, the journey
   audio/
     mod.rs          Audio: the device, volume, mute, silent fallback
-    cue.rs          the fourteen embedded cues
+    cue.rs          the twenty embedded cues
     director.rs     events and screens to mixer commands
     tests.rs        cue budgets and director behaviour
   main.rs           the binary: flags, window, frame loop
@@ -367,13 +403,16 @@ src/
     palette.rs      colours, and the character each art map uses for them
     pixmap.rs       ASCII map to RGBA pixels
     art.rs          every sprite and tile, as ASCII maps
+    world_art.rs    the same for the worlds: new monsters, bosses, the map
     sprites.rs      textures and drawing with nearest filtering
     font.rs, text.rs  the 5×7 pixel font
     background.rs   sky gradient, clouds and parallax layers
     tiles.rs        the level's tiles, culled to the view
-    entities.rs     coins, flags, goal, enemies, cat and player
+    entities.rs     coins, flags, goal, enemies, bosses, cat and player
+    overworld.rs    the world map
     particles.rs    particles, popups, flashes, shake
     debris.rs       Rapier: pieces of enemies, coin bits, dropped scarves
     hud.rs          the top bar
-    screens.rs      title, pause, level clear and game over
+    screens.rs      title, level name, pause, level clear and game over
+    save.rs         the save file
 ```

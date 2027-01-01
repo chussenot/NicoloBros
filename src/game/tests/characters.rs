@@ -31,6 +31,7 @@ const DASH_KEY: Input = Input {
 };
 const NONE: Input = Input {
     dash_pressed: false,
+    familiar_pressed: false,
     left: false,
     right: false,
     jump: false,

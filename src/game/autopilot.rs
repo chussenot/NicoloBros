@@ -18,6 +18,8 @@ use super::character::DASH_DISTANCE;
 use super::physics::tile_coord;
 use super::{Character, Enemy, EnemyKind, EnemyState, Input, Level, Tile, World, TILE};
 
+/// How far ahead an enemy makes the bot send Lola's cat.
+const CAT_CALL_RANGE: f32 = 6.0 * TILE;
 /// How far past the front foot the bot looks for the end of the ground.
 const GAP_LOOKAHEAD: f32 = 6.0;
 /// How far ahead a wall makes the bot jump.
@@ -46,6 +48,20 @@ fn safe_column(level: &Level, x: f32, row: i32) -> bool {
         .is_some_and(Tile::supports)
 }
 
+/// The cat is ready and there is an enemy ahead, near the player's height.
+fn wants_cat(world: &World) -> bool {
+    let b = world.player().aabb();
+    !world.player().is_dead()
+        && world.familiar().is_some_and(|cat| cat.is_ready())
+        && world.enemies().iter().any(|e| {
+            let c = e.aabb().center();
+            let dx = (c.x - b.center_x()) * world.player().facing().sign();
+            e.is_harmful()
+                && (0.0..CAT_CALL_RANGE).contains(&dx)
+                && (c.y - b.center_y()).abs() < TILE
+        })
+}
+
 /// The bot's memory between steps. Start one per run.
 #[derive(Debug, Default)]
 pub struct Autopilot {
@@ -56,6 +72,13 @@ pub struct Autopilot {
 impl Autopilot {
     /// The input for the next step of `world`.
     pub fn input(&mut self, world: &World) -> Input {
+        Input {
+            familiar_pressed: wants_cat(world),
+            ..self.steer(world)
+        }
+    }
+
+    fn steer(&mut self, world: &World) -> Input {
         let p = world.player();
         if p.is_dead() {
             self.holding_jump = false;

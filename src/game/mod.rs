@@ -43,6 +43,8 @@
 //!   [`EnemyKind::Hopper`]), [`Enemy::aabb`], [`Enemy::facing`],
 //!   [`Enemy::state`] → [`EnemyState`], [`Enemy::crouch_progress`] (hopper
 //!   telegraph), [`Enemy::squash_progress`], [`Enemy::id`] (stable).
+//! - [`World::familiar`]: Lola's cat, `None` for Nico: [`Familiar::feet`],
+//!   [`Familiar::facing`], [`Familiar::anim`], [`Familiar::is_ready`] (eyes).
 //! - [`World::coins`] (centre, `collected`), [`World::checkpoints`] (base,
 //!   `activated`), [`World::goal`] (base).
 //! - HUD: [`World::score`], [`World::coin_count`], [`World::lives`],
@@ -57,6 +59,7 @@
 pub mod autopilot;
 pub mod character;
 pub mod enemy;
+pub mod familiar;
 pub mod level;
 pub mod physics;
 pub mod player;
@@ -68,6 +71,7 @@ mod tests;
 pub use crate::events::{GameEvent, Screen};
 pub use character::Character;
 pub use enemy::{Enemy, EnemyKind, EnemyState};
+pub use familiar::{Familiar, FamiliarAnim};
 pub use level::{Cell, EnemySpawn, Level, LevelError, Tile, TILE};
 pub use physics::{Aabb, Facing, Vec2};
 pub use player::{DeathCause, Player, PlayerAnim};
@@ -94,6 +98,8 @@ pub struct Input {
     pub pause_pressed: bool,
     /// Dash went down this step (ignored by characters that cannot dash).
     pub dash_pressed: bool,
+    /// The cat was called this step (ignored by characters without one).
+    pub familiar_pressed: bool,
 }
 
 /// The whole game: which screen is showing and the world in play.

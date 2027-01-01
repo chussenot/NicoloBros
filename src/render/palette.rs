@@ -49,6 +49,10 @@ pub const PALETTE: &[(char, Rgba)] = &[
     ('r', rgba(240, 66, 96, 255)),   // jelly red
     ('R', rgba(160, 26, 64, 255)),   // jelly shadow
     ('n', rgba(255, 164, 182, 255)), // jelly highlight
+    // Lola's cat: black fur with a violet sheen ('n' is its nose)
+    ('q', rgba(46, 40, 64, 255)),   // fur
+    ('Q', rgba(92, 80, 130, 255)),  // sheen
+    ('i', rgba(104, 122, 84, 255)), // eyes, resting
     // Ground: grass over dirt
     ('e', rgba(92, 196, 86, 255)),   // grass
     ('E', rgba(46, 136, 70, 255)),   // grass shadow

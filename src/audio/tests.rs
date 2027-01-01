@@ -95,7 +95,9 @@ fn music_commands(commands: &Commands) -> Vec<Option<Cue>> {
         .collect()
 }
 
-const EFFECTS: [Cue; 8] = [
+const EFFECTS: [Cue; 10] = [
+    Cue::Meow,
+    Cue::Swipe,
     Cue::Jump,
     Cue::Dash,
     Cue::Land,
@@ -133,6 +135,8 @@ fn effects_are_short_and_each_within_its_budget() {
     let budget = |cue: Cue| match cue {
         Cue::Jump => 0.2,
         Cue::Dash => 0.25,
+        Cue::Meow => 0.35,
+        Cue::Swipe => 0.2,
         Cue::Land => 0.15,
         Cue::Coin => 0.45,
         Cue::Stomp => 0.2,
@@ -378,6 +382,8 @@ fn every_event_that_should_sound_adds_a_voice() {
         },
         GameEvent::CoinCollected { x: 10.0, y: 5.0 },
         GameEvent::EnemyStomped { x: 30.0, y: 5.0 },
+        GameEvent::CatSent { x: 20.0, y: 5.0 },
+        GameEvent::CatStruck { x: 30.0, y: 5.0 },
         GameEvent::PlayerHurt,
         GameEvent::PlayerDied,
         GameEvent::CheckpointReached { x: 50.0, y: 0.0 },
@@ -660,6 +666,8 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
         },
         GameEvent::CoinCollected { x: 10.0, y: 5.0 },
         GameEvent::EnemyStomped { x: 30.0, y: 5.0 },
+        GameEvent::CatSent { x: 20.0, y: 5.0 },
+        GameEvent::CatStruck { x: 30.0, y: 5.0 },
         GameEvent::PlayerHurt,
         GameEvent::PlayerDied,
         GameEvent::CheckpointReached { x: 50.0, y: 0.0 },

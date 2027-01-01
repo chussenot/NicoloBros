@@ -741,6 +741,110 @@ pub const CLOUD_SMALL: Art = &[
     ".WWWWwwwwwWWWW..",
 ];
 
+// ---------------------------------------------------------------------------
+// Lola's cat: black, with a violet sheen so it reads on any background. The
+// eyes ('i') glow when it is ready: see [`cat_ready_lookup`].
+// ---------------------------------------------------------------------------
+
+pub const CAT_SIT: Art = &[
+    ".........k...k..",
+    "........kqk.kqk.",
+    "........kqqqqqk.",
+    "........kqiqqik.",
+    ".k......kqqqnqk.",
+    "kqk......kqqqk..",
+    "kqk....kkQqqk...",
+    ".kqk..kQQqqqk...",
+    "..kqkkQqqqqqk...",
+    "...kqqqqqqqqk...",
+    "....kqqqkqkqk...",
+    "....kkkkkkkkk...",
+];
+
+/// Running: gathered, then stretched.
+pub const CAT_RUN_0: Art = &[
+    "..k........k.k..",
+    ".kqk......kqkqk.",
+    "kqk.......kqqqqk",
+    "kqkkkkkkkkkqiqqk",
+    ".kqQQQQQQqqqqqnk",
+    "..kqqqqqqqqqkkk.",
+    "..kqqqqqqqqqk...",
+    "...kqqkkkqqk....",
+    "....kqqkqqk.....",
+    ".....kkkkk......",
+];
+
+pub const CAT_RUN_1: Art = &[
+    "...........k.k..",
+    "kk........kqkqk.",
+    "kqkk......kqqqqk",
+    ".kqqkkkkkkkqiqqk",
+    "..kqQQQQQqqqqqnk",
+    "..kqqqqqqqqqkkk.",
+    ".kqqqqqqqqqqqk..",
+    ".kqqkkkkkkkqqqk.",
+    "kqqk.......kqqk.",
+    "kkk.........kk..",
+];
+
+/// Airborne: claws out.
+pub const CAT_LEAP: Art = &[
+    "...........k.k..",
+    "..........kqkqk.",
+    "k.........kqqqqk",
+    "qkkkkkkkkkkqiqqk",
+    "kqqqQQQQQqqqqqnk",
+    ".kkqqqqqqqqqkkk.",
+    "..kqqqqqqqqqqkww",
+    ".kqqqkkkkkkqqqqk",
+    "kqqkk......kkkww",
+    "kkk.............",
+];
+
+// ---------------------------------------------------------------------------
+// Debris: what enemies, coins and heroes leave behind (see `debris.rs`).
+// ---------------------------------------------------------------------------
+
+pub const BIT_SHELL: Art = &[
+    "..kkkkkk..",
+    ".kvllvvvk.",
+    "kvlvvyyvVk",
+    "kvvvvyyvVk",
+    "kVVVVVVVVk",
+    ".kkkkkkkk.",
+];
+
+pub const BIT_HEAD: Art = &[
+    ".kkk.", //
+    "kKKKk", "kwwKk", "kkwKk", ".kkk.",
+];
+
+pub const BIT_LEG: Art = &[
+    "kk", //
+    "kK", "kk", "kk",
+];
+
+pub const BIT_BLOB: Art = &[
+    ".kkkk.", //
+    "knnrrk", "krrrRk", "kRRRRk", ".kkkk.",
+];
+
+pub const BIT_SPRING: Art = &[
+    ".kWWk.", //
+    "kgggk.", ".kWWk.", "kgggk.", "kKKKKk",
+];
+
+pub const BIT_COIN: Art = &[
+    "uy", //
+    "yY",
+];
+
+pub const BIT_SCARF: Art = &[
+    "ooooo", //
+    "oooOO", "OOOOO",
+];
+
 /// Lola's palette: Nico's, with the coat, scarf and trousers recoloured
 /// (rose coat, gold scarf, denim trousers). Same pictures, same pixels.
 pub fn lola_lookup(ch: char) -> Option<crate::render::palette::Rgba> {
@@ -755,6 +859,14 @@ pub fn lola_lookup(ch: char) -> Option<crate::render::palette::Rgba> {
         _ => return crate::render::palette::lookup(ch),
     };
     Some(swapped)
+}
+
+/// The cat's palette while it is ready to be called: bright eyes.
+pub fn cat_ready_lookup(ch: char) -> Option<crate::render::palette::Rgba> {
+    match ch {
+        'i' => Some([206, 255, 92, 255]),
+        _ => crate::render::palette::lookup(ch),
+    }
 }
 
 /// Every picture, by name, so the tests can parse them all.
@@ -803,6 +915,17 @@ pub const ALL: &[(&str, Art)] = &[
     ("speaker_off", SPEAKER_OFF),
     ("cloud_big", CLOUD_BIG),
     ("cloud_small", CLOUD_SMALL),
+    ("cat_sit", CAT_SIT),
+    ("cat_run_0", CAT_RUN_0),
+    ("cat_run_1", CAT_RUN_1),
+    ("cat_leap", CAT_LEAP),
+    ("bit_shell", BIT_SHELL),
+    ("bit_head", BIT_HEAD),
+    ("bit_leg", BIT_LEG),
+    ("bit_blob", BIT_BLOB),
+    ("bit_spring", BIT_SPRING),
+    ("bit_coin", BIT_COIN),
+    ("bit_scarf", BIT_SCARF),
 ];
 
 #[cfg(test)]

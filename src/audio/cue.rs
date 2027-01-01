@@ -48,11 +48,15 @@ pub enum Cue {
     Checkpoint,
     /// `audio/sfx/dash.abc`: a short whoosh.
     Dash,
+    /// `audio/sfx/meow.abc`: Lola's cat sets off.
+    Meow,
+    /// `audio/sfx/swipe.abc`: the cat's claws land.
+    Swipe,
 }
 
 impl Cue {
     /// Every cue, music first.
-    pub const ALL: [Cue; 12] = [
+    pub const ALL: [Cue; 14] = [
         Cue::Title,
         Cue::Level,
         Cue::LevelClear,
@@ -65,6 +69,8 @@ impl Cue {
         Cue::Die,
         Cue::Checkpoint,
         Cue::Dash,
+        Cue::Meow,
+        Cue::Swipe,
     ];
 
     /// The score's file stem, and the embedded file's.
@@ -82,6 +88,8 @@ impl Cue {
             Cue::Die => "die",
             Cue::Checkpoint => "checkpoint",
             Cue::Dash => "dash",
+            Cue::Meow => "meow",
+            Cue::Swipe => "swipe",
         }
     }
 
@@ -114,6 +122,8 @@ impl Sound for Cue {
             Cue::Die => include_bytes!(concat!(env!("OUT_DIR"), "/die.ulaw")),
             Cue::Checkpoint => include_bytes!(concat!(env!("OUT_DIR"), "/checkpoint.ulaw")),
             Cue::Dash => include_bytes!(concat!(env!("OUT_DIR"), "/dash.ulaw")),
+            Cue::Meow => include_bytes!(concat!(env!("OUT_DIR"), "/meow.ulaw")),
+            Cue::Swipe => include_bytes!(concat!(env!("OUT_DIR"), "/swipe.ulaw")),
         }
     }
 
@@ -132,8 +142,8 @@ impl Sound for Cue {
         match self {
             Cue::LevelClear | Cue::GameOver | Cue::Die => 4,
             Cue::Hurt | Cue::Checkpoint => 3,
-            Cue::Coin | Cue::Stomp => 2,
-            Cue::Jump | Cue::Dash => 1,
+            Cue::Coin | Cue::Stomp | Cue::Swipe => 2,
+            Cue::Jump | Cue::Dash | Cue::Meow => 1,
             Cue::Land | Cue::Title | Cue::Level => 0,
         }
     }

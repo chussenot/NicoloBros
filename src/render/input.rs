@@ -26,6 +26,8 @@ pub struct Pressed {
     pub jump: bool,
     /// C (Lola's dash).
     pub dash: bool,
+    /// V (sends Lola's cat).
+    pub familiar: bool,
     /// Enter.
     pub start: bool,
     /// Esc or P.
@@ -44,6 +46,7 @@ const LEFT: [KeyCode; 2] = [KeyCode::Left, KeyCode::A];
 const RIGHT: [KeyCode; 2] = [KeyCode::Right, KeyCode::D];
 const JUMP: [KeyCode; 4] = [KeyCode::Space, KeyCode::Z, KeyCode::W, KeyCode::Up];
 const DASH: [KeyCode; 1] = [KeyCode::C];
+const FAMILIAR: [KeyCode; 1] = [KeyCode::V];
 const RUN: [KeyCode; 3] = [KeyCode::LeftShift, KeyCode::RightShift, KeyCode::X];
 const START: [KeyCode; 2] = [KeyCode::Enter, KeyCode::KpEnter];
 const PAUSE: [KeyCode; 2] = [KeyCode::Escape, KeyCode::P];
@@ -69,6 +72,7 @@ pub fn read_keys() -> (Held, Pressed) {
     let pressed = Pressed {
         jump: any_pressed(&JUMP),
         dash: any_pressed(&DASH),
+        familiar: any_pressed(&FAMILIAR),
         start: any_pressed(&START),
         pause: any_pressed(&PAUSE),
         escape: is_key_pressed(KeyCode::Escape),
@@ -84,6 +88,7 @@ pub fn read_keys() -> (Held, Pressed) {
 struct Pending {
     jump: bool,
     dash: bool,
+    familiar: bool,
     start: bool,
     pause: bool,
     /// Enter on the game-over screen means "play again": after the step
@@ -116,6 +121,7 @@ impl Controls {
         self.held = held;
         self.pending.jump |= pressed.jump;
         self.pending.dash |= pressed.dash;
+        self.pending.familiar |= pressed.familiar;
         match screen {
             Screen::Title => {
                 self.pending.start |= pressed.start;
@@ -146,6 +152,7 @@ impl Controls {
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
             dash_pressed: self.pending.dash,
+            familiar_pressed: self.pending.familiar,
         }
     }
 
@@ -208,6 +215,19 @@ mod tests {
         assert!(c.input().jump_pressed);
         c.stepped(Screen::Playing, Screen::Playing);
         assert!(!c.input().jump_pressed, "cleared after the first step");
+    }
+
+    #[test]
+    fn calling_the_cat_reaches_exactly_one_step() {
+        let mut c = Controls::new();
+        let call = Pressed {
+            familiar: true,
+            ..Pressed::default()
+        };
+        c.frame(Screen::Playing, Held::default(), call);
+        assert!(c.input().familiar_pressed);
+        c.stepped(Screen::Playing, Screen::Playing);
+        assert!(!c.input().familiar_pressed);
     }
 
     #[test]

@@ -192,10 +192,34 @@ impl HeroSprites {
     }
 }
 
+/// The cat's frames in one eye colour.
+pub struct CatSprites {
+    pub sit: Sprite,
+    pub run: [Sprite; 2],
+    pub leap: Sprite,
+}
+
+impl CatSprites {
+    fn load(lookup: fn(char) -> Option<palette::Rgba>) -> Self {
+        let s = |name, art| Sprite::from_art_with(name, art, lookup);
+        Self {
+            sit: s("cat_sit", art::CAT_SIT),
+            run: [
+                s("cat_run_0", art::CAT_RUN_0),
+                s("cat_run_1", art::CAT_RUN_1),
+            ],
+            leap: s("cat_leap", art::CAT_LEAP),
+        }
+    }
+}
+
 /// Every sprite in the game.
 pub struct Sprites {
     pub nico: HeroSprites,
     pub lola: HeroSprites,
+    /// The cat with its eyes dim, and glowing when it can be called.
+    pub cat: CatSprites,
+    pub cat_ready: CatSprites,
     pub walker: [Sprite; 2],
     pub walker_flat: Sprite,
     pub hopper_idle: Sprite,
@@ -228,6 +252,8 @@ impl Sprites {
         Self {
             nico: HeroSprites::load(palette::lookup),
             lola: HeroSprites::load(art::lola_lookup),
+            cat: CatSprites::load(palette::lookup),
+            cat_ready: CatSprites::load(art::cat_ready_lookup),
             walker: [s("walker_0", art::WALKER_0), s("walker_1", art::WALKER_1)],
             walker_flat: s("walker_flat", art::WALKER_FLAT),
             hopper_idle: s("hopper_idle", art::HOPPER_IDLE),

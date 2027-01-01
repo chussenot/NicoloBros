@@ -120,6 +120,12 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
         let lift = if i == 1 { 10.0 * cast_px * 0.4 } else { 0.0 };
         sprite.draw_screen(sx, ground - sprite.h * cast_px - lift, cast_px, WHITE);
     }
+    if info.character == Character::Lola {
+        // At her heels, as in play.
+        let cat = &sprites.cat_ready.run[super::entities::cycle(tick, 10, 2, 0)];
+        let sx = start - 14.0 * cast_px - cat.w * cast_px * 0.5;
+        cat.draw_screen(sx, ground - cat.h * cast_px, cast_px, WHITE);
+    }
     draw_rectangle(
         start - 90.0 * u,
         ground,

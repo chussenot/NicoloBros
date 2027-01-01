@@ -3,7 +3,9 @@
 
 use macroquad::prelude::{draw_rectangle, Color, WHITE};
 use nicolo_bros::game::world::{CHECKPOINT_H, GOAL_H};
-use nicolo_bros::game::{Enemy, EnemyKind, EnemyState, Facing, Player, PlayerAnim, World};
+use nicolo_bros::game::{
+    Enemy, EnemyKind, EnemyState, Facing, Familiar, FamiliarAnim, Player, PlayerAnim, World,
+};
 
 use super::art::ART_PX;
 use super::camera::View;
@@ -33,7 +35,25 @@ pub fn draw(world: &World, view: &View, sprites: &Sprites, feedback: &Feedback) 
     for enemy in world.enemies() {
         draw_enemy(enemy, view, sprites, tick);
     }
+    if let Some(cat) = world.familiar() {
+        draw_cat(cat, view, sprites, tick);
+    }
     draw_player(world.player(), view, sprites, tick);
+}
+
+fn draw_cat(cat: &Familiar, view: &View, sprites: &Sprites, tick: u64) {
+    let set = if cat.is_ready() {
+        &sprites.cat_ready
+    } else {
+        &sprites.cat
+    };
+    let sprite = match cat.anim() {
+        FamiliarAnim::Sit => &set.sit,
+        FamiliarAnim::Run => &set.run[cycle(tick, 8, 2, 0)],
+        FamiliarAnim::Leap => &set.leap,
+    };
+    let feet = cat.feet();
+    sprite.draw_at_feet(view, feet.x, feet.y, flip_for(cat.facing()), WHITE);
 }
 
 /// A pole from `base_y` up `height` world pixels at `x`, outlined.

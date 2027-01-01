@@ -4,7 +4,7 @@
 //! simulation. [`Feedback`] is pure and tested; [`draw`] paints it.
 
 use macroquad::prelude::{draw_rectangle, screen_height, screen_width};
-use nicolo_bros::game::world::COIN_SCORE;
+use nicolo_bros::game::world::{CAT_SCORE, COIN_SCORE};
 use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
 
 use super::camera::View;
@@ -20,6 +20,9 @@ const DASH_COLOURS: [Rgba; 3] = [
     [255, 255, 255, 255],
     [222, 84, 140, 255],
 ];
+
+/// The cat's magic smoke.
+const SMOKE_COLOURS: [Rgba; 3] = [[92, 80, 130, 255], [150, 132, 190, 255], [46, 40, 64, 255]];
 
 /// Seconds between a dash's afterimages.
 const TRAIL_EVERY: f32 = 0.03;
@@ -211,6 +214,17 @@ impl Feedback {
                     self.dash_burst(x, y, facing_right)
                 }
                 GameEvent::DashEnded { x, y } => self.dash_puff(x, y),
+                GameEvent::CatSent { x, y } => self.dust(x, y + 8.0, 4, 70.0),
+                GameEvent::CatStruck { x, y } => {
+                    self.burst(x, y, 8, 170.0, &[palette::TEXT, SMOKE_COLOURS[1]]);
+                    self.popup(x, y - 10.0, CAT_SCORE.to_string(), [206, 255, 92, 255]);
+                }
+                GameEvent::CatPuffed { x, y } => self.smoke(x, y),
+                GameEvent::CatIdle { x, y } => {
+                    // One at a time, however fast the key is hit.
+                    self.popups.retain(|p| p.text != "?");
+                    self.popup(x, y - 20.0, "?".to_owned(), palette::TEXT);
+                }
                 GameEvent::Jumped => {
                     if let Some(f) = feet {
                         self.dust(f.x, f.y, 4, 60.0);
@@ -423,6 +437,29 @@ impl Feedback {
         }
     }
 
+    /// A rising violet cloud where the cat vanishes or appears.
+    fn smoke(&mut self, x: f32, y: f32) {
+        for i in 0..12 {
+            let vx = self.rng.range(-50.0, 50.0);
+            let vy = self.rng.range(-70.0, 10.0);
+            let (dx, dy) = (self.rng.range(-8.0, 8.0), self.rng.range(-8.0, 8.0));
+            let life = self.rng.range(0.3, 0.6);
+            self.push(Particle {
+                x: x + dx,
+                y: y + dy,
+                vx,
+                vy,
+                gravity: -60.0,
+                drag: 0.1,
+                age: 0.0,
+                life,
+                size: if i % 3 == 0 { 6.0 } else { 4.0 },
+                colour: SMOKE_COLOURS[i % SMOKE_COLOURS.len()],
+                shape: Shape::Square,
+            });
+        }
+    }
+
     /// A small puff where a dash ran out.
     fn dash_puff(&mut self, x: f32, y: f32) {
         self.burst(x, y, 5, 70.0, &DASH_COLOURS);
@@ -525,16 +562,22 @@ impl Feedback {
 }
 
 /// What a frame's stomps scored: the frame's score change less what its
-/// coins and any time bonus account for (the score moves for nothing else).
+/// coins, its cat kills and any time bonus account for (the score moves for
+/// nothing else).
 pub fn stomp_points(score_delta: u32, events: &[GameEvent], time_bonus: u32) -> u32 {
     let coins = events
         .iter()
         .filter(|e| matches!(e, GameEvent::CoinCollected { .. }))
         .count() as u32;
+    let cat = events
+        .iter()
+        .filter(|e| matches!(e, GameEvent::CatStruck { .. }))
+        .count() as u32;
     let completed = events.iter().any(|e| matches!(e, GameEvent::LevelComplete));
     let bonus = if completed { time_bonus } else { 0 };
     score_delta
         .saturating_sub(coins.saturating_mul(COIN_SCORE))
+        .saturating_sub(cat.saturating_mul(CAT_SCORE))
         .saturating_sub(bonus)
 }
 
@@ -711,6 +754,29 @@ mod tests {
             fx.update(0.05);
         }
         assert!(fx.popups().is_empty(), "and expire after a second");
+    }
+
+    #[test]
+    fn a_cat_kill_shows_its_own_points_and_not_as_a_stomp() {
+        let events = [
+            GameEvent::CatStruck { x: 1.0, y: 2.0 },
+            GameEvent::EnemyStomped { x: 3.0, y: 4.0 },
+        ];
+        let stomps = stomp_points(CAT_SCORE + 400, &events, 0);
+        assert_eq!(stomps, 400);
+        let mut fb = Feedback::new();
+        fb.on_events(&events, None, stomps);
+        let texts: Vec<&str> = fb.popups().iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, ["100", "400"]);
+    }
+
+    #[test]
+    fn hammering_a_useless_call_shows_one_question_mark() {
+        let mut fb = Feedback::new();
+        for _ in 0..5 {
+            fb.on_events(&[GameEvent::CatIdle { x: 0.0, y: 0.0 }], None, 0);
+        }
+        assert_eq!(fb.popups().len(), 1);
     }
 
     #[test]

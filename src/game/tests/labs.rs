@@ -38,20 +38,26 @@ fn the_bot_finishes_the_momentum_room_as_each_hero() {
     }
 }
 
-/// What a technique gives.
-#[derive(Debug)]
-struct Measure {
-    /// The longest flight, px along the ground.
-    distance: f32,
-    /// The highest the feet went above where they started, px.
-    rise: f32,
-    /// The top speed, px/s.
-    top: f32,
-    /// The speed 0.1 s after the last tick at the top one.
-    kept: f32,
-    /// Ticks from then until the speed is back to a run's.
-    back: usize,
-}
+/// What a technique gives, in the order of `MEASURES`.
+type Measure = [f32; 7];
+
+const MEASURES: [&str; 7] = [
+    // From the technique's start until the hero stands for good, dash over, px.
+    "covered",
+    // The longest flight, px along the ground.
+    "flight",
+    // The highest the feet went above where they started, px.
+    "rise",
+    // The top speed, px/s.
+    "top",
+    // The speed 0.1 s after the last tick at the top one; for a technique that
+    // adds none, 0.1 s after its start.
+    "after 0.1 s",
+    // The lowest speed from there on: a landing that cuts speed shows here.
+    "slowest",
+    // Ticks from the top speed until it is back to a run's.
+    "back to a run",
+];
 
 /// A long floor to run on.
 fn runway() -> Level {
@@ -66,38 +72,51 @@ fn runway() -> Level {
     Level::parse(&map).unwrap()
 }
 
-/// Plays `script` for three seconds after a second's run-up and measures the
-/// flight and the speed. The script's tick 0 is the end of the run-up.
-fn measure(who: Character, level: Level, script: impl Fn(usize, &World) -> Input) -> Measure {
-    let mut world = World::with_character(level, who);
+/// Plays `script` for three seconds after a second's run-up and measures it. The
+/// script's tick 0 is the end of the run-up and the start of the technique.
+fn measure(script: impl Fn(usize) -> Input) -> Measure {
+    let mut world = World::with_character(runway(), Character::Lola);
     let mut events = Vec::new();
     for _ in 0..120 {
         world.step(&RUN, &mut events);
     }
-    let floor = world.player().feet().y;
-    let (mut speeds, mut distance, mut rise) = (Vec::new(), 0.0_f32, 0.0_f32);
-    let mut left_at = world.player().feet().x;
+    let start = world.player().feet();
+    let mut left_at = start.x;
+    let (mut covered, mut flight, mut rise) = (None, 0.0_f32, 0.0_f32);
+    let mut speeds = Vec::new();
     for t in 0..360 {
-        let input = script(t, &world);
-        world.step(&input, &mut events);
-        let feet = world.player().feet();
-        if world.player().on_ground() {
+        world.step(&script(t), &mut events);
+        let player = world.player();
+        let feet = player.feet();
+        if player.on_ground() {
             left_at = feet.x;
         }
-        distance = distance.max((feet.x - left_at).abs());
-        rise = rise.max(floor - feet.y);
-        speeds.push(world.player().velocity().x.abs());
+        if player.on_ground() && !player.is_dashing() {
+            covered.get_or_insert(feet.x - start.x);
+        } else {
+            covered = None;
+        }
+        flight = flight.max(feet.x - left_at);
+        rise = rise.max(start.y - feet.y);
+        speeds.push(player.velocity().x);
     }
     let top = speeds.iter().copied().fold(0.0, f32::max);
-    let last = speeds.iter().rposition(|v| *v == top).unwrap_or(0);
-    let back = speeds[last..].iter().position(|v| *v <= RUN_SPEED);
-    Measure {
-        distance,
+    let from = if top > RUN_SPEED {
+        speeds.iter().rposition(|v| *v == top).unwrap()
+    } else {
+        0
+    };
+    let after = &speeds[from..];
+    let back = after.iter().position(|v| *v <= RUN_SPEED).unwrap();
+    [
+        covered.unwrap(),
+        flight,
         rise,
         top,
-        kept: speeds[(last + 12).min(speeds.len() - 1)],
-        back: back.unwrap_or(speeds.len() - last),
-    }
+        after[12],
+        after.iter().copied().fold(top, f32::min),
+        back as f32,
+    ]
 }
 
 const RUN: Input = Input { run: true, ..RIGHT };
@@ -111,56 +130,61 @@ fn jump_at(at: usize, t: usize) -> Input {
     }
 }
 
-fn check(
-    name: &str,
-    m: Measure,
-    distance: RangeInclusive<f32>,
-    rise: RangeInclusive<f32>,
-    kept: RangeInclusive<f32>,
-    back: RangeInclusive<usize>,
-) {
-    println!(
-        "{name}: flight {:.0} px, rise {:.0} px, top {:.0} px/s, {:.0} px/s after 0.1 s, \
-         back to a run in {} ticks",
-        m.distance, m.rise, m.top, m.kept, m.back
-    );
-    assert!(distance.contains(&m.distance), "{name} distance: {m:?}");
-    assert!(rise.contains(&m.rise), "{name} rise: {m:?}");
-    assert!(kept.contains(&m.kept), "{name} kept: {m:?}");
-    assert!(back.contains(&m.back), "{name} back: {m:?}");
+fn check(name: &str, measured: Measure, expected: [RangeInclusive<f32>; 7]) {
+    println!("{name}:");
+    for (what, value) in MEASURES.iter().zip(measured) {
+        println!("    {what}: {value:.0}");
+    }
+    for ((what, value), range) in MEASURES.iter().zip(measured).zip(expected) {
+        assert!(range.contains(&value), "{name}, {what}: {value}, {range:?}");
+    }
 }
 
 #[test]
 fn techniques_measure_what_the_document_says() {
-    let lola = |script: fn(usize, &World) -> Input| measure(Character::Lola, runway(), script);
     check(
         "running jump",
-        lola(|t, _| jump_at(0, t)),
-        210.0..=235.0,
-        135.0..=155.0,
-        330.0..=330.0,
-        0..=0,
+        measure(|t| jump_at(0, t)),
+        [
+            215.0..=240.0,
+            210.0..=235.0,
+            135.0..=155.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            0.0..=0.0,
+        ],
     );
     check(
         "dash",
-        lola(|t, _| Input {
+        measure(|t| Input {
             dash_pressed: t == 0,
             ..RUN
         }),
-        0.0..=0.0,
-        0.0..=0.0,
-        330.0..=330.0,
-        0..=1,
+        [
+            92.0..=100.0,
+            0.0..=0.0,
+            0.0..=0.0,
+            480.0..=480.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            0.0..=1.0,
+        ],
     );
     check(
         "jump out of a dash",
-        lola(|t, _| Input {
+        measure(|t| Input {
             dash_pressed: t == 0,
             ..jump_at(DASH_TICKS as usize - 2, t)
         }),
-        210.0..=235.0,
-        135.0..=155.0,
-        330.0..=330.0,
-        0..=1,
+        [
+            305.0..=335.0,
+            210.0..=235.0,
+            135.0..=155.0,
+            480.0..=480.0,
+            330.0..=330.0,
+            330.0..=330.0,
+            0.0..=1.0,
+        ],
     );
 }

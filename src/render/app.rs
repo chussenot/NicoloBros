@@ -86,12 +86,12 @@ impl App {
             Audio::new(AudioSettings::default())
         };
         let campaign = Arc::new(Campaign::shipped());
-        let loaded = options.save.as_deref().and_then(save::load);
-        let saver = options
-            .save
-            .clone()
+        // A lab is not in the campaign: it reads and writes no save.
+        let save = options.save.as_deref().filter(|_| options.lab.is_none());
+        let loaded = save.and_then(save::load);
+        let saver = save
             .zip(loaded.clone())
-            .map(|(path, loaded)| Saver::new(path, loaded));
+            .map(|(path, loaded)| Saver::new(path.to_owned(), loaded));
         let progress = loaded.filter(|_| !options.new_game).unwrap_or_default();
         let start = options.level.as_deref().unwrap_or("1-1");
         let start = campaign.find(start);

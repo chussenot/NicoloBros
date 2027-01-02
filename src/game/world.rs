@@ -6,17 +6,18 @@ use std::sync::Arc;
 use super::boss::{Boss, BossState};
 use super::character::Character;
 use super::dice::RUNNING_BY;
-use super::enemy::Enemy;
+use super::enemy::{Enemy, EnemyState};
 use super::familiar::Familiar;
 use super::fate::{way_of, Fate, CLEARANCE};
 use super::habits::{hops, plans, Habits, Seen};
-use super::level::{Cell, Gate, Level, Tile, TILE};
+use super::level::{Cell, EnemySpawn, Gate, Level, Tile, TILE};
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
 };
 use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
 use super::player::{under_feet, DeathCause, Player, INVULN_TICKS};
+use super::temper::{wants, Scene, Temper, THINK_TICKS};
 use super::{Input, TICK};
 use crate::events::GameEvent;
 
@@ -202,13 +203,14 @@ pub struct World {
     pub(super) habits: Habits,
 }
 
-fn spawn_enemies(level: &Level) -> Vec<Enemy> {
-    level
-        .enemy_spawns()
-        .iter()
-        .enumerate()
-        .map(|(i, s)| Enemy::spawn(i as u32, s.kind, s.cell))
-        .collect()
+/// Where opponents learn, each has a temper, the same for the same `seed`.
+fn spawn_enemies(level: &Level, seed: u64) -> Vec<Enemy> {
+    let spawn = |(i, s): (usize, &EnemySpawn)| {
+        let id = i as u32;
+        let temper = Temper::of(s.kind, id, seed).filter(|_| level.rules().adaptive);
+        Enemy::spawn(id, s.kind, s.cell).with_temper(temper)
+    };
+    level.enemy_spawns().iter().enumerate().map(spawn).collect()
 }
 
 /// Lola, played or not.
@@ -270,7 +272,7 @@ impl World {
             gates_open: false,
             player,
             partner,
-            enemies: spawn_enemies(&level),
+            enemies: spawn_enemies(&level, 0),
             boss: level.boss_spawn().map(|s| Boss::spawn(s, &level)),
             coins: level
                 .coin_cells()
@@ -312,6 +314,7 @@ impl World {
     /// The same start with the chance of `seed`; 0 until then.
     pub fn with_seed(mut self, seed: u64) -> World {
         self.fate = Fate::new(&self.level, seed);
+        self.enemies = spawn_enemies(&self.level, seed);
         self
     }
 
@@ -575,6 +578,7 @@ impl World {
             self.kill(DeathCause::Timeout, events);
             return;
         }
+        let heroes = self.whereabouts();
 
         self.command_party(input, events);
         self.player
@@ -618,7 +622,7 @@ impl World {
             self.update_boss(target, events);
         }
         if self.level.rules().adaptive {
-            self.choose_moves(boss_was);
+            self.choose_moves(boss_was, heroes);
         }
 
         self.update_familiar(input, events);
@@ -638,16 +642,53 @@ impl World {
         }
     }
 
+    /// The centre of each hero who is played, and the way they walk (-1, 0 or 1).
+    fn whereabouts(&self) -> [Option<(Vec2, f32)>; 2] {
+        let now = |hero: &Player| {
+            let vx = hero.velocity().x;
+            let walks = if vx.abs() < 1.0 { 0.0 } else { vx.signum() };
+            (hero.center(), walks)
+        };
+        let second = self.partner.as_ref().filter(|p| p.played);
+        [Some(now(&self.player)), second.map(|p| now(&p.hero))]
+    }
+
     /// Opponents who start an attack on this step decide how to go about it, from what
     /// they saw before it.
-    fn choose_moves(&mut self, boss_was: Option<BossState>) {
+    fn choose_moves(&mut self, boss_was: Option<BossState>, heroes: [Option<(Vec2, f32)>; 2]) {
         let stream = &mut self.fate.streams.enemy;
         for enemy in self.enemies.iter_mut().filter(|e| e.is_choosing()) {
             enemy.hop = hops(enemy.id(), &self.habits).draw(stream);
         }
+        for enemy in &mut self.enemies {
+            let Some(temper) = enemy.temper() else {
+                continue;
+            };
+            // Not all at once.
+            let now = (self.tick + u64::from(enemy.id()) * 13).is_multiple_of(THINK_TICKS);
+            if !now || enemy.state() != EnemyState::Walking || !enemy.on_ground() {
+                continue;
+            }
+            let at = enemy.aabb().center();
+            let far = |hero: &(Vec2, f32)| (hero.0.x - at.x).hypot(hero.0.y - at.y);
+            let nearest = heroes
+                .iter()
+                .flatten()
+                .min_by(|a, b| far(a).total_cmp(&far(b)));
+            let &(hero, hero_walks) = nearest.expect("there is a hero");
+            let scene = Scene {
+                level: &self.level,
+                hero,
+                hero_walks,
+                coins: &self.coins,
+            };
+            let (side, pace) = wants(temper, at, enemy.home().x, &scene, stream);
+            enemy.pace = pace;
+            enemy.turn(side, &self.level);
+        }
         if let (Some(boss), Some(before)) = (self.boss.as_mut(), boss_was) {
             if boss.is_choosing(before) {
-                boss.set_plan(plans(&self.habits).draw(stream));
+                boss.set_plan(plans(boss.kind(), &self.habits).draw(stream));
             }
         }
     }
@@ -1033,7 +1074,7 @@ impl World {
     }
 
     /// Collects coin `i`, whoever reached it. Nothing if it is gone already.
-    fn take_coin(&mut self, i: usize, events: &mut Vec<GameEvent>) {
+    pub(super) fn take_coin(&mut self, i: usize, events: &mut Vec<GameEvent>) {
         let coin = &mut self.coins[i];
         if coin.collected {
             return;
@@ -1310,7 +1351,7 @@ impl World {
         self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));
         self.stomp_chain = 0;
-        self.enemies = spawn_enemies(&self.level);
+        self.enemies = spawn_enemies(&self.level, self.fate.seed);
         self.familiar =
             lola(&self.player, &self.partner).map(|lola| Familiar::beside(lola, &self.level));
     }

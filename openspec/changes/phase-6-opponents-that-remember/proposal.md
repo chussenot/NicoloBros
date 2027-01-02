@@ -8,8 +8,7 @@ A run should leave something behind other than a score. What beat you should kno
 
 - Monsters have tempers where opponents learn: beetles and hedgehogs are hunters, guardians,
   collectors, gamblers or mimics. A mark over the head says which. Jellies keep being eager or wary.
-- The bat queen and the king of spines choose between charging, feinting and holding, as the
-  beetle king does.
+- The bat queen and the king of spines hold some attacks back, as the beetle king does.
 - A nemesis: after three lives lost in fate runs, the boss of your next own run has a name, a
   crest, at most three traits and lines, all made from those falls. Beaten, it forgets them.
 - Saves have a version. A save from a later game is left alone.

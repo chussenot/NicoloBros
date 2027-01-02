@@ -290,3 +290,22 @@ that would reverse it.
   but two runs share 65 % of their rooms. That comes from how few there are of each kind (one start,
   one exit, two bosses): variants inside a room would not change it.
 - **Reversed if:** there are 40 rooms or more and runs still feel alike.
+
+### GD-045. Five tempers, and no trickster (2027-01-02)
+
+- **Question:** the plan names six profiles: hunter, trickster, guardian, collector, gambler, mimic.
+- **Options:** all six; those a walker can show by turning round and changing pace.
+- **Choice:** the five. A temper belongs to beetles and hedgehogs, for life, with a mark of its own.
+- **Evidence:** a trickster has to fake an attack, and a walker has none: it only walks. The beetle
+  king's feint is that role already.
+- **Reversed if:** a walking monster gets an attack of its own.
+
+### GD-046. Only the beetle king feints (2027-01-02)
+
+- **Question:** do the queen and the king of spines get the king's three plans?
+- **Options:** all three; charge and hold; a feint of their own, designed again.
+- **Choice:** charge and hold.
+- **Evidence:** the queen's feint left Nico under her with no answer out of about 150, 0.3 s after she
+  stops. A bot shown only what a player sees beat the king of spines 3 times out of 12 with feints, 10
+  without. Held back, each attack has an answer 0.3 s after it starts, from every place tried.
+- **Reversed if:** players find the two predictable.

@@ -9,6 +9,7 @@
 //! move keeps a weight from [`MIN_WEIGHT`] to [`MAX_WEIGHT`]: nothing is certain, and
 //! nothing is ruled out.
 
+use super::boss::BossKind;
 use super::chance::Table;
 use super::TICK;
 
@@ -86,7 +87,7 @@ pub enum Hop {
     High,
 }
 
-/// What the beetle king does with an attack. All start with a whole wind-up.
+/// What a boss does with an attack. All start with a whole wind-up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Plan {
     #[default]
@@ -108,13 +109,14 @@ pub fn hops(id: u32, habits: &Habits) -> Table<Hop> {
     ])
 }
 
-/// The plans of the beetle king.
-pub fn plans(habits: &Habits) -> Table<Plan> {
-    table(vec![
-        (Plan::Charge, 3),
-        (Plan::Feint, weigh(3, habits.air)),
-        (Plan::Hold, weigh(2, habits.dash)),
-    ])
+/// The plans of a boss. Only the beetle king feints: a dive cut short leaves no time to
+/// answer the next, and a roll bounces off walls.
+pub fn plans(kind: BossKind, habits: &Habits) -> Table<Plan> {
+    let mut plans = vec![(Plan::Charge, 3), (Plan::Hold, weigh(2, habits.dash))];
+    if kind == BossKind::Beetle {
+        plans.insert(1, (Plan::Feint, weigh(3, habits.air)));
+    }
+    table(plans)
 }
 
 fn table<T: Copy>(moves: Vec<(T, u32)>) -> Table<T> {
@@ -165,7 +167,9 @@ mod tests {
             for id in 0..2 {
                 assert!(hops(id, &habits).weights().all(|w| bounds.contains(&w)));
             }
-            assert!(plans(&habits).weights().all(|w| bounds.contains(&w)));
+            assert!(plans(BossKind::Beetle, &habits)
+                .weights()
+                .all(|w| bounds.contains(&w)));
         }
     }
 

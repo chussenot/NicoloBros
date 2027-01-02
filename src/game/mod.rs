@@ -83,6 +83,7 @@ pub mod platform;
 pub mod player;
 pub mod replay;
 pub mod run;
+pub mod temper;
 pub mod world;
 
 #[cfg(test)]

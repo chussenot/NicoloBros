@@ -20,3 +20,4 @@ judge.
 | phase 4 | `cargo run --release -- --lab king` | Beat the king jumping as soon as he moves, then waiting for him | Is a feint fair the first time? Do you feel that he learns, or that he is random? |
 | phase 5 | `cargo run --release -- --run` | Play a few runs, taking a fork each way | Is a fork a real choice? Does a run breathe, hard then easy? Is ten stages too long? |
 | phase 5 | `cargo run --release -- --run --seed 42` | Cross The Islands, the second room, with bats in them | Is that fair so early in a run? |
+| phase 6 | `cargo run --release -- --run` | Watch beetles and hedgehogs and the mark over each | Can you tell the five sorts apart? Do you play them differently? |

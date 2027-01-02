@@ -4,6 +4,7 @@
 use macroquad::prelude::{draw_rectangle, Color, WHITE};
 use nicolo_bros::game::boss::DEFEAT_TICKS;
 use nicolo_bros::game::habits::Hop;
+use nicolo_bros::game::temper::Temper;
 use nicolo_bros::game::world::{CHECKPOINT_H, GOAL_H};
 use nicolo_bros::game::{
     Boss, BossKind, BossState, Enemy, EnemyKind, EnemyState, Facing, Familiar, FamiliarAnim, Goal,
@@ -53,6 +54,7 @@ pub fn draw(
     draw_coins(world, view, sprites, tick, pulse);
     for enemy in world.enemies() {
         draw_enemy(enemy, view, sprites, tick);
+        draw_temper(enemy, view);
     }
     if let Some(boss) = world.boss() {
         draw_boss(boss, view, sprites, tick);
@@ -311,6 +313,56 @@ fn draw_hopper(
                 .draw_at_feet_scaled(view, x + jitter, y, sx, sy, flip, colour);
         }
         _ => sprites.hopper_idle.draw_at_feet(view, x, y, flip, colour),
+    }
+}
+
+/// The mark of a temper, as squares: each has a shape and a colour of its own.
+fn temper_mark(temper: Temper) -> ([&'static str; 5], Rgba) {
+    match temper {
+        // A point, towards you.
+        Temper::Hunter => (
+            ["#####", "#####", ".###.", ".###.", "..#.."],
+            [255, 110, 90, 255],
+        ),
+        // A wall.
+        Temper::Guardian => (
+            ["#.#.#", "#####", "#####", "#####", "#####"],
+            [150, 200, 255, 255],
+        ),
+        // A coin.
+        Temper::Collector => (
+            [".###.", "#...#", "#.#.#", "#...#", ".###."],
+            [255, 214, 64, 255],
+        ),
+        // A die.
+        Temper::Gambler => (
+            ["#####", "#.###", "#####", "###.#", "#####"],
+            [230, 150, 255, 255],
+        ),
+        // Two of the same.
+        Temper::Mimic => (
+            ["##.##", "##.##", "##.##", "##.##", "##.##"],
+            [150, 230, 120, 255],
+        ),
+    }
+}
+
+fn draw_temper(enemy: &Enemy, view: &View) {
+    let Some((rows, colour)) = enemy.temper().map(temper_mark) else {
+        return;
+    };
+    if matches!(enemy.state(), EnemyState::Squashed { .. }) {
+        return;
+    }
+    const SIDE: f32 = 3.0;
+    let (left, top) = (enemy.feet().x - 2.5 * SIDE, enemy.aabb().top() - 26.0);
+    for (y, row) in rows.iter().enumerate() {
+        for (x, _) in row.chars().enumerate().filter(|(_, ch)| *ch == '#') {
+            let (px, py) = (left + x as f32 * SIDE, top + y as f32 * SIDE);
+            let (x0, y0) = view.to_screen(px, py);
+            let (x1, y1) = view.to_screen(px + SIDE, py + SIDE);
+            draw_rectangle(x0, y0, x1 - x0, y1 - y0, to_color(colour));
+        }
     }
 }
 

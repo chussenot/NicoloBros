@@ -31,7 +31,7 @@ theme = "meadow"          # meadow, cave or glacier
 name = "First Steps"
 enemy_speed = 0.8         # 1 when left out; from 0.1 to 5
 time = 300                # seconds; 300 when left out
-adaptive = true           # jellies learn the party's habits; false when left out
+adaptive = true           # opponents learn the party's habits; false when left out
 
 [levels.star]             # star.txt, and `*` on the map
 name = "Cloud Garden"

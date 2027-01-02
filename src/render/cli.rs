@@ -20,6 +20,10 @@ pub struct Options {
     pub record: Option<PathBuf>,
     /// Begin on the Playing screen instead of the title.
     pub start: bool,
+    /// `--run`: begin a fate run, that of `seed` if given.
+    pub run: bool,
+    /// `--daily`: begin today's fate run.
+    pub daily: bool,
     /// The built-in bot plays (and `start` is implied): a demo, and the
     /// source of the README's gameplay screenshots.
     pub autoplay: bool,
@@ -59,6 +63,8 @@ pub enum CliError {
     BadSeed(String),
     ScreenshotNeedsFrames,
     RecordNeedsFrames,
+    RunStartsElsewhere,
+    DayHasItsSeed,
     BadCharacter(String),
     BadLevel(String),
     BadLab(String),
@@ -86,6 +92,11 @@ impl std::fmt::Display for CliError {
                 let known: Vec<_> = lab::names().collect();
                 write!(f, "--lab wants one of {}, not {value:?}", known.join(", "))
             }
+            CliError::RunStartsElsewhere => write!(
+                f,
+                "--run and --daily do not go with --start, --level, --lab or --map"
+            ),
+            CliError::DayHasItsSeed => write!(f, "--daily has its own seed: use --run --seed N"),
             CliError::RecordNeedsFrames => {
                 write!(f, "--record needs --frames (how long to record)")
             }
@@ -112,10 +123,12 @@ OPTIONS:
     --level W-L          Begin in this level: 1-2, 3-star... (implies --start)
     --lab NAME           Begin in a room outside the campaign: momentum, duo, fate,
                          king
-    --seed N             The same chance every time (fate and king labs)
+    --run                Begin a fate run: rooms drawn from a seed
+    --daily              Begin the fate run of the day, the same for everybody
+    --seed N             The same chance every time (fate and king labs, fate run)
     --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
-    --new-game           Forget the save and start over
+    --new-game           Start the campaign over (fate runs are kept)
     --save PATH          Use this save file instead of the usual one
     --calm               No shaking, flashing or bending of the picture
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
@@ -126,8 +139,9 @@ OPTIONS:
     --record DIR         With --frames: save every frame and the sound there
     -h, --help           Print this help
 
-    With --start, --level, --lab, --autoplay or --frames nothing is read from the usual
-    save or written to it.
+    With --start, --level, --lab, --autoplay or --frames nothing is read from the usual save
+    or written to it. Otherwise --run and --daily keep how the run went, and nothing
+    else, unless the window is closed before it ends.
 
 CONTROLS:
     Left/Right, A/D      Move            Shift or X        Run
@@ -163,6 +177,8 @@ where
             "--start" if inline.is_none() => options.start = true,
             "--autoplay" if inline.is_none() => options.autoplay = true,
             "--map" if inline.is_none() => options.map = true,
+            "--run" if inline.is_none() => options.run = true,
+            "--daily" if inline.is_none() => options.daily = true,
             "--calm" if inline.is_none() => options.calm = true,
             "--new-game" if inline.is_none() => options.new_game = true,
             "--level" => {
@@ -245,6 +261,14 @@ where
     if options.record.is_some() && options.frames.is_none() {
         return Err(CliError::RecordNeedsFrames);
     }
+    let in_a_level = options.start || options.level.is_some();
+    let elsewhere = in_a_level || options.lab.is_some() || options.map;
+    if (options.run || options.daily) && elsewhere {
+        return Err(CliError::RunStartsElsewhere);
+    }
+    if options.daily && options.seed.is_some() {
+        return Err(CliError::DayHasItsSeed);
+    }
     Ok(Command::Run(options))
 }
 
@@ -267,6 +291,20 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_fate_run_starts_in_one_place_from_one_seed() {
+        for mode in ["--run", "--daily"] {
+            assert!(parse(args(&[mode, "--both", "--autoplay"])).is_ok());
+            for other in ["--start", "--map", "--level=1-2", "--lab=duo"] {
+                let refused = Err(CliError::RunStartsElsewhere);
+                assert_eq!(parse(args(&[mode, other])), refused, "{mode} {other}");
+            }
+        }
+        assert!(parse(args(&["--run", "--seed", "3"])).is_ok());
+        let both = parse(args(&["--daily", "--seed", "3"]));
+        assert_eq!(both, Err(CliError::DayHasItsSeed));
     }
 
     #[test]
@@ -352,6 +390,14 @@ mod tests {
     fn demos_and_checks_leave_the_usual_save_alone() {
         let usual = Some(PathBuf::from("/home/n/save.toml"));
         assert_eq!(Options::default().save_path(usual.clone()), usual);
+        for (run, daily) in [(true, false), (false, true)] {
+            let options = Options {
+                run,
+                daily,
+                ..Options::default()
+            };
+            assert_eq!(options.save_path(usual.clone()), usual, "its archive");
+        }
         let demo = |options: Options| options.save_path(usual.clone());
         for options in [
             Options {

@@ -3,7 +3,8 @@
 //! [`super::input`].
 
 use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::{Character, Exit, Outcome, Party, World};
+use nicolo_bros::game::journey::Archive;
+use nicolo_bros::game::{Character, Exit, Outcome, Party, Run, World, TICK};
 
 use super::hud::{padded, ui_scale};
 use super::palette::{self, faded, to_color, Rgba};
@@ -19,6 +20,8 @@ pub struct TitleInfo {
     pub under_way: bool,
     /// Seconds since the program started (animation).
     pub secs: f32,
+    /// Past fate runs, where there is a save for them.
+    pub archive: Option<Archive>,
 }
 
 /// How far a counter shows `total`, `secs` into a `duration`-second tally.
@@ -171,6 +174,16 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     }
 
     let small = (2.0 * u).round().max(1.0);
+    if let Some(archive) = &info.archive {
+        centred(
+            font,
+            &run_line(archive),
+            cx,
+            ground + 84.0 * u,
+            small,
+            palette::TEXT,
+        );
+    }
     draw_rectangle(
         0.0,
         h - 84.0 * u,
@@ -220,6 +233,15 @@ fn key_lines(party: Party) -> [String; 2] {
     ]
 }
 
+/// How to start a fate run, and how the last ones went.
+fn run_line(archive: &Archive) -> String {
+    let keys = "R: FATE RUN    T: RUN OF THE DAY";
+    match archive.played {
+        0 => keys.to_owned(),
+        played => format!("{keys}    {} WON OF {played}", archive.won),
+    }
+}
+
 /// Who was picked, how to change it, and the keys that come with it.
 fn pick_line(party: Party) -> String {
     let lead = party.lead.name().to_uppercase();
@@ -260,12 +282,12 @@ pub fn draw_banner(font: &PixelFont, number: &str, name: &str, since: f32, w: f3
     centred(font, name, w * 0.5, cy + 4.0 * u, px, palette::TEXT);
 }
 
-/// The pause overlay. `to_map`: the level can be left.
-pub fn draw_pause(font: &PixelFont, to_map: bool, w: f32, h: f32) {
+/// The pause overlay. `leave`: where Backspace goes, if the level can be left.
+pub fn draw_pause(font: &PixelFont, leave: Option<&str>, w: f32, h: f32) {
     let u = ui_scale(h);
     dim(w, h, 0.45);
     let (cx, cy) = (w * 0.5, h * 0.5);
-    panel(cx, cy, 620.0 * u, 200.0 * u, u);
+    panel(cx, cy, 800.0 * u, 200.0 * u, u);
     centred(
         font,
         "PAUSED",
@@ -277,10 +299,9 @@ pub fn draw_pause(font: &PixelFont, to_map: bool, w: f32, h: f32) {
     let small = (3.0 * u).round();
     centred(
         font,
-        if to_map {
-            "ENTER: RESUME   BACKSPACE: MAP"
-        } else {
-            "ENTER OR ESC: RESUME"
+        &match leave {
+            Some(to) => format!("ENTER: RESUME   BACKSPACE: {to}"),
+            None => "ENTER OR ESC: RESUME".to_owned(),
         },
         cx,
         cy + 10.0 * u,
@@ -381,6 +402,67 @@ fn news(outcome: Outcome) -> Option<&'static str> {
         Some("A STAR! ONE MORE LIFE")
     } else {
         None
+    }
+}
+
+/// Whom a seed is for.
+fn who(party: Party) -> &'static str {
+    match (party.both, party.lead) {
+        (true, _) => "NICO AND LOLA",
+        (false, Character::Nico) => "NICO ALONE",
+        (false, Character::Lola) => "LOLA ALONE",
+    }
+}
+
+/// The end of a fate run, won or lost: how far, how well, and the seed to share.
+pub fn draw_run_over(font: &PixelFont, run: &Run, world: &World, since: f32, w: f32, h: f32) {
+    let u = ui_scale(h);
+    dim(w, h, (since / 0.6).clamp(0.0, 1.0) * 0.6);
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    panel(cx, cy, 700.0 * u, 400.0 * u, u);
+    let (title, colour) = if run.won() {
+        ("FATE WAS KIND", palette::TEXT_GOLD)
+    } else {
+        ("FATE HAD OTHER PLANS", palette::TEXT_WARN)
+    };
+    let big = (5.0 * u).round();
+    centred(font, title, cx, cy - 160.0 * u, big, colour);
+    let px = (3.0 * u).round();
+    let secs = (run.ticks() as f32 * TICK) as u32;
+    let rows = [
+        (
+            "ROOMS",
+            format!("{} OF {}", run.crossed(), run.plan().stages()),
+        ),
+        ("TIME", format!("{}:{:02}", secs / 60, secs % 60)),
+        ("COINS", world.coin_count().to_string()),
+        ("SCORE", padded(world.score(), 6)),
+        ("SEED", run.plan().seed.to_string()),
+        // The same seed is another run for another party.
+        ("WITH", who(run.plan().party).to_owned()),
+    ];
+    let (left, right) = (cx - 290.0 * u, cx + 290.0 * u);
+    let mut y = cy - 100.0 * u;
+    for (label, value) in rows {
+        font.draw_shadowed(label, left, y, px, palette::TEXT_DIM, 1.0);
+        let x = right - PixelFont::width(&value, px);
+        font.draw_shadowed(&value, x, y, px, palette::TEXT, 1.0);
+        y += 38.0 * u;
+    }
+    if since > 1.0 {
+        let keys = if run.won() {
+            "ENTER: TITLE"
+        } else {
+            "ENTER: THE SAME RUN AGAIN    ESC: LEAVE"
+        };
+        centred(
+            font,
+            keys,
+            cx,
+            cy + 140.0 * u,
+            (2.0 * u).round(),
+            palette::TEXT_GOLD,
+        );
     }
 }
 

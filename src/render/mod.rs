@@ -35,6 +35,7 @@ pub mod pixmap;
 pub mod recorder;
 pub mod save;
 pub mod screens;
+pub mod signs;
 pub mod sprites;
 pub mod stage;
 pub mod text;

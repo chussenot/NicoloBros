@@ -260,3 +260,33 @@ that would reverse it.
 - **Known limit:** in the middle of the arena he starts his rush 66 to 95 px away, so waiting for him
   to come close is nearly the same as jumping at once, and is read as such.
 - **Reversed if:** players who time their jumps well complain of feints.
+
+### GD-042. Which rooms a run is made of is drawn once, with signs at forks only (2027-01-02)
+
+- **Question:** how much of a run is chosen by the player, and when?
+- **Options:** a map to plan on; doors drawn as they are opened; a plan drawn first, forks with signs.
+- **Choice:** the plan. A room has two exits only where they lead to different rooms, and a sign on
+  each says the kind of room behind. Hearts are full in each room, lives carry over.
+- **Evidence:** drawn first, a run can be checked before it is played: 3,000 are sound, the bot
+  finishes 54. Full hearts make each room fair by itself, lives make the run matter.
+- **Reversed if:** players take forks without reading them.
+
+### GD-043. A run never touches the campaign, and keeps only an archive (2027-01-02)
+
+- **Question:** what does a run leave behind?
+- **Options:** coins and lives for the campaign; things to unlock; numbers.
+- **Choice:** runs played and won, the best score, the furthest room. Given up counts as played. A run
+  closed with the window is not kept. `--run` and `--daily` use the usual save for that alone.
+- **Evidence:** the plan allows cosmetics, challenges, archives and dialogue, not power. An archive is
+  the smallest of them, and the nemesis of phase 6 is the dialogue.
+- **Reversed if:** players see no reason for a second run.
+
+### GD-044. Still no Wave Function Collapse (2027-01-02)
+
+- **Question:** GD-014 waits for a measure of repetition with 12 rooms or more. Is it high?
+- **Options:** generate variants; write more rooms; leave it.
+- **Choice:** leave it; write more rooms if players tire. Keeps GD-014 deferred.
+- **Evidence:** with 20 rooms no run repeats one, and no fight has the opponents of the one before,
+  but two runs share 65 % of their rooms. That comes from how few there are of each kind (one start,
+  one exit, two bosses): variants inside a room would not change it.
+- **Reversed if:** there are 40 rooms or more and runs still feel alike.

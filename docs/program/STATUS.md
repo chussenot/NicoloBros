@@ -2,9 +2,9 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** 7, integration and report (`openspec/changes/phase-7-integration`).
-- **Last result:** gate 6 passed.
-- **Next bead:** `nb-avh.3`, the report and gate 7.
+- **Phase:** done. The report is [REPORT.md](REPORT.md).
+- **Last result:** gate 7 passed.
+- **Next bead:** none. What comes next waits for a human player: [PLAYTEST.md](PLAYTEST.md).
 - **Parked:** nothing.
 
 | Gate | Result | Proof |
@@ -15,6 +15,7 @@ At most 40 lines. Rewritten, not appended to.
 | 4 | passed | `src/game/tests/adaptive.rs`: plans and hops differ against opposite players, each rush after a whole wind-up, 3 hits and a daze, a bot who cannot know wins 12 of 12; `habits.rs`: weights within bounds |
 | 5 | passed | `src/game/tests/run.rs`: 1,000 seeds sound for each of 3 parties, the bot finishes 54 runs, one run written out; 3,000 runs drawn in 0.26 s (release) |
 | 6 | passed | `src/game/tests/nemesis.rs`: each trait from the falls, 20 falls at most, the bot beats every nemesis; `src/render/save.rs`: a save from before the program loads whole |
+| 7 | passed | `src/game/tests/worlds.rs`: the campaign without `--fate` is as it was, and can be finished with it; `REPORT.md` |
 
 ## Starting a session with an empty Beads database
 

@@ -649,6 +649,7 @@ dependencies = [
 name = "nicolo_bros"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "macroquad",
  "rapier2d",
  "serde",

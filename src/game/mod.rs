@@ -63,6 +63,10 @@
 //! Tuning constants live next to what they tune: [`player`], [`enemy`],
 //! [`world`].
 
+// A maths function that differs from one system to the next would break that promise: see
+// `clippy.toml`.
+#![deny(clippy::disallowed_methods)]
+
 pub mod autopilot;
 pub mod boss;
 pub mod campaign;

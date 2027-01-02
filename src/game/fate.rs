@@ -223,5 +223,5 @@ fn sees(hero: &Player, area: &Aabb) -> bool {
     let Vec2 { x, y } = hero.center();
     let aside = (area.x - x).max(x - area.x - area.w).max(0.0);
     let down = ((area.y - y) * 0.5).max(y - area.y - area.h).max(0.0);
-    aside.hypot(down) <= sight(hero.character())
+    (aside * aside + down * down).sqrt() <= sight(hero.character())
 }

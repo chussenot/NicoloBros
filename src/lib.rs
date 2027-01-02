@@ -17,6 +17,9 @@
 //! The macroquad frontend (window, input, drawing) lives in the binary,
 //! `src/main.rs` and `src/render/`.
 
+// Only the simulation (`game`) has to do without them.
+#![allow(clippy::disallowed_methods)]
+
 pub mod audio;
 pub mod events;
 pub mod game;

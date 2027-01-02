@@ -358,3 +358,15 @@ that would reverse it.
   and no campaign level may need two heroes. Nobody has yet said that the new parts are fun.
 - **Evidence:** none for a change: it is a matter of taste, for who plays it.
 - **Reversed if:** the labs are liked. `docs/worlds.md` has each part, and the tests check any level with them.
+
+### GD-051. The simulation has a sine of its own (2027-01-02)
+
+- **Question:** a session is played on one machine and read on another. The simulation used the sine of
+  the system's maths library. Is that the same game?
+- **Options:** read a session only where it was played; replace the function; round its result.
+- **Choice:** replace it, with the `libm` crate, already in the tree. Clippy refuses the others under
+  `src/game/`.
+- **Evidence:** 448 of 36,000 angles of the bat queen's wave differ in their last bit between the two on
+  Linux alone. `the_sine_is_the_same_on_every_machine`. Nobody can see or feel it: the wave moves by
+  less than a millionth of a pixel.
+- **Reversed if:** never for a reason of play.

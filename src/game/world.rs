@@ -617,7 +617,10 @@ impl World {
         let second = self.partner.as_ref().filter(|p| p.played);
         let second = second.map(|p| p.hero.center());
         let nearest = |from: Vec2| {
-            let far = |to: Vec2| (to.x - from.x).powi(2) + (to.y - from.y).powi(2);
+            let far = |to: Vec2| {
+                let (dx, dy) = (to.x - from.x, to.y - from.y);
+                dx * dx + dy * dy
+            };
             second.filter(|s| far(*s) < far(first)).unwrap_or(first)
         };
         let level = &self.level;
@@ -689,7 +692,10 @@ impl World {
                 continue;
             }
             let at = enemy.aabb().center();
-            let far = |hero: &(Vec2, f32)| (hero.0.x - at.x).hypot(hero.0.y - at.y);
+            let far = |hero: &(Vec2, f32)| {
+                let (dx, dy) = (hero.0.x - at.x, hero.0.y - at.y);
+                dx * dx + dy * dy
+            };
             let nearest = heroes
                 .iter()
                 .flatten()

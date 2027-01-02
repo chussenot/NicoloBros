@@ -17,6 +17,11 @@ pub const MAX_SUBSTEP: f32 = 4.0;
 /// resting exactly on a tile boundary is not counted as inside the next tile.
 const EPS: f32 = 0.01;
 
+/// The sine, the same to the last bit on every machine. The standard library's is not.
+pub(crate) fn sin(x: f32) -> f32 {
+    libm::sinf(x)
+}
+
 /// A 2D vector in world units: pixels, or pixels per second. y grows downwards.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec2 {

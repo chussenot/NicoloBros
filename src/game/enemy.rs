@@ -19,7 +19,7 @@
 
 use super::habits::Hop;
 use super::level::{Cell, Level, Tile, TILE};
-use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
+use super::physics::{move_body, sin, tile_coord, Aabb, Facing, Vec2};
 use super::temper::Temper;
 use super::TICK;
 
@@ -322,7 +322,7 @@ impl Enemy {
         self.state = EnemyState::Flying { ticks };
         let speed = BAT_SPEED * level.rules().enemy_speed;
         let phase = ticks as f32 / BAT_WAVE_TICKS as f32 * std::f32::consts::TAU;
-        let y = self.home.y - self.body.h + phase.sin() * BAT_WAVE;
+        let y = self.home.y - self.body.h + sin(phase) * BAT_WAVE;
         self.vel = Vec2::new(self.facing.sign() * speed, 0.0);
         let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
         // Up and down by hand: planks are floors to `move_body`, not to a bat.

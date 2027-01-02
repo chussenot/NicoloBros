@@ -204,13 +204,14 @@ themes: meadow cave glacier
 - `themes`: those it may be drawn in.
 - `needs: Lola` or `needs: Nico`, if only one of them can cross it.
 
-Three characters are slots, filled when the run is drawn:
+Four characters are slots. Three are filled when the run is drawn, the last as the room is entered:
 
 | Slot | Becomes |
 |---|---|
 | `e` | a monster of the pack that waits there |
 | `t` | spikes, or nothing |
 | `r` | a coin, or nothing |
+| `n` | in a boss room, the monster a nemesis brings, or nothing |
 
 A second exit `S` makes the room a fork. Where a run has only one way on, `S` is taken out: every
 fork is a choice. Put both exits where a player can go and look.

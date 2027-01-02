@@ -105,6 +105,25 @@ life, drawn from the world's seed and its number: hunter, guardian, collector, g
 a second it may turn round or change pace, from where heroes were before the step. It sees 8 tiles
 along its floor, and not through walls, floors or over a gap. A mark over its head says which it is.
 
+### The nemesis
+
+`src/game/nemesis.rs`. Each life lost in a run leaves a `Fall` in the save: what took it, where, how
+many steps of it in that room were spent under attack and how many of those in the air, how many
+times a boss looked ready to somebody who can dash and how many of those with the dash spent. Being
+thrown back by a hit does not count. The last 20 are kept. Entering the boss room
+of a run from `Game::start_own_run`, three falls or more make the boss a nemesis, with up to three
+traits:
+
+| Trait | Comes from | Does |
+|---|---|---|
+| Sly or blunt, the beetle king only | in the air 60 % of the time under attack or more, or 25 % or less | expects it, so feints more, or less |
+| Patient | dash spent before 60 % of a boss's attacks or more | expects it, so holds more attacks back |
+| Guarded | two falls or more to one kind of monster | brings one |
+
+An expectation is where its habits start, and it fades like any, once the fight is on. Hits, warnings
+and dazes are those of any boss. Beaten, it forgets every fall. The run of the day, and a run from
+a seed, have none.
+
 ## Fate runs
 
 `src/game/run.rs`. `Plan::draw(rooms, seed, party)` makes a whole run before its first step: rooms,

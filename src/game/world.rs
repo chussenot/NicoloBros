@@ -9,8 +9,9 @@ use super::dice::RUNNING_BY;
 use super::enemy::{Enemy, EnemyState};
 use super::familiar::Familiar;
 use super::fate::{way_of, Fate, CLEARANCE};
-use super::habits::{hops, plans, Habits, Seen};
+use super::habits::{hops, plans, Habits, Seen, Tally};
 use super::level::{Cell, EnemySpawn, Gate, Level, Tile, TILE};
+use super::nemesis::Foe;
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
 };
@@ -196,9 +197,13 @@ pub struct World {
     /// Ticks played since the hero last started: where the platforms are.
     platform_clock: u32,
     pub(crate) stomp_chain: u32,
-    status: WorldStatus,
+    pub(super) status: WorldStatus,
     time_bonus: u32,
     pub(super) fate: Fate,
+    /// What took the last life.
+    fell_to: Option<Foe>,
+    /// This life under attack.
+    life: Tally,
     /// What opponents know of the party. Nothing where they do not learn.
     pub(super) habits: Habits,
 }
@@ -306,6 +311,8 @@ impl World {
             time_bonus: 0,
             broken: Vec::new(),
             fate: Fate::new(&level, 0),
+            fell_to: None,
+            life: Tally::default(),
             habits: Habits::UNKNOWN,
             level,
         }
@@ -322,6 +329,16 @@ impl World {
     pub fn with_habits(mut self, habits: Habits) -> World {
         self.habits = habits;
         self
+    }
+
+    /// What took the last life, if one was lost here.
+    pub fn fell_to(&self) -> Option<Foe> {
+        self.fell_to
+    }
+
+    /// This life under attack, or the one just lost.
+    pub(crate) fn life(&self) -> Tally {
+        self.life
     }
 
     /// What opponents think of the party.
@@ -517,6 +534,8 @@ impl World {
             status,
             time_bonus,
             fate,
+            fell_to,
+            life,
             habits,
         } = self;
         let mut hasher = super::replay::Hasher::new();
@@ -535,7 +554,7 @@ impl World {
         let clocks = (time_left_ticks, tick, platform_clock, status);
         write!(
             hasher,
-            "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}{habits:?}"
+            "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}{fell_to:?}{life:?}{habits:?}"
         )
         .expect("a hasher takes everything");
         hasher.finish()
@@ -575,7 +594,7 @@ impl World {
 
         self.time_left_ticks = self.time_left_ticks.saturating_sub(1);
         if self.time_left_ticks == 0 {
-            self.kill(DeathCause::Timeout, events);
+            self.kill(Foe::Time, events);
             return;
         }
         let heroes = self.whereabouts();
@@ -705,9 +724,11 @@ impl World {
         let ready = self.seen_by(ready);
         self.habits.note(&under_attack);
         self.habits.note_ready(&ready);
+        self.life.count(&under_attack, &ready);
     }
 
-    /// The heroes played within sight of `opponents`.
+    /// The heroes played within sight of `opponents`, but for who is thrown back by a hit:
+    /// that is not their doing.
     fn seen_by(&self, opponents: impl Iterator<Item = Aabb> + Clone) -> Vec<Seen> {
         let second = self.partner.as_ref().filter(|p| p.played);
         let seen = |hero: &Player| {
@@ -718,9 +739,10 @@ impl World {
                     x * x + y * y <= reach * reach
                 })
             };
-            (!hero.is_dead() && within(SIGHT)).then(|| Seen {
+            (!hero.is_dead() && !hero.is_stunned() && within(SIGHT)).then(|| Seen {
                 air: !hero.on_ground(),
                 dash: hero.is_dashing() || hero.dash_cooldown > 0,
+                dashes: hero.character() == Character::Lola,
                 near: within(CLOSE),
             })
         };
@@ -1167,7 +1189,7 @@ impl World {
             return;
         }
         if let Some(cell) = self.spikes_at(self.player.aabb()) {
-            self.hurt(cell.center().x, events);
+            self.hurt(cell.center().x, Foe::Spikes, events);
         }
     }
 
@@ -1209,13 +1231,13 @@ impl World {
                 });
                 stomped = true;
             } else if hurt_by.is_none() {
-                hurt_by = Some(enemy.aabb().center_x());
+                hurt_by = Some((enemy.aabb().center_x(), enemy.kind()));
             }
         }
         if stomped {
             self.player.bounce(input.jump);
-        } else if let Some(x) = hurt_by {
-            self.hurt(x, events);
+        } else if let Some((x, kind)) = hurt_by {
+            self.hurt(x, kind.into(), events);
         }
     }
 
@@ -1254,13 +1276,14 @@ impl World {
             }
             self.player.bounce(input.jump);
         } else if let Some(harm) = boss.harm_box().filter(|b| body.overlaps(b)) {
-            self.hurt(harm.center_x(), events);
+            let foe = boss.kind().into();
+            self.hurt(harm.center_x(), foe, events);
         }
     }
 
     /// A hit from something at `source_x`: costs a heart, or the life on the
     /// last heart. Ignored while invulnerable.
-    fn hurt(&mut self, source_x: f32, events: &mut Vec<GameEvent>) {
+    fn hurt(&mut self, source_x: f32, foe: Foe, events: &mut Vec<GameEvent>) {
         if self.player.is_dead() || self.player.is_invulnerable() {
             return;
         }
@@ -1275,7 +1298,7 @@ impl World {
             }
             events.push(GameEvent::PlayerHurt);
         } else {
-            self.kill(DeathCause::Hit, events);
+            self.kill(foe, events);
         }
     }
 
@@ -1284,7 +1307,7 @@ impl World {
     fn fall(&mut self, events: &mut Vec<GameEvent>) {
         let other = self.partner.as_ref().filter(|p| p.played);
         let Some(other) = other.filter(|_| self.hearts > 1) else {
-            self.kill(DeathCause::Pit, events);
+            self.kill(Foe::Pit, events);
             return;
         };
         let feet = Some(other.hero.stood).filter(|feet| self.is_footing(*feet));
@@ -1312,12 +1335,17 @@ impl World {
             && !(r0..=r1).any(|row| (c0..=c1).any(|col| self.level.is_solid(col, row)))
     }
 
-    fn kill(&mut self, cause: DeathCause, events: &mut Vec<GameEvent>) {
+    fn kill(&mut self, foe: Foe, events: &mut Vec<GameEvent>) {
         if self.player.is_dead() {
             return;
         }
+        self.fell_to = Some(foe);
         self.player.end_dash(events);
-        self.player.die(cause);
+        self.player.die(match foe {
+            Foe::Pit => DeathCause::Pit,
+            Foe::Time => DeathCause::Timeout,
+            _ => DeathCause::Hit,
+        });
         // Two players lose it together.
         if let Some(partner) = self.partner.as_mut().filter(|p| p.played) {
             partner.hero.end_dash(events);
@@ -1348,6 +1376,7 @@ impl World {
         // Before the boss: its arena ends at a closed gate.
         self.set_gates(false);
         self.hearts = MAX_HEARTS;
+        self.life = Tally::default();
         self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));
         self.stomp_chain = 0;

@@ -2,7 +2,8 @@
 //!
 //! A room is a file of `rooms/`: a level (see [`super::level`]) under a few lines that
 //! say what it is for. Three characters are slots, which the [`Director`] fills: `e` an
-//! opponent, `t` a trap, `r` a reward. A second exit `S` makes a fork of it.
+//! opponent, `t` a trap, `r` a reward. A fourth, `n`, is for the monster a [`Nemesis`]
+//! brings. A second exit `S` makes a fork of it.
 //!
 //! Where both ways on would lead to one room, `S` is taken out: a fork is a choice.
 //!
@@ -16,8 +17,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::chance::{Stream, Streams, Table};
+use super::enemy::EnemyKind;
 use super::habits::Habits;
 use super::level::{Level, LevelError, Rules, Theme};
+use super::nemesis::{Fall, Nemesis};
 use super::world::{Carry, Exit, World};
 use super::{Character, Party};
 
@@ -66,14 +69,14 @@ macro_rules! files {
 }
 
 /// Every room: its file's name, and its text.
-const ROOMS: [(&str, &str); 20] = files! {
+const ROOMS: [(&str, &str); 21] = files! {
     "threshold"
     "stepping-planks" "springboard" "ferry" "fork"
     "patrol" "pens" "islands" "steps" "two-storeys"
     "treasury" "attic" "cellar"
     "wager" "doubt"
     "camp" "spring-garden"
-    "king" "queen"
+    "king" "queen" "spines"
     "daylight"
 };
 
@@ -180,7 +183,7 @@ impl Room {
             traps: true,
             sparse: 1,
         };
-        room.fill(&plain, true, Rules::default(), &mut Stream::new(0))
+        room.fill(&plain, true, None, Rules::default(), &mut Stream::new(0))
             .map_err(|err| fail(err.to_string()))?;
         Ok(room)
     }
@@ -210,6 +213,7 @@ impl Room {
         &self,
         dressing: &Dressing,
         fork: bool,
+        guard: Option<EnemyKind>,
         rules: Rules,
         stream: &mut Stream,
     ) -> Result<Level, LevelError> {
@@ -224,6 +228,7 @@ impl Room {
                     foes += 1;
                     dressing.pack.letter(foes)
                 }
+                'n' => guard.map_or('.', letter),
                 't' if dressing.traps => '^',
                 't' => '.',
                 'S' if !fork => '.',
@@ -267,6 +272,16 @@ impl Rooms {
 
     pub fn iter(&self) -> impl Iterator<Item = &Room> {
         self.rooms.iter().map(Arc::as_ref)
+    }
+}
+
+/// A monster, as the map has it.
+fn letter(kind: EnemyKind) -> char {
+    match kind {
+        EnemyKind::Walker => 'w',
+        EnemyKind::Hopper => 'h',
+        EnemyKind::Bat => 'b',
+        EnemyKind::Hedgehog => 's',
     }
 }
 
@@ -532,7 +547,7 @@ impl Plan {
                 };
                 // Proved by `every_room_loads_however_it_is_filled`.
                 let level = room
-                    .fill(&dressing, fork, rules, &mut director.encounter)
+                    .fill(&dressing, fork, None, rules, &mut director.encounter)
                     .unwrap_or_else(|err| panic!("rooms/{}.txt: {err}", room.key));
                 let next = match following {
                     0 => Vec::new(),
@@ -617,6 +632,11 @@ pub struct Run {
     plan: Plan,
     /// As it is now: who leads may have changed.
     party: Party,
+    /// One player's own, whose boss may be a nemesis. Otherwise a seed is the same run for
+    /// everybody.
+    own: bool,
+    /// The boss of this room, if falls made one.
+    nemesis: Option<Nemesis>,
     at: usize,
     carry: Carry,
     habits: Habits,
@@ -628,10 +648,12 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn new(plan: Plan) -> Run {
+    pub fn new(plan: Plan, own: bool) -> Run {
         Run {
             party: plan.party,
             plan,
+            own,
+            nemesis: None,
             at: 0,
             carry: Carry::default(),
             habits: Habits::UNKNOWN,
@@ -643,7 +665,7 @@ impl Run {
 
     /// The same run from its start.
     pub fn again(&self) -> Run {
-        Run::new(self.plan.clone())
+        Run::new(self.plan.clone(), self.own)
     }
 
     pub fn plan(&self) -> &Plan {
@@ -653,6 +675,40 @@ impl Run {
     /// The room being played.
     pub fn node(&self) -> &Node {
         &self.plan.nodes[self.at]
+    }
+
+    /// This room's boss, if it is a nemesis.
+    pub fn nemesis(&self) -> Option<&Nemesis> {
+        self.nemesis.as_ref()
+    }
+
+    /// Who waits in this room, before it is entered: in a boss room of one's own run, the
+    /// nemesis `falls` make now.
+    pub(crate) fn expect(&mut self, falls: &[Fall]) {
+        self.nemesis = None;
+        if self.own && self.node().room.kind == Kind::Boss {
+            let boss = self.node().level.boss_spawn();
+            self.nemesis = boss.and_then(|boss| Nemesis::of(boss.kind, falls));
+            let guard = self.nemesis.as_ref().and_then(Nemesis::guard);
+            let node = &mut self.plan.nodes[self.at];
+            // Nothing in a boss room is drawn, and a guard fits in each. Proved by
+            // `every_room_loads_however_it_is_filled`.
+            let (rules, stream) = (node.level.rules(), &mut Stream::new(0));
+            let level = node
+                .room
+                .fill(&node.dressing, false, guard, rules, stream)
+                .unwrap_or_else(|err| panic!("rooms/{}.txt: {err}", node.room.key));
+            node.level = Arc::new(level);
+        }
+    }
+
+    /// The life just lost in `world`, this room's.
+    pub(crate) fn fall(&self, world: &World) -> Option<Fall> {
+        Some(Fall::new(
+            world.fell_to()?,
+            &self.node().room.name,
+            world.life(),
+        ))
     }
 
     /// What waits behind an exit of this room.
@@ -681,9 +737,13 @@ impl Run {
     /// The world of this room.
     pub fn enter(&self) -> World {
         let node = self.node();
+        let habits = match self.nemesis() {
+            Some(nemesis) => nemesis.expects(self.habits),
+            None => self.habits,
+        };
         World::enter(Arc::clone(&node.level), self.party, self.carry)
             .with_seed(node.seed)
-            .with_habits(self.habits)
+            .with_habits(habits)
     }
 
     /// `world`, this room's, is over. Whether there is another room to enter.
@@ -695,7 +755,9 @@ impl Run {
         self.crossed += 1;
         self.carry = world.carry();
         self.party.lead = world.player().character();
-        self.habits = *world.habits();
+        if self.nemesis().is_none() {
+            self.habits = *world.habits();
+        }
         let way = usize::from(exit == Exit::Secret);
         match self.node().next.get(way) {
             Some(&to) => {

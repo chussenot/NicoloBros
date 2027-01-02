@@ -76,6 +76,7 @@ pub mod habits;
 pub mod journey;
 pub mod lab;
 pub mod level;
+pub mod nemesis;
 pub mod overworld;
 pub mod party;
 pub mod physics;
@@ -276,11 +277,20 @@ impl Game {
         }
     }
 
-    /// From the title screen, starts the fate run of `seed`.
+    /// From the title screen, starts the fate run of `seed`, the same for everybody.
     pub fn start_run(&mut self, seed: u64) {
+        self.begin_run(seed, false);
+    }
+
+    /// The same, where this player's nemesis may wait.
+    pub fn start_own_run(&mut self, seed: u64) {
+        self.begin_run(seed, true);
+    }
+
+    fn begin_run(&mut self, seed: u64, own: bool) {
         if self.screen == Screen::Title {
             let plan = Plan::draw(&Rooms::shipped(), seed, self.party);
-            self.enter_run(Run::new(plan));
+            self.enter_run(Run::new(plan, own));
         }
     }
 
@@ -300,7 +310,15 @@ impl Game {
         let (Some(run), Some(world)) = (self.run.as_mut(), self.world.as_ref()) else {
             return;
         };
+        if let Mode::Campaign(journey) = &mut self.mode {
+            if run.nemesis().is_some() && world.exit().is_some() {
+                journey.progress_mut().archive.settle();
+            }
+        }
         if run.leave(world) {
+            if let Mode::Campaign(journey) = &self.mode {
+                run.expect(&journey.progress().archive.falls);
+            }
             self.world = Some(run.enter());
             // Only the last room is an end to be heard and seen.
             self.events.retain(|e| *e != GameEvent::LevelComplete);
@@ -320,7 +338,12 @@ impl Game {
         if let (Some(run), Some(world), Mode::Campaign(journey)) =
             (&self.run, &self.world, &mut self.mode)
         {
-            journey.progress_mut().archive.keep(run, world.score());
+            let archive = &mut journey.progress_mut().archive;
+            // Beaten is beaten, whichever way its room is left.
+            if run.nemesis().is_some() && world.boss().is_none_or(Boss::is_defeated) {
+                archive.settle();
+            }
+            archive.keep(run, world.score());
         }
         self.leave_level();
     }
@@ -405,8 +428,15 @@ impl Game {
                     self.screen = Screen::Title;
                     return;
                 };
+                let before = self.events.len();
                 world.step(input, &mut self.events);
-                if self.run.is_some() {
+                if let Some(run) = &self.run {
+                    let fell = self.events[before..].contains(&GameEvent::PlayerDied);
+                    if let (Mode::Campaign(journey), true) = (&mut self.mode, fell) {
+                        if let Some(fall) = run.fall(world) {
+                            journey.progress_mut().archive.remember(fall);
+                        }
+                    }
                     if world.status() != WorldStatus::Playing {
                         self.next_room();
                     }

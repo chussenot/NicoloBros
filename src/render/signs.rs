@@ -59,7 +59,7 @@ mod tests {
                 // Each room in turn as the first.
                 let mut plan = plan.clone();
                 plan.nodes.swap(0, at);
-                let run = Run::new(plan);
+                let run = Run::new(plan, false);
                 let world = run.enter();
                 let ways = ways(&run, &world);
                 let next = &run.node().next;

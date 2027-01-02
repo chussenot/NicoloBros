@@ -82,7 +82,6 @@ impl Atmosphere {
         };
         self.secs += dt;
         self.pulse = pulse;
-        let (hero, speed) = (world.player().center(), world.player().velocity());
         let (drift_x, drift_y, sway) = match self.theme {
             Theme::Meadow => (14.0, 5.0, 12.0),
             Theme::Cave => (0.0, -4.0, 22.0),
@@ -90,8 +89,9 @@ impl Atmosphere {
         };
         let (w, h) = view.world_size();
         for mote in &mut self.motes {
-            let near = 1.0 - (mote.x - hero.x).hypot(mote.y - hero.y) / WAKE;
-            if near > 0.0 {
+            for hero in world.played() {
+                let (at, speed) = (hero.center(), hero.velocity());
+                let near = (1.0 - (mote.x - at.x).hypot(mote.y - at.y) / WAKE).max(0.0);
                 let pull = (near * 9.0 * dt).min(1.0);
                 mote.vx += (speed.x * 0.6 - mote.vx) * pull;
                 mote.vy += (speed.y * 0.4 - 30.0 - mote.vy) * pull;

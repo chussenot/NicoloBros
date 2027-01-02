@@ -583,3 +583,45 @@ fn a_run_of_two_players_replays() {
     run.inputs[400].second = ALL_KEYS;
     assert!(first_difference(&hashes, &run.hashes()).is_some());
 }
+
+#[test]
+fn what_the_second_player_does_is_marked() {
+    let map = FLAT.replace("....P..C......", "....P..C..o..w");
+    let mut world = two(&map, Character::Nico);
+    let prey = world.enemies()[0].aabb();
+    place(&mut world, prey.center_x(), prey.top() - 4.0, true);
+    let mut seen = [false; 3];
+    for t in 0..400 {
+        // Back to the coin, with a jump or two.
+        let pad = Pad {
+            left: t > 60 && world.coin_count() == 0,
+            jump: t % 50 < 10,
+            jump_pressed: t % 50 == 0,
+            ..Pad::NONE
+        };
+        let mut second = false;
+        for event in step(
+            &mut world,
+            Input {
+                second: pad,
+                ..NOTHING
+            },
+        ) {
+            match event {
+                GameEvent::SecondPlayer(acts) => {
+                    assert_ne!(acts, second, "one after the other");
+                    second = acts;
+                }
+                GameEvent::EnemyStomped { .. } => seen[0] |= second,
+                GameEvent::CoinCollected { .. } => seen[1] |= second,
+                GameEvent::Jumped => {
+                    assert!(second, "the first player does not move");
+                    seen[2] = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(!second, "closed before the step ends");
+    }
+    assert_eq!(seen, [true; 3]);
+}

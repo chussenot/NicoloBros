@@ -512,6 +512,27 @@ fn a_stomp_combo_climbs_and_landing_resets_it() {
     );
     director.event(&GameEvent::Landed { speed: 0.0 });
     assert_eq!(stomp(&mut director), 1.0, "back on the ground");
+
+    // Each of two players climbs on their own.
+    for acts in [true, false] {
+        director.event(&GameEvent::SecondPlayer(acts));
+        if acts {
+            assert_eq!(stomp(&mut director), 1.0);
+            director.event(&GameEvent::Landed { speed: 0.0 });
+        }
+    }
+    assert!(stomp(&mut director) > 1.0);
+}
+
+#[test]
+fn each_player_has_the_instrument_of_their_hero() {
+    let mut director = Director::new(AudioSettings::default());
+    let sound = |d: &mut Director| d.notes(&GameEvent::Jumped)[0].sound;
+    let first = sound(&mut director);
+    director.event(&GameEvent::SecondPlayer(true));
+    assert_ne!(sound(&mut director), first);
+    director.event(&GameEvent::SecondPlayer(false));
+    assert_eq!(sound(&mut director), first);
 }
 
 #[test]

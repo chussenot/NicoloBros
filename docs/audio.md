@@ -178,7 +178,7 @@ A test moves everything at once and holds that nothing clicks.
 | `Jumped` | `jump` | 0.5 | cycles 1.0, 1.018, 0.988, 1.009 (under a third of a semitone) so repeated jumps do not machine-gun | centre | no |
 | `Landed { speed }` | `land` | silent under `LAND_MIN_SPEED` (180 px/s); 0.3 rising to 0.75 at `LAND_HEAVY_SPEED` (900 px/s) | 1.05 falling to 0.93: heavier is lower | centre | no |
 | `CoinCollected { x, .. }` | `coin` | 0.55 | 1.0 | with `x` | no |
-| `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since the player last landed, up to five steps | with `x` | no |
+| `EnemyStomped { x, .. }` | `stomp` | 0.8 | a whole tone higher for each stomp since that player last landed, up to five steps | with `x` | no |
 | `Rebounded { x, .. }` | `jump` | 0.5 | 1.2 | with `x` | no |
 | `Bounced { x, .. }` | `jump` | 0.7 | 0.85 | with `x` | no |
 | `SlamStarted { x, .. }` | `dash` | 0.55 | 0.7 | with `x` | no |
@@ -203,6 +203,8 @@ A test moves everything at once and holds that nothing clicks.
 | `LevelComplete` | `level_clear` (stinger) | 0.85 | 1.0 | centre | its length |
 | `GameOver` | `game_over` (stinger) | 0.85 | 1.0 | centre | its length |
 
+- `SecondPlayer(true)` and `SecondPlayer(false)` stand around what the second of two
+  players did. They make no sound: each player's stomps climb on their own.
 - Every variation is deterministic: the same events in the same order give the
   same commands.
 - **Panning** needs to know where the camera is: `Audio::set_view(center_x,

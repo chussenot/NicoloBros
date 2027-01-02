@@ -459,8 +459,7 @@ impl App {
             world.level().rules().theme,
             None,
         );
-        let inside = tiles::inside(world.level(), world.player());
-        tiles::draw(world.level(), &view, &gfx.sprites, inside);
+        tiles::draw(world.level(), &view, &gfx.sprites, &tiles::inside(world));
         tiles::draw_moving(world, &view, &gfx.sprites);
         debris::draw(&self.debris, &view, &gfx.sprites);
         entities::draw(
@@ -563,7 +562,7 @@ impl App {
             level.rules().theme,
             Some((palette::DUSK_TOP, palette::DUSK_BOTTOM)),
         );
-        tiles::draw(level, &view, &gfx.sprites, None);
+        tiles::draw(level, &view, &gfx.sprites, &[]);
         let info = TitleInfo {
             high_score: self.game.high_score(),
             party: self.game.party(),
@@ -606,7 +605,9 @@ impl Aim {
         };
         let two = second.feet();
         let (dx, dy) = (two.x - one.x, two.y - one.y);
-        if dx.abs() <= TETHER_X && dy.abs() <= TETHER_Y {
+        // Well within reach, or pacing at the limit would swing the picture.
+        let reach = if self.away.is_some() { 0.75 } else { 1.0 };
+        if dx.abs() <= TETHER_X * reach && dy.abs() <= TETHER_Y * reach {
             self.away = None;
         } else if world.plate_under(first).is_some() {
             self.away = Some(true);
@@ -1131,5 +1132,25 @@ mod tests {
         let world = game.world().unwrap();
         assert!(world.plate_under(world.player()).is_none());
         assert_eq!(aim.at(world), world.partner().unwrap().feet());
+
+        // Nor does a step back within the limit: only coming back for good.
+        let apart = |game: &Game| {
+            let world = game.world().unwrap();
+            world.partner().unwrap().feet().x - world.player().feet().x
+        };
+        for (limit, middle) in [(TETHER_X - 20.0, false), (TETHER_X * 0.7, true)] {
+            while apart(&game) > limit {
+                game.step(&Input {
+                    second: Pad {
+                        left: true,
+                        ..Pad::NONE
+                    },
+                    ..Input::default()
+                });
+            }
+            let world = game.world().unwrap();
+            let second = world.partner().unwrap().feet();
+            assert_eq!(aim.at(world) != second, middle);
+        }
     }
 }

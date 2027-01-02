@@ -96,11 +96,13 @@ impl MoodTracker {
         let speed = if mood.dead {
             0.0
         } else {
-            (player.velocity().x.abs() / RUN_SPEED).min(1.0)
+            // Of two players, the one with more going on.
+            let speeds = world.played().map(|hero| hero.velocity().x.abs());
+            (speeds.fold(0.0, f32::max) / RUN_SPEED).min(1.0)
         };
         mood.pace = ease(mood.pace, speed, 0.2, 0.9, dt);
 
-        mood.air = if player.on_ground() || mood.dead {
+        mood.air = if mood.dead || world.played().all(|hero| hero.on_ground()) {
             ease(mood.air, 0.0, 0.05, 0.05, dt)
         } else {
             (mood.air + dt / AIR_SECS).min(1.0)
@@ -153,12 +155,12 @@ fn threat(world: &World) -> f32 {
     if player.is_dead() {
         return 0.0;
     }
-    let at = player.center();
     let nearest = world
         .enemies()
         .iter()
         .filter(|e| e.is_harmful())
-        .map(|e| (e.aabb().center_x() - at.x).hypot(e.feet().y - at.y))
+        .flat_map(|e| world.played().map(move |hero| (e, hero.center())))
+        .map(|(e, at)| (e.aabb().center_x() - at.x).hypot(e.feet().y - at.y))
         .fold(f32::MAX, f32::min);
     let mut threat = ((DANGER_FAR - nearest) / (DANGER_FAR - DANGER_NEAR)).clamp(0.0, 1.0);
     if let Some(boss) = world.boss().filter(|b| b.is_fighting()) {
@@ -281,5 +283,40 @@ mod tests {
         let before = *tracker.mood();
         tracker.play(game.world().expect("playing"), &[], f32::NAN);
         assert_eq!(*tracker.mood(), before);
+    }
+
+    #[test]
+    fn the_second_players_run_counts_too() {
+        let mut game = Game::with_level(Level::parse(&FLAT.join("\n")).unwrap());
+        game.set_party(crate::game::Party::two_players(Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        let mut tracker = MoodTracker::default();
+        for _ in 0..120 {
+            game.step(&Input {
+                second: crate::game::Pad {
+                    right: true,
+                    run: true,
+                    ..crate::game::Pad::NONE
+                },
+                ..Input::default()
+            });
+            tracker.play(game.world().unwrap(), &[], DT);
+        }
+        assert!(tracker.mood().pace > 0.5, "{:?}", tracker.mood());
+        for t in 0..30 {
+            game.step(&Input {
+                second: crate::game::Pad {
+                    jump: true,
+                    jump_pressed: t == 0,
+                    ..crate::game::Pad::NONE
+                },
+                ..Input::default()
+            });
+            tracker.play(game.world().unwrap(), &[], DT);
+        }
+        assert!(tracker.mood().air > 0.1, "{:?}", tracker.mood());
     }
 }

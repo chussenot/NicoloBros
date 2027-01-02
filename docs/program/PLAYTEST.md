@@ -18,3 +18,5 @@ judge.
 | phase 3 | `cargo run --release -- --lab fate` | Meet Dice, bet or not, then take either way | Is it clear how to bet, and what it costs? Is Dice good company or a nag? |
 | phase 4 | `cargo run --release -- --lab king` | Cross the jellies jumping a lot, then again keeping away | Can you see a long hop from a high one early enough? Do you notice that they change? |
 | phase 4 | `cargo run --release -- --lab king` | Beat the king jumping as soon as he moves, then waiting for him | Is a feint fair the first time? Do you feel that he learns, or that he is random? |
+| phase 5 | `cargo run --release -- --run` | Play a few runs, taking a fork each way | Is a fork a real choice? Does a run breathe, hard then easy? Is ten stages too long? |
+| phase 5 | `cargo run --release -- --run --seed 42` | Cross The Islands, the second room, with bats in them | Is that fair so early in a run? |

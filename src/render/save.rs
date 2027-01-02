@@ -9,6 +9,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use nicolo_bros::game::journey::Archive;
 use nicolo_bros::game::Progress;
 
 /// `save.toml` in the folder this system keeps programs' data in. `None` when
@@ -101,6 +102,15 @@ pub struct Saver {
 }
 
 impl Saver {
+    /// Writes how the fate runs went, and leaves the rest of the file as it is.
+    pub fn keep_archive(&mut self, archive: &Archive) {
+        let progress = Progress {
+            archive: archive.clone(),
+            ..self.last.clone()
+        };
+        self.keep(&progress);
+    }
+
     /// `loaded` is what the file holds now.
     pub fn new(path: PathBuf, loaded: Progress) -> Self {
         Self {

@@ -37,6 +37,8 @@ pub struct Pressed {
     pub wait: bool,
     /// R (draw the zones of chance again).
     pub shake: bool,
+    /// T: on the title, the run of the day.
+    pub today: bool,
     /// V (sends Lola's cat).
     pub familiar: bool,
     /// Enter.
@@ -147,6 +149,7 @@ fn read(down: impl Fn(KeyCode) -> bool, hit: impl Fn(KeyCode) -> bool) -> (Held,
         volume_up: any_hit(&VOLUME_UP),
         pads: [pad(FIRST.map(own)), pad(SECOND.map(<[KeyCode]>::to_vec))],
         shake: any_hit(&SHAKE),
+        today: hit(KeyCode::T),
     };
     (held, pressed)
 }
@@ -231,6 +234,8 @@ impl Controls {
             }
             Screen::GameOver => {
                 self.pending.start |= pressed.start || pressed.pause;
+                // Esc leaves, where Enter would play again.
+                self.pending.back |= pressed.pause;
                 self.pending.retry |= pressed.start;
             }
         }
@@ -424,6 +429,7 @@ mod tests {
         let mut c = Controls::new();
         c.frame(Screen::GameOver, Held::default(), pause());
         assert!(c.input().start_pressed, "Esc leaves the game-over screen");
+        assert!(c.input().back_pressed, "a run included");
         c.stepped(Screen::GameOver, Screen::Title);
         assert!(!c.input().start_pressed, "but does not start a run");
     }

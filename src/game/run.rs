@@ -679,7 +679,7 @@ impl Run {
     }
 
     /// The world of this room.
-    pub(crate) fn enter(&self) -> World {
+    pub fn enter(&self) -> World {
         let node = self.node();
         World::enter(Arc::clone(&node.level), self.party, self.carry)
             .with_seed(node.seed)

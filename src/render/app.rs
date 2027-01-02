@@ -10,6 +10,7 @@ use std::sync::Arc;
 use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::party::{TETHER_X, TETHER_Y};
+use nicolo_bros::game::Progress;
 use nicolo_bros::game::{
     lab, Campaign, Game, GameEvent, Input, Level, Party, Screen, Theme, Vec2, World, TICK, TILE,
 };
@@ -30,7 +31,7 @@ use super::save::{self, Saver};
 use super::screens::{self, TitleInfo};
 use super::stage::Look;
 use super::timestep::FixedStep;
-use super::{entities, fate, overworld, tiles, Graphics};
+use super::{entities, fate, overworld, signs, tiles, Graphics};
 
 /// How much one press of `-` or `=` changes the volume.
 pub const VOLUME_STEP: f32 = 0.1;
@@ -94,7 +95,14 @@ impl App {
         let saver = save
             .zip(loaded.clone())
             .map(|(path, loaded)| Saver::new(path.to_owned(), loaded));
-        let progress = loaded.filter(|_| !options.new_game).unwrap_or_default();
+        let progress = match loaded {
+            // Past runs are no part of the campaign.
+            Some(loaded) if options.new_game => Progress {
+                archive: loaded.archive,
+                ..Progress::default()
+            },
+            loaded => loaded.unwrap_or_default(),
+        };
         let start = options.level.as_deref().unwrap_or("1-1");
         let start = campaign.find(start);
         let lab = options.lab.as_deref().and_then(lab::find);
@@ -103,7 +111,11 @@ impl App {
             Some(level) => Game::with_level(level),
             None => Game::campaign(campaign, progress),
         };
-        game.set_seed(options.seed.unwrap_or_else(|| fresh_seed(options)));
+        game.set_seed(
+            options
+                .seed
+                .unwrap_or_else(|| fresh_seed(options.frames.is_some())),
+        );
         if let Some(character) = options.character {
             game.set_character(character);
         }
@@ -112,7 +124,13 @@ impl App {
         } else if options.both {
             game.set_party(Party::both(game.character()));
         }
-        if options.map || in_lab {
+        if options.run || options.daily {
+            game.start_run(match options.seed {
+                Some(seed) => seed,
+                None if options.daily => seed_of_the_day(),
+                None => fresh_seed(options.frames.is_some()),
+            });
+        } else if options.map || in_lab {
             game.step(&Input {
                 start_pressed: true,
                 ..Input::default()
@@ -196,6 +214,14 @@ impl App {
             self.audio.set_volume(self.audio.volume() + VOLUME_STEP);
         }
 
+        if self.game.screen() == Screen::Title {
+            if pressed.today {
+                self.game.start_run(seed_of_the_day());
+            } else if pressed.shake {
+                self.game.start_run(fresh_seed(false));
+            }
+        }
+
         // Simulation: a fixed number of steps for the time that passed.
         self.controls.frame(self.game.screen(), held, pressed);
         let score_before = self.game.world().map(|w| w.score());
@@ -209,7 +235,8 @@ impl App {
             let input = self.step_input();
             self.game.step(&input);
             let after = self.game.screen();
-            if before != after && after == Screen::Playing && before != Screen::Paused {
+            let begins = self.game.world().is_some_and(|world| world.tick() == 0);
+            if begins && after == Screen::Playing {
                 // Another level: the bot forgets the last one.
                 if let Some(bot) = &mut self.autopilot {
                     *bot = Autopilot::default();
@@ -236,10 +263,17 @@ impl App {
             if let (_, Some(dx)) = journey.hero() {
                 self.map_facing_left = dx < 0.0;
             }
-            // Not on the title: `--new-game` may still be thought better of.
-            let saves = !matches!(screen, Screen::Title | Screen::Playing);
-            if let (Some(saver), true) = (&mut self.saver, saves) {
-                saver.keep(journey.progress());
+            if let Some(saver) = &mut self.saver {
+                match screen {
+                    // The campaign is not open, and `--new-game` may still be thought
+                    // better of: only past runs are written, the rest of the file stays.
+                    _ if self.game.run().is_some() => {
+                        saver.keep_archive(&journey.progress().archive)
+                    }
+                    Screen::Title => saver.keep_archive(&journey.progress().archive),
+                    Screen::Playing => {}
+                    _ => saver.keep(journey.progress()),
+                }
             }
         }
 
@@ -498,7 +532,18 @@ impl App {
         if let Some(boss) = world.boss() {
             hud::draw_boss(boss, &gfx.font, screen_w, screen_h);
         }
-        if let Some(journey) = self.game.journey() {
+        if let Some(run) = self.game.run() {
+            signs::draw(run, world, &view, &gfx.font);
+            let (node, plan) = (run.node(), run.plan());
+            screens::draw_banner(
+                &gfx.font,
+                &format!("ROOM {} OF {}", node.stage + 1, plan.stages()),
+                &node.room.name.to_uppercase(),
+                world.tick() as f32 * TICK,
+                screen_w,
+                screen_h,
+            );
+        } else if let Some(journey) = self.game.journey() {
             let level = journey.level();
             let number = format!(
                 "WORLD {}-{}",
@@ -517,8 +562,20 @@ impl App {
 
         let high = self.game.high_score();
         let to_map = self.game.journey().is_some();
+        let over = matches!(self.game.screen(), Screen::LevelComplete | Screen::GameOver);
+        if let Some(run) = self.game.run().filter(|_| over) {
+            screens::draw_run_over(&gfx.font, run, world, self.screen_secs, screen_w, screen_h);
+            return;
+        }
         match self.game.screen() {
-            Screen::Paused => screens::draw_pause(&gfx.font, to_map, screen_w, screen_h),
+            Screen::Paused => {
+                let leave = match (self.game.run(), to_map) {
+                    (Some(_), _) => Some("GIVE UP THE RUN"),
+                    (None, true) => Some("MAP"),
+                    (None, false) => None,
+                };
+                screens::draw_pause(&gfx.font, leave, screen_w, screen_h)
+            }
             Screen::LevelComplete => screens::draw_victory(
                 &gfx.font,
                 world,
@@ -571,6 +628,7 @@ impl App {
             party: self.game.party(),
             under_way: self.game.journey().is_some_and(|j| !j.progress().is_new()),
             secs: self.secs,
+            archive: self.game.journey().map(|j| j.progress().archive.clone()),
         };
         screens::draw_title(&gfx.font, &gfx.sprites, &info, screen_w, screen_h);
     }
@@ -590,12 +648,22 @@ fn tune(world: &World) -> Tune {
 
 /// Another seed every time the program starts, from the clock: the simulation has none.
 /// Not with `--frames`, whose runs can be compared.
-fn fresh_seed(options: &Options) -> u64 {
-    if options.frames.is_some() {
+fn fresh_seed(headless: bool) -> u64 {
+    if headless {
         return 0;
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     now.map_or(0, |since| since.as_nanos() as u64)
+}
+
+/// The seed of today's run: the number of days since 1970, in universal time.
+fn seed_of_the_day() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    day_of(now.map_or(0, |since| since.as_secs()))
+}
+
+fn day_of(secs: u64) -> u64 {
+    secs / 86_400
 }
 
 /// What the camera looks at.
@@ -642,6 +710,7 @@ impl Aim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nicolo_bros::game::journey::Archive;
     use nicolo_bros::game::{Character, Pad};
 
     const DT: f32 = 1.0 / 60.0;
@@ -725,6 +794,91 @@ mod tests {
             },
         );
         assert!(!app.keys_are_split(), "a menu is everybody's");
+    }
+
+    #[test]
+    fn today_is_the_same_run_until_midnight() {
+        assert_eq!(day_of(86_400 * 20_000), day_of(86_400 * 20_001 - 1));
+        assert_ne!(day_of(86_400 * 20_000), day_of(86_400 * 20_001));
+    }
+
+    #[test]
+    fn each_way_to_start_a_run_has_its_seed() {
+        let seed = |app: &App| app.game.run().unwrap().plan().seed;
+        let asked = Options {
+            mute: true,
+            run: true,
+            seed: Some(1234),
+            ..Options::default()
+        };
+        assert_eq!(seed(&App::new(&asked)), 1234);
+        let key = |today: bool| {
+            let mut app = App::new(&Options {
+                seed: None,
+                run: false,
+                ..asked.clone()
+            });
+            let before = seed_of_the_day();
+            press(
+                &mut app,
+                Pressed {
+                    today,
+                    shake: !today,
+                    ..Pressed::default()
+                },
+            );
+            (before..=seed_of_the_day()).contains(&seed(&app))
+        };
+        assert!(key(true) && !key(false));
+    }
+
+    #[test]
+    fn a_run_given_up_is_kept_and_the_campaign_in_the_file_stays() {
+        let path = std::env::temp_dir().join(format!("nicolo-run-{}.toml", std::process::id()));
+        let old = Progress {
+            score: 700,
+            lives: 5,
+            archive: Archive {
+                played: 4,
+                ..Archive::default()
+            },
+            ..Progress::default()
+        };
+        save::store(&path, &old).unwrap();
+        let mut app = App::new(&Options {
+            mute: true,
+            run: true,
+            new_game: true,
+            seed: Some(3),
+            save: Some(path.clone()),
+            ..Options::default()
+        });
+        idle(&mut app, 30);
+        press(
+            &mut app,
+            Pressed {
+                pause: true,
+                ..Pressed::default()
+            },
+        );
+        idle(&mut app, 30);
+        press(
+            &mut app,
+            Pressed {
+                leave: true,
+                ..Pressed::default()
+            },
+        );
+        idle(&mut app, 30);
+        assert_eq!(app.game.screen(), Screen::Title);
+        let kept = save::load(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            kept.archive.played, 5,
+            "past runs are no part of the campaign"
+        );
+        let archive = kept.archive.clone();
+        assert_eq!(kept, Progress { archive, ..old });
     }
 
     #[test]

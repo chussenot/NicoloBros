@@ -112,6 +112,8 @@ exit. Lives, score, coins, who is played and what opponents learned go on; heart
 room. The run keeps to itself: of the campaign's `Progress` it only changes `archive`, runs played and
 won, the best score and the furthest room.
 
+The day's seed is the number of days since 1970 in universal time, read by the program.
+
 One run is written out in `a_seed_is_the_same_run_everywhere`. A new room or a change to the director
 changes it, and every seed players have shared: do it on purpose.
 

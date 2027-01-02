@@ -76,6 +76,16 @@ slippery: turn early.
 Progress and the best score are saved on the map and at the end of each level.
 [docs/worlds.md](docs/worlds.md#the-save) says where.
 
+### Fate run
+
+**R** on the title screen starts a run: ten stages through rooms made by hand, in an order drawn
+from a seed. At a fork, a sign over each exit says what waits behind it: an encounter, a reward, a
+rest... Hearts are full again in each room; lives, score and coins go on, and the last life ends the
+run. Opponents learn how you meet their attacks, and a boss waits at the end.
+
+**T** starts the run of the day, the same for everybody who plays with the same heroes. The
+summary shows the seed: `--run --seed N` plays it again. A run never touches the campaign.
+
 ### Characters
 
 Pick on the title screen with Left / Right (or A / D), then press Enter.
@@ -121,6 +131,7 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Play the other hero (both heroes) | Q or Tab |
 | Other hero: wait there, or come (both heroes) | E |
 | Shake: draw the zones of chance again, for coins | R |
+| Fate run, run of the day (title) | R, T |
 | Choose character (title) | Left / Right arrows, or A / D |
 | One hero, both, or two players (title) | Down / Up arrows, or S / W |
 | Start / confirm | Enter (or keypad Enter) |
@@ -205,7 +216,9 @@ shows `NO SOUND`.
 | `--start` | Begin in level 1-1 instead of on the title. |
 | `--map` | Begin on the world map. |
 | `--level W-L` | Begin in this level, open or not: `1-2`, `3-star`. |
-| `--new-game` | Forget the save and start over. |
+| `--run` | Begin a fate run; with `--seed N`, that run. |
+| `--daily` | Begin the fate run of the day. |
+| `--new-game` | Start the campaign over. How fate runs went is kept. |
 | `--save PATH` | Use this save file instead of the usual one. |
 | `--autoplay` | A built-in bot plays level 1-1, or the one `--level` names, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
 | `--character NAME` | Play as `nico` (default) or `lola`, case-insensitive. The title screen still lets you change it. |

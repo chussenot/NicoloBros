@@ -239,7 +239,7 @@ Rules for a room with gates:
 ## The save
 
 The progress (lives, score, coins, best score, character, one hero or both, place, finished
-levels) is one TOML file:
+levels, and how fate runs went) is one TOML file:
 
 | System | File |
 |---|---|
@@ -247,10 +247,10 @@ levels) is one TOML file:
 | macOS | `~/Library/Application Support/nicolo_bros/save.toml` |
 | Windows | `%APPDATA%\nicolo_bros\save.toml` |
 
-It is written when a level ends and as the hero moves on the map. Levels are
+It is written when a level or a fate run ends, and as the hero moves on the map. Levels are
 named by folder and id (`1-meadow/2`), so renaming a world folder forgets the
 progress in it; adding levels or worlds does not. A file that makes no sense is
 renamed `save.toml.bad` (or `.bad2`...) and the game starts afresh.
 
-`--save PATH` uses another file and `--new-game` starts over. Runs with
+`--save PATH` uses another file and `--new-game` starts the campaign over. Games with
 `--start`, `--level`, `--lab`, `--autoplay` or `--frames` leave the usual save alone.

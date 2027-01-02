@@ -187,6 +187,37 @@ Each is good once in a run, a lost life included. What a block shows and what Di
 from the table that decides. Put the blocks over a flat floor, away from pits: nobody should have to
 jump there. No room may need a bet.
 
+## Rooms of a fate run
+
+`rooms/NAME.txt`, listed in `ROOMS` in `src/game/run.rs`: a few lines that say what the room is for,
+an empty line, and a level.
+
+```
+name: The Attic
+kind: reward
+difficulty: 1
+themes: meadow cave glacier
+```
+
+- `kind`: `start`, `traversal`, `encounter`, `reward`, `fate`, `rest`, `boss` or `exit`.
+- `difficulty`: from 1 to 3. Later stages ask for harder rooms.
+- `themes`: those it may be drawn in.
+- `needs: Lola` or `needs: Nico`, if only one of them can cross it.
+
+Three characters are slots, filled when the run is drawn:
+
+| Slot | Becomes |
+|---|---|
+| `e` | a monster of the pack that waits there |
+| `t` | spikes, or nothing |
+| `r` | a coin, or nothing |
+
+A second exit `S` makes the room a fork. Where a run has only one way on, `S` is taken out: every
+fork is a choice. Put both exits where a player can go and look.
+
+The tests fill each room in every way and check that it is a level. The bot crosses them all, by
+each exit, without losing a life, and every exit and coin is in reach at walking speed.
+
 ## Labs
 
 `labs/NAME.txt` is a room to try one idea in: the same format, no map, no save.

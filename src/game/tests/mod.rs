@@ -17,6 +17,7 @@ mod party;
 mod platforms;
 mod reach;
 mod replay;
+mod run;
 mod slam;
 mod springs;
 mod techniques;

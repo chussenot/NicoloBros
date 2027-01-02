@@ -141,7 +141,7 @@ momentum room measures is in [movement-lab.md](research/movement-lab.md).
 
 ## The save
 
-The progress (lives, score, coins, best score, character, place, finished
+The progress (lives, score, coins, best score, character, one hero or both, place, finished
 levels) is one TOML file:
 
 | System | File |

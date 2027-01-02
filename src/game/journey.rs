@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::campaign::{Campaign, LevelDef, WorldDef};
 use super::overworld::{Direction, NodeKind, STAR};
 use super::world::{Carry, Exit, World};
-use super::{Character, Input};
+use super::{Character, Input, Party};
 use crate::events::GameEvent;
 
 /// Steps the hero takes to cross one cell of the map (0.1 s).
@@ -33,6 +33,8 @@ pub struct Progress {
     pub coins: u32,
     pub high_score: u32,
     pub character: Character,
+    /// The other hero comes along. Saves from before there were two lack it.
+    pub both: bool,
     /// The world (its folder) and the place on its map: `"start"`, `"exit"`
     /// or a level id.
     pub world: String,
@@ -52,6 +54,7 @@ impl Default for Progress {
             coins: carry.coins,
             high_score: 0,
             character: Character::default(),
+            both: false,
             world: String::new(),
             place: String::new(),
             cleared: BTreeSet::new(),
@@ -64,6 +67,18 @@ impl Progress {
     /// Nothing has been cleared yet.
     pub fn is_new(&self) -> bool {
         self.cleared.is_empty()
+    }
+
+    /// Who plays.
+    pub fn party(&self) -> Party {
+        Party {
+            lead: self.character,
+            both: self.both,
+        }
+    }
+
+    pub(crate) fn set_party(&mut self, party: Party) {
+        (self.character, self.both) = (party.lead, party.both);
     }
 
     pub fn carry(&self) -> Carry {

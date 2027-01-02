@@ -130,6 +130,7 @@ impl Saver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nicolo_bros::game::Character;
 
     /// A folder of its own for each test, gone at the end.
     struct Folder(PathBuf);
@@ -156,6 +157,8 @@ mod tests {
         Progress {
             lives: 5,
             score: 1234,
+            character: Character::Lola,
+            both: true,
             world: "2-caverns".into(),
             place: "star".into(),
             cleared: ["1-meadow/1".to_owned(), "1-meadow/2".to_owned()].into(),

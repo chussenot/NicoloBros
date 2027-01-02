@@ -178,6 +178,8 @@ pub fn draw(
         x += heart.w * life_px + 4.0 * u;
     }
 
+    let hint_x = x + 24.0 * u;
+
     // Sound, at the right edge.
     let right = screen_w - 20.0 * u;
     let bars = 5;
@@ -243,6 +245,24 @@ pub fn draw(
     }
     let label_x = time_x - PixelFont::width("TIME ", px);
     font.draw_shadowed("TIME", label_x, text_y, px, palette::TEXT_DIM, 1.0);
+
+    // The other hero: the key, dim while a switch would be refused. Left out of a
+    // narrow window.
+    if let Some(partner) = world.partner() {
+        let small = (2.0 * u).round().max(1.0);
+        let name = partner.character().name().to_uppercase();
+        let waits = if world.partner_waits() { " WAITS" } else { "" };
+        let text = format!("Q {name}{waits}");
+        let colour = if world.can_switch() {
+            palette::TEXT
+        } else {
+            palette::TEXT_DIM
+        };
+        if hint_x + PixelFont::width(&text, small) < label_x {
+            let y = mid - PixelFont::height(small) * 0.5;
+            font.draw_shadowed(&text, hint_x, y, small, colour, 1.0);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -205,7 +205,12 @@ impl Debris {
                 }
                 GameEvent::CatStruck { x, y } => {
                     // Knocked away from Lola, the way the cat was flying.
-                    let away = (x - world.player().center().x).signum();
+                    let lola = [Some(world.player()), world.partner()]
+                        .into_iter()
+                        .flatten()
+                        .find(|hero| hero.character() == Character::Lola)
+                        .unwrap_or(world.player());
+                    let away = (x - lola.center().x).signum();
                     self.break_enemy(world, x, y, away * 140.0);
                 }
                 GameEvent::CoinCollected { x, y } => {

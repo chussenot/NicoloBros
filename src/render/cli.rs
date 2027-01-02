@@ -35,6 +35,8 @@ pub struct Options {
     pub calm: bool,
     /// `--character NAME`: who plays (the title screen's pick otherwise).
     pub character: Option<Character>,
+    /// `--both`: the other hero comes along.
+    pub both: bool,
 }
 
 /// What to do.
@@ -109,6 +111,7 @@ OPTIONS:
     --save PATH          Use this save file instead of the usual one
     --calm               No shaking, flashing or bending of the picture
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
+    --both               The other hero comes along
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -122,7 +125,9 @@ CONTROLS:
     Space, Z, W, Up      Jump            C                 Dash (Lola)
     Arrows, WASD         Walk the map    Backspace         Leave (paused)
     Enter                Start / confirm V                 Send the cat (Lola)
-    Esc or P             Pause           M                 Mute
+    Down, in the air     Slam (Nico)     Q or Tab          Play the other hero
+    Esc or P             Pause           E                 Other hero: wait, or come
+    M                    Mute
     - and =              Volume down / up F                 Calmer effects
 ";
 
@@ -185,6 +190,7 @@ where
                     .find(|c| c.name().eq_ignore_ascii_case(&value));
                 options.character = Some(found.ok_or(CliError::BadCharacter(value))?);
             }
+            "--both" if inline.is_none() => options.both = true,
             "--frames" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -357,6 +363,23 @@ mod tests {
             ..Options::default()
         };
         assert_eq!(demo(asked), Some(PathBuf::from("/tmp/s.toml")));
+    }
+
+    #[test]
+    fn both_heroes_is_a_plain_flag() {
+        let expected = Options {
+            character: Some(Character::Lola),
+            both: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            parse(args(&["--character", "lola", "--both"])),
+            Ok(Command::Run(expected))
+        );
+        assert_eq!(
+            parse(args(&["--both=yes"])),
+            Err(CliError::Unknown("--both=yes".into()))
+        );
     }
 
     #[test]

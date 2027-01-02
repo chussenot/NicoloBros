@@ -130,19 +130,11 @@ of it: it is drawn, and that is all.
 - At most `MAX_PIECES` (96); the oldest give way. Pieces fade out after 1.6 to
   5 s, or go when they fall below the level.
 
-## Contract for the next beads
-
-- `Character` (`Nico` default, `ALL`, `name()`); `Game::character()`;
-  `Player::character()`, `Player::is_dashing()`; `PlayerAnim::Dash`.
-- `GameEvent::DashStarted`, `GameEvent::DashEnded` (consumers: audio, particles).
-- `TitleInfo::character`.
-- At this commit all of them are stubs: Nico, never dashing, `Dash` never
-  returned, the events never emitted, `dash_pressed` never set by the keyboard.
-
 ## Both heroes
 
 A run is played by a `Party` (`src/game/party.rs`): one hero alone, or both with one
-player. Alone, nothing here exists. Nothing on the title screen starts a run with both yet.
+player. Alone, nothing here exists. Down on the title
+screen, or `--both`, takes the other hero along; the save keeps the choice.
 
 - **Switch** hands control over on the same tick. Hearts, lives, score and time belong
   to the party, and so does the time after a hit. It is refused while the played hero

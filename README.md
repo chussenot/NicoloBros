@@ -91,6 +91,11 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
   in reach brings back up to five coins. Its eyes glow when it is ready; it
   rests 1.5 s between errands. Details: [docs/characters.md](docs/characters.md).
 
+- **Both** (Down on the title screen): you play one, the other follows and cannot be
+  hurt. Q changes places, E tells the other to wait there. The HUD shows who Q would
+  give you, and if they wait; it is dim while a switch is refused, for instance with
+  danger upon them or either of you over a pit.
+
 ![Lola jumps while her cat sweeps up three coins on the ground](docs/img/cat.png)
 
 ![Lola mid-dash, with her trail](docs/img/dash.png)
@@ -110,7 +115,10 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Dash (Lola only) | C |
 | Slam, in the air (Nico only) | Down or S |
 | Send the cat (Lola only) | V |
+| Play the other hero (both heroes) | Q or Tab |
+| Other hero: wait there, or come (both heroes) | E |
 | Choose character (title) | Left / Right arrows, or A / D |
+| One hero or both (title) | Down / Up arrows, or S / W |
 | Start / confirm | Enter (or keypad Enter) |
 | Pause / resume | Esc or P (Enter also resumes) |
 | Mute / unmute | M |
@@ -186,6 +194,7 @@ shows `NO SOUND`.
 | `--save PATH` | Use this save file instead of the usual one. |
 | `--autoplay` | A built-in bot plays level 1-1, or the one `--level` names, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |
 | `--character NAME` | Play as `nico` (default) or `lola`, case-insensitive. The title screen still lets you change it. |
+| `--both` | The other hero comes along, as the title screen's Down key does. |
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `--record DIR` | With `--frames`: save every frame as a PNG, and the sound as `sound.wav`, in this folder. No sound card needed; `scripts/trailer.sh` makes a video of it. |

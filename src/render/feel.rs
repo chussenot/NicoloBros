@@ -6,7 +6,7 @@
 //! simulation step does, only how soon the next one comes: [`Feel::pace`]
 //! scales the time the frame loop hands to the fixed steps.
 
-use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
+use nicolo_bros::game::{Character, Facing, GameEvent, PlayerAnim, World};
 use nicolo_bros::mood::Mood;
 
 use super::camera::View;
@@ -38,6 +38,7 @@ pub struct Ghost {
     /// The hero's feet.
     pub x: f32,
     pub y: f32,
+    pub character: Character,
     pub facing: Facing,
     pub anim: PlayerAnim,
     pub tick: u64,
@@ -165,6 +166,8 @@ impl Feel {
         let feet = world.player().feet();
         for event in events {
             match *event {
+                // The stretch is the other hero's.
+                GameEvent::HeroSwitched { .. } => (self.stretch, self.stretch_speed) = (0.0, 0.0),
                 GameEvent::Jumped | GameEvent::Rebounded { .. } => self.kick(3.6),
                 GameEvent::Bounced { x, y } => {
                     self.kick(5.0);
@@ -243,6 +246,7 @@ impl Feel {
             self.ghosts.push(Ghost {
                 x: feet.x,
                 y: feet.y,
+                character: player.character(),
                 facing: player.facing(),
                 anim: player.anim(),
                 tick: world.tick(),
@@ -331,7 +335,7 @@ impl Feel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nicolo_bros::game::Level;
+    use nicolo_bros::game::{Game, Input, Level, Party};
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -454,5 +458,40 @@ mod tests {
         }
         assert!((2..8).contains(&feel.ghosts().len()));
         assert!(feel.ghosts().iter().all(|g| !g.dash && g.alpha() > 0.0));
+    }
+
+    #[test]
+    fn a_switch_leaves_the_ghosts_and_the_stretch_to_the_one_who_made_them() {
+        let mut game = Game::with_level(world().level().clone());
+        game.set_party(Party::both(Character::Lola));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        let mut feel = Feel::new();
+        for dash_pressed in [true, false, false] {
+            game.step(&Input {
+                right: true,
+                dash_pressed,
+                ..Input::default()
+            });
+            feel.trail(game.world().unwrap(), &Mood::default(), DT);
+        }
+        feel.on_events(&[GameEvent::Jumped], game.world().unwrap());
+        feel.update(DT, DT);
+        assert_ne!(feel.hero_scale(), (1.0, 1.0));
+
+        game.drain_events();
+        game.step(&Input {
+            switch_pressed: true,
+            ..Input::default()
+        });
+        let events = game.drain_events();
+        let world = game.world().unwrap();
+        assert_eq!(world.player().character(), Character::Nico);
+        feel.on_events(&events, world);
+        assert_eq!(feel.hero_scale(), (1.0, 1.0));
+        assert!(!feel.ghosts().is_empty());
+        assert!(feel.ghosts().iter().all(|g| g.character == Character::Lola));
     }
 }

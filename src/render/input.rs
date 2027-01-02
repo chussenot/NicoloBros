@@ -55,6 +55,9 @@ pub struct Pressed {
     pub mute: bool,
     /// F: calmer effects, or all of them.
     pub calm: bool,
+    /// G and B: this moment was good, or bad. For a recorded session only.
+    pub good: bool,
+    pub bad: bool,
     /// `-`.
     pub volume_down: bool,
     /// `=` (the `+` key).
@@ -145,6 +148,8 @@ fn read(down: impl Fn(KeyCode) -> bool, hit: impl Fn(KeyCode) -> bool) -> (Held,
         escape: hit(KeyCode::Escape),
         mute: hit(KeyCode::M),
         calm: hit(KeyCode::F),
+        good: hit(KeyCode::G),
+        bad: hit(KeyCode::B),
         volume_down: any_hit(&VOLUME_DOWN),
         volume_up: any_hit(&VOLUME_UP),
         pads: [pad(FIRST.map(own)), pad(SECOND.map(<[KeyCode]>::to_vec))],

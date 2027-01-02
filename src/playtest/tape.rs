@@ -20,7 +20,7 @@
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write as _};
+use std::io::{self, BufRead, Read, Seek, SeekFrom, Write as _};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -84,17 +84,7 @@ impl Tape {
     /// Adds a part to the session at `path`, which may not exist yet. It fails while another
     /// game records in it.
     pub fn open(path: &Path, header: &Header) -> io::Result<Tape> {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let mut file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        file.try_lock()?;
-        let end = drop_cut(&mut file)?;
+        let (mut file, end) = add_to(path)?;
         let toml = toml::to_string(header).map_err(io::Error::other)?;
         let mut text = format!("part {VERSION}\n");
         for line in toml.lines() {
@@ -175,6 +165,54 @@ impl Tape {
         self.lines.clear();
         Ok(())
     }
+}
+
+/// Asks each question on `to`, and adds it to the session at `path` with the line that `from`
+/// gives for it: an empty one is an answer too, and so is none at all. Somebody has to have
+/// played that session.
+pub fn ask(
+    path: &Path,
+    questions: &[String],
+    mut from: impl BufRead,
+    mut to: impl io::Write,
+) -> io::Result<()> {
+    if !path.exists() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let (mut file, _) = add_to(path)?;
+    for question in questions {
+        // First of all: closing the terminal ends this program, and is no answer either.
+        file.write_all(format!("? {}\n", line(question)).as_bytes())?;
+        write!(to, "\n{question}\n> ")?;
+        to.flush()?;
+        let mut answer = Vec::new();
+        from.read_until(b'\n', &mut answer)?;
+        let answer = line(&String::from_utf8_lossy(&answer));
+        file.write_all(format!("= {answer}\n").as_bytes())
+            .map_err(|err| io::Error::other(format!("{err}. Not kept: {answer}")))?;
+    }
+    writeln!(to)
+}
+
+/// `text` as one line: a space for anything that is not a character to read.
+fn line(text: &str) -> String {
+    text.trim().replace(char::is_control, " ")
+}
+
+/// The file at `path`, at its end, and how long it is. It is nobody else's until it is closed.
+fn add_to(path: &Path) -> io::Result<(File, u64)> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    file.try_lock()?;
+    let end = drop_cut(&mut file)?;
+    Ok((file, end))
 }
 
 /// Removes what was cut short at the end of `file`, and leaves it there: a line, which could
@@ -264,7 +302,9 @@ pub struct Session {
 
 impl Session {
     pub fn load(path: &Path) -> io::Result<Session> {
-        Session::parse(&std::fs::read_to_string(path)?).map_err(io::Error::other)
+        // Cut short, it may end in the middle of a letter.
+        let text = std::fs::read(path)?;
+        Session::parse(&String::from_utf8_lossy(&text)).map_err(io::Error::other)
     }
 
     /// Reads a session. What was being written when the game was killed is left out.
@@ -632,6 +672,36 @@ mod tests {
             ..Frame::default()
         };
         assert_eq!(frames, [first, second]);
+    }
+
+    #[test]
+    fn answers_are_kept_as_they_were_typed() {
+        let scratch = Scratch::new("answers");
+        let title = header(Begin::Title);
+        drop(Tape::open(&scratch.0, &title).unwrap());
+        let questions = ["When?", "What?", "And then?"].map(String::from);
+        let typed = "  = the *bats*,\tà gauche\r\n\n";
+        let mut screen = Vec::new();
+        ask(&scratch.0, &questions, typed.as_bytes(), &mut screen).unwrap();
+        let session = Session::load(&scratch.0).unwrap();
+        let answer = |i: usize| (session.answers[i].0.as_str(), session.answers[i].1.as_str());
+        assert_eq!(answer(0), ("When?", "= the *bats*, à gauche"));
+        // An empty line, and a terminal that was closed.
+        assert_eq!(answer(1), ("What?", ""));
+        assert_eq!(answer(2), ("And then?", ""));
+        assert_eq!(session.parts.len(), 1);
+        assert!(String::from_utf8(screen).unwrap().contains("What?"));
+
+        // Killed at any byte of all this.
+        let whole = std::fs::read(&scratch.0).unwrap();
+        let played = whole.windows(4).position(|w| w == b"\ngo\n").unwrap() + 4;
+        for cut in played..whole.len() {
+            std::fs::write(&scratch.0, &whole[..cut]).unwrap();
+            let session = Session::load(&scratch.0).unwrap();
+            assert_eq!(session.parts.len(), 1, "cut at {cut}");
+        }
+        let nowhere = ask(Path::new("nowhere"), &questions, &[][..], io::sink());
+        assert!(nowhere.is_err(), "nobody played it");
     }
 
     #[test]

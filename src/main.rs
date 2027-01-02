@@ -56,6 +56,19 @@ fn main() {
             std::process::exit(2);
         }
     }
+    if let Some(name) = options
+        .playtest
+        .as_ref()
+        .filter(|_| !options.ask.is_empty())
+    {
+        let path = playtest::path_of(name);
+        let (from, to) = (std::io::stdin().lock(), std::io::stdout());
+        if let Err(err) = playtest::ask(&path, &options.ask, from, to) {
+            eprintln!("nicolo_bros: cannot write in {}: {err}", path.display());
+            std::process::exit(1);
+        }
+        return;
+    }
     options.save = options.save_path(save::default_path());
     // Fail on an unwritable screenshot path now, before a window opens and
     // the run is spent.

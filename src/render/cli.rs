@@ -49,10 +49,13 @@ pub struct Options {
     pub two_players: bool,
     /// `--playtest NAME`: record what is played in the session of this name.
     pub playtest: Option<String>,
+    /// `--ask QUESTION`, several times: ask these about that session, and do not play.
+    pub ask: Vec<String>,
 }
 
 /// What to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)] // There is one, and it is not kept.
 pub enum Command {
     Run(Options),
     Help,
@@ -73,6 +76,8 @@ pub enum CliError {
     BadLevel(String),
     BadLab(String),
     BadSession(String),
+    AskAboutWhat,
+    TooManyQuestions,
 }
 
 impl std::fmt::Display for CliError {
@@ -101,6 +106,10 @@ impl std::fmt::Display for CliError {
                 f,
                 "--playtest wants a name of letters, digits and dashes, not {value:?}"
             ),
+            CliError::AskAboutWhat => write!(f, "--ask needs --playtest (the session it is about)"),
+            CliError::TooManyQuestions => {
+                write!(f, "--ask: {MAX_QUESTIONS} questions are enough for anybody")
+            }
             CliError::RunStartsElsewhere => write!(
                 f,
                 "--run and --daily do not go with --start, --level, --lab or --map"
@@ -118,6 +127,9 @@ impl std::fmt::Display for CliError {
         }
     }
 }
+
+/// More would not be answered.
+const MAX_QUESTIONS: usize = 4;
 
 /// The help text.
 pub const USAGE: &str = "\
@@ -146,6 +158,8 @@ OPTIONS:
     --both               The other hero comes along
     --two-players        Both heroes, a player each on one keyboard
     --playtest NAME      Record what you play in docs/phase-8/sessions/NAME.session
+    --ask QUESTION       With --playtest: ask this in the terminal about that session,
+                         instead of playing. Up to 4 times
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -164,6 +178,7 @@ CONTROLS:
     Esc or P             Pause           E                 Other hero: wait, or come
     M                    Mute
     - and =              Volume down / up F                 Calmer effects
+    G and B              With --playtest: this was good, this was bad
 
     Two players: the first has A D W S, left Shift, C and V; the second the arrows,
     right Shift, right Ctrl or . (dash) and / or , (cat).
@@ -241,6 +256,12 @@ where
                 }
                 options.playtest = Some(value);
             }
+            "--ask" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--ask"))?;
+                options.ask.push(value);
+            }
             "--both" if inline.is_none() => options.both = true,
             "--two-players" if inline.is_none() => options.two_players = true,
             "--frames" => {
@@ -283,6 +304,12 @@ where
     }
     if options.record.is_some() && options.frames.is_none() {
         return Err(CliError::RecordNeedsFrames);
+    }
+    if !options.ask.is_empty() && options.playtest.is_none() {
+        return Err(CliError::AskAboutWhat);
+    }
+    if options.ask.len() > MAX_QUESTIONS {
+        return Err(CliError::TooManyQuestions);
     }
     let in_a_level = options.start || options.level.is_some();
     let elsewhere = in_a_level || options.lab.is_some() || options.map;
@@ -541,6 +568,10 @@ mod tests {
                 ..Options::default()
             }))
         );
+        assert_eq!(parse(args(&["--ask", "a?"])), Err(CliError::AskAboutWhat));
+        let asked = |n| parse([args(&["--playtest=a"]), vec!["--ask=b?".into(); n]].concat());
+        assert!(matches!(asked(4), Ok(Command::Run(o)) if o.ask.len() == 4));
+        assert_eq!(asked(5), Err(CliError::TooManyQuestions));
         for name in ["", "../up", "a b"] {
             assert_eq!(
                 parse(args(&["--playtest", name])),

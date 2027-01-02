@@ -10,7 +10,7 @@ pub mod tape;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub use tape::{Frame, Header, Mark, Part, Session, Tape, Window};
+pub use tape::{ask, Frame, Header, Mark, Part, Session, Tape, Window};
 
 /// The repository the game was built in.
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");

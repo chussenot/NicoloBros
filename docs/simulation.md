@@ -96,6 +96,20 @@ The beetle king picks a plan as he starts to wind up, from the same stream:
 
 The habit of dashing is noted once for each attack, on the step he looks ready. Nothing shows the plan. Each rush across the arena still follows a whole wind-up, and ends in a daze.
 
+## Fate runs
+
+`src/game/run.rs`. `Plan::draw(rooms, seed, party)` makes a whole run before its first step: rooms,
+what is in them, and where each exit leads. It uses the world stream for rooms and the encounter
+stream for what fills them, and takes about 0.1 ms. Each room is then a `World` with a seed of its
+own: what happens in one says nothing of the next.
+
+The `Director` picks rooms and opponents by weight. It never repeats a room, never sends the same
+opponents twice in a row on any way through, and goes easy after something hard. It never touches a
+world in play. `Plan::check` is what every run owes its player; a test draws 3,000.
+
+One run is written out in `a_seed_is_the_same_run_everywhere`. A new room or a change to the director
+changes it, and every seed players have shared: do it on purpose.
+
 ## Replays
 
 `src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per

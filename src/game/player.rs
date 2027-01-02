@@ -162,6 +162,8 @@ pub struct Player {
     pub(crate) slamming: bool,
     /// Where the slam came down on something on this step.
     pub(crate) slam_hit: Option<Aabb>,
+    /// Where the feet last stood on the level itself, not on a moving platform.
+    pub(crate) stood: Vec2,
 }
 
 /// A wall touched in the air.
@@ -208,6 +210,7 @@ impl Player {
             heavy_landing: false,
             slamming: false,
             slam_hit: None,
+            stood: feet,
         }
     }
 
@@ -354,6 +357,9 @@ impl Player {
             return;
         }
         self.slam_hit = None;
+        if self.on_ground && self.riding.is_none() {
+            self.stood = self.body.feet();
+        }
         self.prev_bottom = self.body.bottom();
         self.ride(level, clock);
         self.invuln = self.invuln.saturating_sub(1);

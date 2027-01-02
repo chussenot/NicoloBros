@@ -32,7 +32,8 @@ pub enum GameEvent {
     GateMoved { x: f32, y: f32, open: bool },
     /// The player took the other hero over, at (`x`, `y`), their centre.
     HeroSwitched { x: f32, y: f32 },
-    /// The hero nobody plays came back beside the other, at (`x`, `y`), their centre.
+    /// A hero came back, at (`x`, `y`), their centre: the one nobody plays beside the
+    /// other; of two players, whoever fell, or was left behind.
     HelperJoined { x: f32, y: f32 },
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
@@ -42,7 +43,8 @@ pub enum GameEvent {
     CoinCollected { x: f32, y: f32 },
     /// The player defeated an enemy by landing on it.
     EnemyStomped { x: f32, y: f32 },
-    /// The player was hit and lost a hit point but is still alive.
+    /// The player was hit and lost a hit point but is still alive. Or, of two
+    /// players, fell out of the level.
     PlayerHurt,
     /// The player lost a life (hit with no protection left, or fell into a pit).
     PlayerDied,

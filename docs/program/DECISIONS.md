@@ -148,3 +148,16 @@ that would reverse it.
 - **Evidence:** reproduced by the review, now a test. One flag replaces a list.
 - **Reversed if:** a room needs two gates that move apart. It then needs plates and gates
   that name each other too.
+
+### GD-032. Two players: a fall costs a heart, and nobody is left behind (2027-01-02)
+
+- **Question:** with two players, what does a fall cost, where does the fallen hero come
+  back, and how far apart may they go?
+- **Options:** a fall costs the life, as alone; a fall costs a heart and the hero comes back
+  where the other stands, or last stood. No limit of distance; a split screen; the second
+  player brought back from further than 16 tiles.
+- **Choice:** a heart, and the place where the other last stood, so that nobody appears in
+  mid-air over the same pit. 16 tiles, except while somebody holds a plate.
+- **Evidence:** twice as many players fall twice as often, and the life is shared. 16 tiles
+  leave each player about 5 tiles of view ahead in a 16:9 window.
+- **Reversed if:** playing together is too easy, or the jump back is felt as a punishment.

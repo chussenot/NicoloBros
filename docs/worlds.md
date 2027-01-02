@@ -144,8 +144,9 @@ room needs both heroes: start it with `--both`.
 
 Rules for a room with gates:
 
-- A stretch that gates close off on every side needs a plate or an exit of its own:
-  a helper who is called follows, and then nobody holds the plate.
+- A stretch that gates close off on every side needs an exit of its own, or a plate at the
+  gate that Nico reaches first: a helper who is called follows, and of two players the
+  second is brought back to the first, whoever of them is Lola. Then nobody holds the plate.
 - A plate that Nico must not use alone is more than two tiles from the gate.
 - The bot plays one hero and does not know about plates: a room that needs both has
   its own test, as `duo` does.

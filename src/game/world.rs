@@ -8,7 +8,9 @@ use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::level::{Cell, Gate, Level, Tile, TILE};
-use super::party::{Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y};
+use super::party::{
+    Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
+};
 use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
 use super::player::{under_feet, DeathCause, Player, INVULN_TICKS};
@@ -593,7 +595,7 @@ impl World {
         self.touch_enemies(input, events);
         self.touch_boss(input, events);
         if self.player.aabb().top() > self.level.height_px() {
-            self.kill(DeathCause::Pit, events);
+            self.fall(events);
         }
     }
 
@@ -695,16 +697,47 @@ impl World {
         } else if !partner.away {
             partner.step(&self.player, &self.level, self.platform_clock);
         }
-        let comes_back = !partner.played && partner.is_lost() && self.player.on_ground();
+        let comes_back = self.partner_comes_back() && self.player.on_ground();
         if comes_back {
-            *partner = Partner::join(partner.hero.character(), false, &self.player);
-            let Vec2 { x, y } = partner.hero.center();
-            events.push(GameEvent::HelperJoined { x, y });
-            if partner.hero.character() == Character::Lola {
-                self.familiar = Some(Familiar::beside(&partner.hero, &self.level));
-            }
+            self.rejoin(events);
         }
         comes_back
+    }
+
+    fn partner_comes_back(&self) -> bool {
+        let Some(partner) = self.partner.as_ref() else {
+            return false;
+        };
+        if !partner.played {
+            return partner.is_lost();
+        }
+        let (one, two) = (self.player.feet(), partner.hero.feet());
+        let apart = (one.x - two.x).abs() > TETHER_X || (one.y - two.y).abs() > TETHER_Y;
+        // In the air, they may be falling out: no way round what that costs. And while
+        // somebody holds a gate for the other, the distance is what it is for.
+        apart
+            && partner.hero.on_ground()
+            && !self.heroes().any(|hero| self.plate_under(hero).is_some())
+    }
+
+    /// The other hero, back exactly where the played one stands.
+    fn rejoin(&mut self, events: &mut Vec<GameEvent>) {
+        let Some(partner) = self.partner.as_mut() else {
+            return;
+        };
+        let character = partner.hero.character();
+        if partner.played {
+            partner.hero.end_dash(events);
+        }
+        // Coming back is no way out of what a hit costs, nor into another.
+        let invuln = partner.hero.invuln;
+        *partner = Partner::join(character, partner.played, &self.player);
+        partner.hero.invuln = invuln;
+        let Vec2 { x, y } = partner.hero.center();
+        events.push(GameEvent::HelperJoined { x, y });
+        if character == Character::Lola {
+            self.familiar = Some(Familiar::beside(&partner.hero, &self.level));
+        }
     }
 
     /// Breaks the cracked blocks a slam came down on.
@@ -1021,6 +1054,38 @@ impl World {
         } else {
             self.kill(DeathCause::Hit, events);
         }
+    }
+
+    /// `player` fell out of the level. It costs the life, but between two players
+    /// a heart only: the other one is still up there.
+    fn fall(&mut self, events: &mut Vec<GameEvent>) {
+        let other = self.partner.as_ref().filter(|p| p.played);
+        let Some(other) = other.filter(|_| self.hearts > 1) else {
+            self.kill(DeathCause::Pit, events);
+            return;
+        };
+        let feet = Some(other.hero.stood).filter(|feet| self.is_footing(*feet));
+        self.hearts -= 1;
+        self.stomp_chain = 0;
+        self.player.end_dash(events);
+        self.player = Player::spawn_as(feet.unwrap_or(self.respawn), self.player.character());
+        self.player.invuln = INVULN_TICKS;
+        events.push(GameEvent::PlayerHurt);
+        let Vec2 { x, y } = self.player.center();
+        events.push(GameEvent::HelperJoined { x, y });
+        if self.player.character() == Character::Lola {
+            self.familiar = Some(Familiar::beside(&self.player, &self.level));
+        }
+    }
+
+    /// A hero can stand with their feet at `feet`: a floor may have broken since,
+    /// or a gate closed.
+    fn is_footing(&self, feet: Vec2) -> bool {
+        let body = Player::spawn(feet).aabb();
+        let (c0, c1) = body.tile_cols();
+        let (r0, r1) = body.tile_rows();
+        (c0..=c1).any(|col| self.level.supports(col, r1 + 1))
+            && !(r0..=r1).any(|row| (c0..=c1).any(|col| self.level.is_solid(col, row)))
     }
 
     fn kill(&mut self, cause: DeathCause, events: &mut Vec<GameEvent>) {

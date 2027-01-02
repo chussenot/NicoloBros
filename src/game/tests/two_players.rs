@@ -1,7 +1,8 @@
 //! Two players, a hero each (`openspec`: party, two players).
 
 use super::*;
-use crate::game::player::DEATH_TICKS;
+use crate::game::party::{Partner, TETHER_X};
+use crate::game::player::{DEATH_TICKS, INVULN_TICKS};
 use crate::game::replay::{first_difference, Recording};
 use crate::game::world::{MAX_HEARTS, START_LIVES};
 
@@ -55,10 +56,16 @@ fn steps(world: &mut World, input: Input, n: u32) -> Vec<GameEvent> {
 /// Puts the second player's hero at (`x`, `y`), in the air if `falling`.
 fn place(world: &mut World, x: f32, y: f32, falling: bool) {
     let hero = &mut world.partner.as_mut().unwrap().hero;
+    let stood = hero.stood;
     *hero = Player::spawn_as(Vec2::new(x, y), hero.character());
     if falling {
-        (hero.on_ground, hero.vel.y) = (false, 300.0);
+        (hero.on_ground, hero.stood, hero.vel.y) = (false, stood, 300.0);
     }
+}
+
+fn joined(events: &[GameEvent]) -> usize {
+    let is = |e: &&GameEvent| matches!(e, GameEvent::HelperJoined { .. });
+    events.iter().filter(is).count()
 }
 
 #[test]
@@ -182,6 +189,73 @@ const PIT: &str = "\
 ############.....#######################";
 
 #[test]
+fn a_fall_costs_a_heart_whoever_falls() {
+    for first_falls in [true, false] {
+        let mut world = two(PIT, Character::Nico);
+        steps(&mut world, NOTHING, 5);
+        let stands = Vec2::new(9.0 * TILE, FLOOR);
+        let mut falls = Player::spawn_as(Vec2::new(14.5 * TILE, FLOOR), Character::Nico);
+        falls.on_ground = false;
+        if first_falls {
+            place(&mut world, stands.x, stands.y, false);
+            world.player = falls;
+        } else {
+            world.player = Player::spawn(stands);
+            place(&mut world, 14.5 * TILE, FLOOR, true);
+        }
+        let mut events = Vec::new();
+        while joined(&events) == 0 {
+            events.extend(step(&mut world, NOTHING));
+        }
+        assert_eq!(world.hearts(), MAX_HEARTS - 1);
+        assert_eq!(world.lives(), START_LIVES);
+        for hero in [world.player(), world.partner().unwrap()] {
+            assert_eq!(hero.feet(), stands, "{first_falls}: {:?}", hero.character());
+        }
+        steps(&mut world, NOTHING, INVULN_TICKS);
+        assert_eq!(world.hearts(), MAX_HEARTS - 1, "once");
+    }
+}
+
+#[test]
+fn who_falls_comes_back_to_a_floor_that_is_still_there() {
+    // Both over the pit: each goes back to where the other last stood.
+    let mut world = two(PIT, Character::Nico);
+    world.hearts = 3;
+    steps(&mut world, NOTHING, 2);
+    let stood = world.player().feet();
+    world.player.body.x = 13.0 * TILE;
+    world.player.on_ground = false;
+    world.player.coyote = 0;
+    place(&mut world, 14.5 * TILE, FLOOR, true);
+    let mut events = Vec::new();
+    while joined(&events) == 0 {
+        events.extend(step(&mut world, NOTHING));
+    }
+    steps(&mut world, NOTHING, 120);
+    assert_eq!(world.hearts(), 1);
+    assert_eq!(world.lives(), START_LIVES);
+    assert_eq!(world.player().feet(), stood);
+    assert_eq!(world.partner().unwrap().feet(), stood);
+
+    // The other's last floor is gone: the checkpoint.
+    let mut world = two(PIT, Character::Nico);
+    world.player = Player::spawn(Vec2::new(14.5 * TILE, FLOOR));
+    world.player.on_ground = false;
+    world.player.vel.y = 300.0;
+    let start = world.respawn_point();
+    place(&mut world, 14.5 * TILE, FLOOR, true);
+    world.partner.as_mut().unwrap().hero.stood = Vec2::new(14.5 * TILE, FLOOR);
+    let mut events = Vec::new();
+    while joined(&events) == 0 {
+        events.extend(step(&mut world, NOTHING));
+    }
+    assert!([world.player(), world.partner().unwrap()]
+        .iter()
+        .any(|hero| hero.feet() == start));
+}
+
+#[test]
 fn the_last_heart_is_everybodys() {
     for first_hurt in [true, false] {
         let mut world = two(PIT, Character::Lola);
@@ -209,6 +283,47 @@ fn the_last_heart_is_everybodys() {
 }
 
 #[test]
+fn a_screen_apart_the_second_hero_comes_back_for_free() {
+    let mut world = two(FLAT, Character::Nico);
+    let feet = world.player().feet();
+    place(&mut world, feet.x + TETHER_X - 1.0, FLOOR, false);
+    assert_eq!(joined(&steps(&mut world, NOTHING, 30)), 0);
+    place(&mut world, feet.x + TETHER_X + 1.0, FLOOR, false);
+    assert_eq!(joined(&step(&mut world, NOTHING)), 1);
+    assert_eq!(world.partner().unwrap().feet(), feet);
+    assert_eq!(world.hearts(), MAX_HEARTS);
+
+    // In the air it waits for the landing.
+    place(&mut world, feet.x + TETHER_X + 1.0, FLOOR - 40.0, true);
+    assert_eq!(joined(&step(&mut world, NOTHING)), 0);
+    assert_eq!(joined(&steps(&mut world, NOTHING, 30)), 1);
+
+    // Up and down too, and with what is left of a hit.
+    let high = format!("{}\n==========", "..........\n".repeat(3).trim_end());
+    let map = format!(
+        "{high}\n{}P.........\n##########",
+        "..........\n".repeat(14)
+    );
+    let mut world = two(&map, Character::Nico);
+    place(&mut world, 5.0 * TILE, 3.0 * TILE, false);
+    world.partner.as_mut().unwrap().hero.invuln = 50;
+    assert_eq!(joined(&step(&mut world, NOTHING)), 1);
+    assert_eq!(world.partner.as_ref().unwrap().hero.invuln, 49);
+}
+
+#[test]
+fn a_fall_far_from_the_other_costs_the_same() {
+    // The first player stands more than the distance above the way out.
+    let rows = "............\n".repeat(15);
+    let map = format!("............\nP...........\n#####.......\n{rows}#####.......");
+    let mut world = two(&map, Character::Nico);
+    place(&mut world, 8.0 * TILE, 3.0 * TILE, true);
+    let events = steps(&mut world, NOTHING, 240);
+    assert_eq!(joined(&events), 1);
+    assert_eq!(world.hearts(), MAX_HEARTS - 1);
+}
+
+#[test]
 fn one_touch_costs_two_heroes_one_heart() {
     let map = FLAT.replace("....P..C......", "....P..C...w..");
     let mut world = two(&map, Character::Nico);
@@ -219,6 +334,67 @@ fn one_touch_costs_two_heroes_one_heart() {
     assert_eq!(world.hearts(), MAX_HEARTS - 1);
     steps(&mut world, NOTHING, 20);
     assert_eq!(world.hearts(), MAX_HEARTS - 1);
+}
+
+#[test]
+fn a_dash_ends_when_its_hero_is_taken_back_or_falls() {
+    let dash = second(Pad {
+        dash_pressed: true,
+        ..Pad::NONE
+    });
+    let ended = |events: &[GameEvent]| {
+        let is = |e: &GameEvent| matches!(e, GameEvent::DashEnded { .. });
+        events.iter().any(is)
+    };
+    let mut world = two(FLAT, Character::Nico);
+    let x = world.player().feet().x + TETHER_X - 2.0;
+    place(&mut world, x, FLOOR, false);
+    let events = steps(&mut world, dash, 3);
+    assert_eq!(joined(&events), 1);
+    assert!(ended(&events));
+
+    let mut world = two(PIT, Character::Nico);
+    // Across the pit, far from where the cat starts.
+    world.player = Player::spawn(Vec2::new(20.0 * TILE, FLOOR));
+    place(&mut world, 13.0 * TILE, 6.0 * TILE + 26.0, true);
+    let partner = world.partner.as_mut().unwrap();
+    partner.hero.coyote = 0;
+    step(&mut world, dash);
+    world.partner.as_mut().unwrap().hero.body.y = 6.0 * TILE + 1.0;
+    let events = step(&mut world, NOTHING);
+    assert_eq!(joined(&events), 1);
+    assert!(ended(&events));
+    let lola = world.partner().unwrap();
+    assert!(lola.is_invulnerable(), "a moment to look around");
+    let cat = world.familiar().unwrap().feet();
+    assert!((cat.x - lola.feet().x).abs() < 2.0 * TILE, "with her cat");
+}
+
+#[test]
+fn nobody_comes_back_into_a_closed_gate() {
+    let map = PIT.replace("....P..C.", "....P..CH");
+    let mut world = two(&map, Character::Nico);
+    world.player.stood = Vec2::new(8.5 * TILE, FLOOR);
+    world.player.on_ground = false;
+    world.player.body.y -= 60.0;
+    place(&mut world, 14.5 * TILE, 7.0 * TILE, true);
+    let start = world.respawn_point();
+    assert_eq!(joined(&step(&mut world, NOTHING)), 1);
+    assert_eq!(world.partner().unwrap().feet(), start);
+}
+
+#[test]
+fn a_fall_after_a_ride_goes_back_beside_the_other() {
+    let map = "P...........\n##..---.....\n............\n............";
+    let mut world = two(map, Character::Nico);
+    let stood = world.player().feet();
+    world.player.riding = Some(0);
+    world.player.body.x = 5.0 * TILE;
+    step(&mut world, NOTHING);
+    let joins = Partner::join(Character::Lola, true, &world.player);
+    world.partner = Some(joins);
+    steps(&mut world, NOTHING, 5);
+    assert_eq!(world.partner().unwrap().stood, stood);
 }
 
 #[test]
@@ -305,6 +481,19 @@ fn once_the_first_player_is_out_the_second_takes_nothing() {
 }
 
 #[test]
+fn a_plate_holds_the_distance_rule() {
+    let map = FLAT.replace("....P..C.", "_...P..CH");
+    let mut world = two(&map, Character::Nico);
+    world.player = Player::spawn(Vec2::new(0.5 * TILE, FLOOR));
+    place(&mut world, 30.0 * TILE, FLOOR, false);
+    assert_eq!(joined(&steps(&mut world, NOTHING, 60)), 0);
+    assert!(world.gates_open());
+    steps(&mut world, RIGHT, 30);
+    assert_eq!(world.partner().unwrap().character(), Character::Lola);
+    assert!(world.partner().unwrap().feet().x < 5.0 * TILE, "he left it");
+}
+
+#[test]
 fn a_boss_wakes_for_either_and_goes_for_the_nearest() {
     // The pit keeps the first player out of the arena.
     let map = PIT.replace(".............G", "K............G");
@@ -338,6 +527,7 @@ fn the_cat_obeys_whoever_plays_lola() {
     };
     for lead in Character::ALL {
         let mut world = two(&FLAT.replace("P..C.", "P.oC."), lead);
+        world.player.stood = world.player.feet();
         let others = match lead {
             Character::Nico => Input {
                 familiar_pressed: true,

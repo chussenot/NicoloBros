@@ -202,6 +202,8 @@ pub struct World {
     pub(crate) fate: Fate,
     /// What took the last life.
     fell_to: Option<Foe>,
+    /// What took the last heart, or life.
+    hit_by: Option<Foe>,
     /// This life under attack.
     life: Tally,
     /// What opponents know of the party. Nothing where they do not learn.
@@ -312,6 +314,7 @@ impl World {
             broken: Vec::new(),
             fate: Fate::new(&level, 0),
             fell_to: None,
+            hit_by: None,
             life: Tally::default(),
             habits: Habits::UNKNOWN,
             level,
@@ -334,6 +337,11 @@ impl World {
     /// What took the last life, if one was lost here.
     pub fn fell_to(&self) -> Option<Foe> {
         self.fell_to
+    }
+
+    /// What took the last heart or life, if one was lost here.
+    pub fn hit_by(&self) -> Option<Foe> {
+        self.hit_by
     }
 
     /// This life under attack, or the one just lost.
@@ -535,6 +543,7 @@ impl World {
             time_bonus,
             fate,
             fell_to,
+            hit_by,
             life,
             habits,
         } = self;
@@ -554,7 +563,7 @@ impl World {
         let clocks = (time_left_ticks, tick, platform_clock, status);
         write!(
             hasher,
-            "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}{fell_to:?}{life:?}{habits:?}"
+            "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}{fell_to:?}{hit_by:?}{life:?}{habits:?}"
         )
         .expect("a hasher takes everything");
         hasher.finish()
@@ -1295,6 +1304,7 @@ impl World {
         }
         if self.hearts > 1 {
             self.hearts -= 1;
+            self.hit_by = Some(foe);
             self.player.end_dash(events);
             self.player.hurt(source_x);
             // The hearts are everybody's: what hit one spares the other meanwhile, or
@@ -1318,6 +1328,7 @@ impl World {
         };
         let feet = Some(other.hero.stood).filter(|feet| self.is_footing(*feet));
         self.hearts -= 1;
+        self.hit_by = Some(Foe::Pit);
         self.stomp_chain = 0;
         self.player.end_dash(events);
         self.player = Player::spawn_as(feet.unwrap_or(self.respawn), self.player.character());
@@ -1346,6 +1357,7 @@ impl World {
             return;
         }
         self.fell_to = Some(foe);
+        self.hit_by = Some(foe);
         self.player.end_dash(events);
         self.player.die(match foe {
             Foe::Pit => DeathCause::Pit,

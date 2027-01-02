@@ -25,7 +25,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::game::{Begin, Game, Input, Pad, Setup};
+use crate::game::{Begin, Game, GameEvent, Input, Pad, Setup};
 
 /// The version of the format.
 const VERSION: u32 = 1;
@@ -264,22 +264,23 @@ pub struct Part {
 }
 
 impl Part {
-    /// Plays it again, showing `see` the game after each step. Returns the number of steps
+    /// Plays it again, showing `see` the game after each step, with the number of its frame
+    /// and what happened in it. Returns the number of steps
     /// at which the game was no longer the recorded one, if it came to that: it is then
     /// another commit, or a bug.
-    pub fn replay(&self, mut see: impl FnMut(&Game)) -> Option<u64> {
+    pub fn replay(&self, mut see: impl FnMut(usize, &Game, &[GameEvent])) -> Option<u64> {
         let mut game = self.header.setup.game();
         let mut hashes = self.hashes.iter().peekable();
         let mut parted = None;
-        for frame in &self.frames {
+        for (i, frame) in self.frames.iter().enumerate() {
             if let Some(begin) = frame.begin {
                 game.begin(begin);
             }
             for input in &frame.steps {
                 game.step(input);
-                see(&game);
+                let events = game.drain_events();
+                see(i, &game, &events);
             }
-            game.drain_events();
             while let Some((ticks, hash)) = hashes.next_if(|(ticks, _)| *ticks <= game.ticks()) {
                 let same = *ticks == game.ticks() && *hash == game.state_hash();
                 if !same && parted.is_none() {
@@ -325,6 +326,10 @@ impl Session {
                     lines.next_if(|(_, l)| *l == "go").ok_or_else(bad)?;
                     let header = toml::from_str(&toml)
                         .map_err(|err| format!("line {}: {}", i + 1, err.message()))?;
+                    let header: Header = header;
+                    if !header.setup.is_known() {
+                        return Err(format!("line {}: there is no such level", i + 1));
+                    }
                     session.parts.push(Part {
                         header,
                         frames: Vec::new(),
@@ -569,7 +574,7 @@ mod tests {
         assert!(part.closed);
         assert_eq!(part.hashes.len(), 4, "one a second, and the end");
         let mut last = 0;
-        assert_eq!(part.replay(|game| last = game.state_hash()), None);
+        assert_eq!(part.replay(|_, game, _| last = game.state_hash()), None);
         assert_eq!(last, game.state_hash());
     }
 
@@ -581,11 +586,11 @@ mod tests {
         play(&mut tape, &header, 200);
         let mut part = Session::load(&scratch.0).unwrap().parts.remove(0);
         part.frames[70].steps[0].right = false;
-        assert_eq!(part.replay(|_| ()), Some(240));
+        assert_eq!(part.replay(|_, _, _| ()), Some(240));
         // Cut short, the hashes left over have nothing to agree with.
         let mut part = Session::load(&scratch.0).unwrap().parts.remove(0);
         part.frames.truncate(100);
-        assert_eq!(part.replay(|_| ()), Some(240));
+        assert_eq!(part.replay(|_, _, _| ()), Some(240));
     }
 
     #[test]
@@ -716,5 +721,10 @@ mod tests {
             assert!(err.starts_with(line), "{text:?}: {err}");
         }
         assert_eq!(Session::parse(""), Ok(Session::default()));
+        // Of another version, say.
+        let scratch = Scratch::new("level");
+        let nowhere = header(Begin::Level(0, 99));
+        drop(Tape::open(&scratch.0, &nowhere).unwrap());
+        assert!(Session::load(&scratch.0).is_err());
     }
 }

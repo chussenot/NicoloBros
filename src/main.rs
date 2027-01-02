@@ -40,6 +40,18 @@ fn window_conf() -> Conf {
 fn main() {
     let mut options = match cli::parse(std::env::args().skip(1)) {
         Ok(Command::Run(options)) => options,
+        Ok(Command::Report(path)) => {
+            match playtest::report(&path) {
+                Ok(text) => {
+                    let _ = std::io::stdout().write_all(text.as_bytes());
+                }
+                Err(err) => {
+                    eprintln!("nicolo_bros: cannot read {}: {err}", path.display());
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
         Ok(Command::Help) => {
             // A closed pipe (`| head`) is not an error worth a panic.
             let _ = std::io::stdout().write_all(cli::USAGE.as_bytes());

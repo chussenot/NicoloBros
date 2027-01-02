@@ -83,7 +83,7 @@ impl Foe {
     }
 
     /// As in "you fell to ...".
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Foe::Beetle => "a beetle",
             Foe::Jelly => "a jelly",

@@ -166,3 +166,7 @@ not replay.
 
 Once a second, and when the window closes, the file holds `Game::state_hash`. The replay compares them and
 names the first that differs: another commit, or a bug. The format is described in `src/playtest/tape.rs`.
+
+`--report FILE` plays a session again and says what happened: `reader.rs` watches it, `report.rs` writes it
+down. A moment is written `2/480 (0:04)`: part 2, step 480 of its game. A place is a column and a row of the
+level's file, from 0. Something new in the game that a session should tell of goes into `reader.rs`.

@@ -275,6 +275,7 @@ impl Controls {
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
             back_pressed: self.pending.back,
+            shake_pressed: self.pending.shake,
             second,
             ..first.into()
         }

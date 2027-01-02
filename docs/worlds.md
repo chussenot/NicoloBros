@@ -175,7 +175,8 @@ is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
 `labs/NAME.txt` is a room to try one idea in: the same format, no map, no save.
 Add it to `LABS` in `src/game/lab.rs` and start it with `--lab NAME`. What the
 momentum room measures is in [movement-lab.md](research/movement-lab.md). The `duo`
-room needs both heroes: start it with `--both`.
+room needs both heroes: start it with `--both`. The `fate` room has three zones on its upper way and
+none below.
 
 Rules for a room with gates:
 

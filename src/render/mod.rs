@@ -22,6 +22,7 @@ pub mod camera;
 pub mod cli;
 pub mod debris;
 pub mod entities;
+pub mod fate;
 pub mod feel;
 pub mod font;
 pub mod hud;

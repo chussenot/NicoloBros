@@ -1,6 +1,8 @@
 //! Zones, and the chance behind them (`openspec`: chance, fate-zones).
 
+use super::reach::{can_reach, explore};
 use super::*;
+use crate::game::autopilot::Autopilot;
 use crate::game::enemy::EnemyKind;
 use crate::game::fate::{self, ZoneState, CLEARANCE, LOLA_SIGHT, NICO_SIGHT};
 use crate::game::level::LevelError;
@@ -643,4 +645,94 @@ fn the_campaign_plays_the_same_whatever_the_seed() {
         two.fate = one.fate.clone();
         assert_eq!(one.state_hash(), two.state_hash());
     }
+}
+
+/// `level` with its zones decided in every way they can be.
+pub(super) fn every_way(level: &Level) -> Vec<Level> {
+    let mut all = vec![level.clone()];
+    for (i, zone) in level.zones().iter().enumerate() {
+        let shares = zone.table().shares();
+        let fill = |level: &Level, tile| {
+            let mut level = level.clone();
+            level.fill_zone(i, tile);
+            level
+        };
+        let decide = |level: &Level| {
+            let ways = shares.iter().map(|(tile, _)| fill(level, *tile));
+            ways.collect::<Vec<_>>()
+        };
+        all = all.iter().flat_map(decide).collect();
+    }
+    all
+}
+
+#[test]
+fn the_lab_has_a_way_whatever_chance_decides_and_a_prize_for_a_few() {
+    let level = lab::find("fate").unwrap();
+    let ways = every_way(&level);
+    assert_eq!(ways.len(), 27);
+    for hero in Character::ALL {
+        let mut prizes = 0;
+        for way in &ways {
+            let graph = explore(way, hero, way.player_start());
+            let goal = way.goal_cell().unwrap();
+            assert!(graph.reached.contains(&goal), "{hero:?}");
+            let back = can_reach(&graph, goal);
+            let stuck: Vec<_> = graph.reached.difference(&back).collect();
+            assert!(stuck.is_empty(), "{hero:?}: dead ends {stuck:?}");
+            prizes += usize::from(graph.coins.len() == level.coin_cells().len());
+        }
+        assert!((1..27).contains(&prizes), "{hero:?}: {prizes}");
+    }
+}
+
+#[test]
+fn the_bot_finishes_the_fate_lab_without_a_shake_or_an_anchor() {
+    let level = Arc::new(lab::find("fate").unwrap());
+    for hero in Character::ALL {
+        for seed in 0..10 {
+            let world = World::enter(Arc::clone(&level), hero, Carry::default());
+            let (mut world, mut bot) = (world.with_seed(seed), Autopilot::default());
+            let mut events = Vec::new();
+            while world.status() == WorldStatus::Playing && world.time_left_secs() > 200 {
+                let input = Input {
+                    shake_pressed: false,
+                    slam_pressed: false,
+                    ..bot.input(&world)
+                };
+                world.step(&input, &mut events);
+            }
+            assert_eq!(world.exit(), Some(Exit::Goal), "{hero:?} {seed}");
+            let fixed =
+                |e: &GameEvent| matches!(e, GameEvent::Shaken | GameEvent::ZoneAnchored { .. });
+            assert!(!events.iter().any(fixed));
+        }
+    }
+}
+
+#[test]
+fn a_game_has_a_seed_and_each_level_entered_another() {
+    /// The zones of the lab, seen from afar, in a game with this seed, `entries` levels in.
+    fn zones(seed: u64, entries: usize) -> Vec<ZoneState> {
+        let mut game = Game::with_level(lab::find("fate").unwrap());
+        game.set_seed(seed);
+        let start = Input {
+            start_pressed: true,
+            ..Input::default()
+        };
+        game.step(&start);
+        for _ in 1..entries {
+            game.enter_level();
+        }
+        let world = game.world.as_mut().unwrap();
+        for column in [12, 24, 31] {
+            let feet = Vec2::new(column as f32 * TILE, 8.0 * TILE);
+            world.player = Player::spawn_as(feet, Character::Lola);
+            step(world);
+        }
+        world.fate().zones().to_vec()
+    }
+    assert_eq!(zones(7, 1), zones(7, 1));
+    assert!((8..20).any(|seed| zones(seed, 1) != zones(7, 1)));
+    assert!((2..8).any(|entries| zones(7, entries) != zones(7, 1)));
 }

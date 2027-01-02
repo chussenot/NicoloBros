@@ -239,6 +239,7 @@ shows `NO SOUND`.
 | `--record DIR` | With `--frames`: save every frame as a PNG, and the sound as `sound.wav`, in this folder. No sound card needed; `scripts/trailer.sh` makes a video of it. |
 | `--playtest NAME` | Record what you play, whole, in `docs/phase-8/sessions/NAME.session`. **G** marks a moment as good, **B** as bad. Launched again with the same name, the game adds to it. |
 | `--ask QUESTION` | With `--playtest`: ask this in the terminal about that session, instead of playing. Up to four times. |
+| `--report FILE` | Say what happened in a recorded session: times, losses and their causes, moves never used, marks, answers, slow frames. |
 | `--calm` | No shaking, flashing or bending of the picture (**F** in the game). |
 | `-h`, `--help` | Print the help. |
 

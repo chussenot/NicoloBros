@@ -960,7 +960,7 @@ mod tests {
         for part in &session.parts {
             let mut end = 0;
             assert!(part.closed && part.hashes.len() > 8);
-            assert_eq!(part.replay(|game| end = game.ticks()), None);
+            assert_eq!(part.replay(|_, game, _| end = game.ticks()), None);
             ends.push(end);
         }
         assert_eq!(session.parts[0].hashes.last(), Some(&(ends[0], last)));

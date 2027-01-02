@@ -5,11 +5,15 @@
 //! function of just that, a [`Part`] plays again into the same game, on any machine with the
 //! same commit.
 
+mod reader;
+pub mod report;
 pub mod tape;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub use reader::Moment;
+pub use report::report;
 pub use tape::{ask, Frame, Header, Mark, Part, Session, Tape, Window};
 
 /// The repository the game was built in.

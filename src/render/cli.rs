@@ -58,6 +58,8 @@ pub struct Options {
 #[allow(clippy::large_enum_variant)] // There is one, and it is not kept.
 pub enum Command {
     Run(Options),
+    /// `--report FILE`: say what happened in a recorded session.
+    Report(PathBuf),
     Help,
 }
 
@@ -160,6 +162,7 @@ OPTIONS:
     --playtest NAME      Record what you play in docs/phase-8/sessions/NAME.session
     --ask QUESTION       With --playtest: ask this in the terminal about that session,
                          instead of playing. Up to 4 times
+    --report FILE        Say what happened in a recorded session, and do nothing else
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -200,6 +203,13 @@ where
         };
         match flag.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
+            "--report" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|v| !v.is_empty())
+                    .ok_or(CliError::MissingValue("--report"))?;
+                return Ok(Command::Report(PathBuf::from(value)));
+            }
             "--mute" if inline.is_none() => options.mute = true,
             "--start" if inline.is_none() => options.start = true,
             "--autoplay" if inline.is_none() => options.autoplay = true,
@@ -569,6 +579,8 @@ mod tests {
             }))
         );
         assert_eq!(parse(args(&["--ask", "a?"])), Err(CliError::AskAboutWhat));
+        let report = parse(args(&["--report", "a.session"]));
+        assert_eq!(report, Ok(Command::Report("a.session".into())));
         let asked = |n| parse([args(&["--playtest=a"]), vec!["--ask=b?".into(); n]].concat());
         assert!(matches!(asked(4), Ok(Command::Run(o)) if o.ask.len() == 4));
         assert_eq!(asked(5), Err(CliError::TooManyQuestions));

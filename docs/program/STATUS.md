@@ -2,9 +2,9 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** 4, opponents that learn (`openspec/changes/phase-4-adaptive-boss`).
-- **Last result:** jellies and the beetle king learn habits in `--lab king`.
-- **Next bead:** `nb-sdg.3`, gate 4.
+- **Phase:** 5, fate runs (`openspec/changes/phase-5-fate-run`).
+- **Last result:** gate 4 passed.
+- **Next bead:** `nb-7ca.1`, the rooms of fate runs.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |
@@ -12,6 +12,7 @@ At most 40 lines. Rewritten, not appended to.
 | 1 | passed | `src/game/tests/labs.rs`, `replay.rs`, `dash.rs`, `reach.rs` |
 | 2 | passed | `src/game/tests/gates.rs` (the duo room needs both heroes), the bot on every level with each hero, `docs/research/search-cost.md` (suite: about 10 s, limit 5 min) |
 | 3 | passed | `src/game/tests/fate.rs`, `dice.rs`; `chance.rs` and `src/game/dice.rs` (100,000 and 50,000 draws against the odds shown); the bot crosses the fate lab without a bet, a shake or an anchor |
+| 4 | passed | `src/game/tests/adaptive.rs`: plans and hops differ against opposite players, each rush after a whole wind-up, 3 hits and a daze, a bot who cannot know wins 12 of 12; `habits.rs`: weights within bounds |
 
 ## Starting a session with an empty Beads database
 

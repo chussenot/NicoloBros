@@ -1,11 +1,11 @@
-# Spec Delta
+# hero-techniques Specification
 
 ## Purpose
 
 What each hero can do in the air beyond a jump, and the limits that keep levels
 in shape.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Wall rebound
 Lola SHALL be able to jump off a wall she touches in the air, or touched no more than
@@ -31,7 +31,8 @@ and once off a wall on her right until she stands on something, stomps, or takes
 
 ### Requirement: Nico's bounce
 Nico SHALL jump higher when a jump pressed in the buffer window, or on the tick after
-the landing, is taken on a heavy landing, and the gain SHALL NOT grow from one bounce to the next.
+the landing, is taken on a heavy landing, and the gain SHALL NOT grow from one bounce to
+the next.
 
 #### Scenario: Timed press
 - **WHEN** Nico lands from a full jump with a jump buffered

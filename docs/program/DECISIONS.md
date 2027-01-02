@@ -84,3 +84,29 @@ that would reverse it.
   instead of 223, and the excess is gone in 26 ticks on the ground. The bot still
   finishes every level with both heroes and the reach margins hold.
 - **Reversed if:** players overshoot platforms after a dash, or skip whole rooms.
+
+### GD-027. Gate 1 passes (2027-01-01)
+
+- **Question:** does phase 1 meet its gate?
+- **Evidence:** each line is a test that runs in CI.
+  - The dash ends above `RUN_SPEED` and decays without a jump: `src/game/tests/labs.rs`,
+    numbers in `docs/research/movement-lab.md`.
+  - A dash into a spring into a wall rebound replays with the same hash at every tick:
+    `src/game/tests/replay.rs`.
+  - The bot finishes the lab and every campaign level with each hero alone.
+  - The reach margins hold: `src/game/tests/reach.rs`.
+- **Choice:** phase 2 starts. Nobody has played the lab: fun is not proven.
+- **Reversed if:** a human player finds that chaining techniques does not pay.
+
+### GD-028. The contract of two heroes (2027-01-01)
+
+- **Question:** what does the world hold, and what may the second hero do (GD-003)?
+- **Options:** a list of players; one played hero and one optional partner.
+- **Choice:** a partner, swapped with the played hero on a switch. Hearts, lives and score
+  belong to the party. The helper cannot be hurt, collect or finish, and reappears
+  when stuck or left behind, unless told to wait. The cat belongs to Lola, played or
+  not. Playing alone stays the default.
+- **Evidence:** the camera, the sound, the effects and the bot all read one `player()`. A
+  swap leaves them right without a change; a list would touch every one of them. The cat
+  is the exception: it has to be told where Lola is.
+- **Reversed if:** a third hero is wanted.

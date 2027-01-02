@@ -9,9 +9,9 @@ Two playable characters. Code: `src/game/character.rs`.
 | In the air | bounce | wall rebound, dash |
 | Ability | none | dash, and a cat |
 
-**Lola** is Nico's sister: same box (22x30 px), same feel, a different palette
-(the art bead picks the colours). Her one trick is a short horizontal dash,
-which lets her cross a three-tile gap or shave a jump.
+**Lola** is Nico's sister: same box (22x30 px), same speeds and jumps on the ground, a
+different palette. They differ by what they can do with speed: she keeps it (a dash, a
+rebound off walls), he turns a heavy fall into height.
 
 ## Dash (Lola only)
 
@@ -67,7 +67,8 @@ A dash into a wall comes back as a dash's speed.
 
 Jump pressed just before a heavy landing (`BOUNCE_MIN_IMPACT` = 780 px/s, the fall from
 a full jump): a jump of 5.4 tiles instead of 4, 6 at a run. The height does not depend on the
-fall, so bounces chain without growing. Pressed later than the tick after the landing it is a plain jump.
+fall, so bounces chain without growing. Pressed later than the tick after the landing it
+is a plain jump.
 Emits `GameEvent::Bounced`, not `Jumped`.
 
 ## The cat (Lola only)

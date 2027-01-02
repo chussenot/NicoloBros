@@ -37,6 +37,12 @@ as far, once in the air, as jumping without one.
 | Running jump | 226 px | 223 px (7.0 tiles) | 143 px | 330 px/s | 330 px/s | 330 px/s | 0 ticks |
 | Dash | 96 px | 0 | 0 | 480 px/s | 410 px/s | 330 px/s | 26 ticks |
 | Jump out of a dash | 364 px | 265 px (8.3 tiles) | 143 px | 480 px/s | 451 px/s | 330 px/s | 71 ticks |
+| Spring | 319 px | 256 px (8.0 tiles) | 216 px | 330 px/s | 330 px/s | 330 px/s | 0 ticks |
+| Dash into a wall, rebound | 119 px | 158 px | 219 px | 480 px/s | 455 px/s | 330 px/s | 72 ticks |
+| Bounce (Nico) | 487 px | 258 px (8.1 tiles) | 189 px | 330 px/s | 330 px/s | 330 px/s | 0 ticks |
+
+The rebound ends left of where it began to turn round, so its ground covered is small;
+what it gives is height and the speed back. The bounce's ground covered counts the jump before it.
 
 The decay is the existing `OVERSPEED_DECEL` on the ground: 26 ticks, about twice the
 jump buffer, so there is time to use the speed but not to coast on it. In the air it

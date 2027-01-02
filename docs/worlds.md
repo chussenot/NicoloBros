@@ -60,6 +60,7 @@ rows; higher levels scroll.
 | `o` | coin |
 | `P` `C` `G` | start, checkpoint, goal (one `P`, one `G`, at least one `C`) |
 | `S` | secret exit, at most one; the map then needs a `:` path from the level |
+| `0`-`9` | the cells of a zone, decided during the run: see [Zones](#zones) |
 | `w` `h` `b` `s` | monsters, below |
 | `K` `V` `Z` | bosses, below; at most one. The goal stays shut until it is beaten |
 
@@ -88,6 +89,35 @@ Three stomps each. Each has one attack, and always shows it is coming for
 
 The arena is the flat floor around the boss: walls or ledges end it, and it must
 end within 16 tiles of the boss on each side (a test checks).
+
+### Zones
+
+A zone is air until a hero sees it. Then all its cells become one tile, drawn from its table.
+The table is a line under the map: the zone's digit, then tiles and weights.
+
+```
+..........1111......
+P.C..............G..
+######........######
+
+1: = 3, ~ 2, ^ 1
+```
+
+Three times in six this is a plank, twice springs, once spikes.
+
+- Tiles: `.` `#` `B` `=` `i` `^` `~`, each once. Weights: 1 to 1000, none under 1 % of the
+  total.
+- Lola sees a zone from 16 tiles, Nico from 10, and twice that below them: half a second or more
+  before they can touch it, running, dashing, falling or slamming (a test plays each).
+- A zone with a monster or the cat in it waits until they are out, and so does one within 4
+  tiles of a hero somebody plays: nothing appears under whoever has just jumped out of it. Keep zones
+  5 tiles away from the start and the checkpoints (`validate` checks).
+- A boss does not fight on a zone: its arena ends there.
+- Zones are drawn from the seed of the run (`docs/simulation.md`), and stay what they are after
+  a lost life.
+- No campaign level may have one. Whatever its zones become, a room must have a way through: test
+  it with many seeds. The bot plans on copies of the world, seed included, so it knows what a zone
+  will be and a player does not.
 
 ## Maps
 

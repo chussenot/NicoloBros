@@ -16,7 +16,7 @@
 //! The arena is the level floor around the spawn, up to the first wall or edge
 //! on each side. A boss sleeps until the player steps into it and never leaves.
 
-use super::level::{BossSpawn, Level, Tile, TILE};
+use super::level::{BossSpawn, Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Facing, Vec2};
 use super::TICK;
 
@@ -146,6 +146,8 @@ impl Boss {
                 && !matches!(level.tile(tx, y + 1), Tile::Cracked | Tile::Gate)
                 && !level.is_solid(tx, y)
                 && !level.is_solid(tx, y - 1)
+                // Nor one that may become anything.
+                && !(y - 1..=y + 1).any(|ty| level.in_zone(Cell::new(tx, ty)))
         };
         let reach = |dir: i32| {
             (1..=ARENA_REACH)

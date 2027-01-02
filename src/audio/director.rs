@@ -270,6 +270,10 @@ impl Director {
                 std::mem::swap(&mut self.combo, &mut self.other_combo);
                 self.second = acts;
             }
+            // A breath let go: a low, soft ring.
+            GameEvent::ZoneObserved { x, .. } => {
+                out.push(play(Cue::Coin, COIN_GAIN * 0.6, self.pan(x), 0.5, 0.0))
+            }
             // Iron on stone: lower going down.
             GameEvent::GateMoved { x, open, .. } => {
                 let pitch = if open { 0.8 } else { 0.5 };

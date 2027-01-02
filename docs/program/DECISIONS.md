@@ -161,3 +161,14 @@ that would reverse it.
 - **Evidence:** twice as many players fall twice as often, and the life is shared. 16 tiles
   leave each player about 5 tiles of view ahead in a 16:9 window.
 - **Reversed if:** playing together is too easy, or the jump back is felt as a punishment.
+
+### GD-033. Nothing is decided near a hero who could not step aside (2027-01-02)
+
+- **Question:** when does a zone that had to wait, because somebody was in it, resolve?
+- **Options:** as soon as it is empty; once every hero is some way off; when its cell is next
+  out of sight.
+- **Choice:** once every hero somebody plays is 4 tiles away from its cells. Zones stay 5 tiles
+  from the start and the checkpoints, or they would wait for ever.
+- **Evidence:** a review stomped the monster that held a zone, jumped, and landed on spikes that
+  had appeared 2 px under the hero, 0.27 s after they did.
+- **Reversed if:** players learn to hurry into zones to keep them from being decided.

@@ -9,7 +9,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use nicolo_bros::game::journey::Archive;
+use nicolo_bros::game::journey::{Archive, SAVE_VERSION};
 use nicolo_bros::game::Progress;
 
 /// `save.toml` in the folder this system keeps programs' data in. `None` when
@@ -33,10 +33,17 @@ fn path_from(var: impl Fn(&str) -> Option<PathBuf>, os: &str) -> Option<PathBuf>
 }
 
 /// Reads the save at `path`; a fresh [`Progress`] if there is none, or none
-/// that makes sense. `None` if what is there can be neither read nor moved
-/// out of the way: then it must not be written over.
+/// that makes sense. `None` if what is there is from a later game, or can be
+/// neither read nor moved out of the way: then it must not be written over.
 pub fn load(path: &Path) -> Option<Progress> {
     let why = match std::fs::read_to_string(path) {
+        Ok(text) if is_from_later(&text) => {
+            eprintln!(
+                "nicolo_bros: the save {} is from a later game; playing without saving",
+                path.display()
+            );
+            return None;
+        }
         Ok(text) => match toml::from_str(&text) {
             Ok(progress) => return Some(progress),
             Err(err) => err.message().to_owned(),
@@ -71,6 +78,18 @@ pub fn load(path: &Path) -> Option<Progress> {
             None
         }
     }
+}
+
+/// Whether its version is one this game does not know. The rest may well have a shape it
+/// cannot read.
+fn is_from_later(text: &str) -> bool {
+    let version = toml::from_str::<toml::Table>(text)
+        .ok()
+        .and_then(|table| table.get("version").cloned());
+    version.is_some_and(|version| {
+        let known = 0..=i64::from(SAVE_VERSION);
+        !version.as_integer().is_some_and(|v| known.contains(&v))
+    })
 }
 
 /// `save.toml.bad`, or `.bad2` and so on: never the name of an earlier one.
@@ -208,6 +227,63 @@ mod tests {
             let name = ["toml.bad", "toml.bad2", "toml.bad3"][i];
             assert_eq!(std::fs::read(path.with_extension(name)).unwrap(), broken);
         }
+    }
+
+    #[test]
+    fn a_save_from_a_later_game_is_left_alone() {
+        let folder = Folder::new("later");
+        let path = folder.save();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for text in [
+            "version = 2\nscore = 7\n",
+            "version = 2\nlives = \"infinite\"\n",
+            "version = \"2.1\"\n",
+            "version = 2.1\n",
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(load(&path), None, "{text}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            let files = std::fs::read_dir(path.parent().unwrap()).unwrap();
+            assert_eq!(files.count(), 1, "nothing set aside");
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_versions_loads_whole_and_gets_one() {
+        let folder = Folder::new("first");
+        let path = folder.save();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Written by the game as it was before fate runs, the second hero and versions.
+        let old = r#"lives = 7
+score = 48210
+coins = 63
+high_score = 91300
+character = "Lola"
+world = "2-caverns"
+place = "2"
+cleared = ["1-meadow/1", "1-meadow/2", "1-meadow/3", "2-caverns/1"]
+secrets = ["1-meadow/2"]
+"#;
+        std::fs::write(&path, old).unwrap();
+        let loaded = load(&path).unwrap();
+        let levels = ["1-meadow/1", "1-meadow/2", "1-meadow/3", "2-caverns/1"];
+        let expected = Progress {
+            lives: 7,
+            score: 48210,
+            coins: 63,
+            high_score: 91300,
+            character: Character::Lola,
+            world: "2-caverns".into(),
+            place: "2".into(),
+            cleared: levels.map(str::to_owned).into(),
+            secrets: ["1-meadow/2".to_owned()].into(),
+            ..Progress::default()
+        };
+        assert_eq!(loaded, expected);
+        store(&path, &loaded).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains(&format!("version = {SAVE_VERSION}\n")));
+        assert_eq!(load(&path), Some(expected));
     }
 
     #[test]

@@ -68,6 +68,8 @@ pub struct App {
     secs: f32,
     /// Keeps the progress in a file; `None` when this run must not.
     saver: Option<Saver>,
+    /// The save cannot be used, and is left alone.
+    unsaved: bool,
     /// The way the hero last walked on the map.
     map_facing_left: bool,
     /// The level, for the title screen's scrolling backdrop.
@@ -95,6 +97,7 @@ impl App {
         let saver = save
             .zip(loaded.clone())
             .map(|(path, loaded)| Saver::new(path.to_owned(), loaded));
+        let unsaved = save.is_some() && loaded.is_none();
         let progress = match loaded {
             // Past runs are no part of the campaign.
             Some(loaded) if options.new_game => Progress {
@@ -161,6 +164,7 @@ impl App {
             screen_secs: 0.0,
             secs: 0.0,
             saver,
+            unsaved,
             map_facing_left: false,
             title_level: Level::level1(),
         }
@@ -628,6 +632,7 @@ impl App {
             party: self.game.party(),
             under_way: self.game.journey().is_some_and(|j| !j.progress().is_new()),
             secs: self.secs,
+            unsaved: self.unsaved,
             archive: self.game.journey().map(|j| j.progress().archive.clone()),
         };
         screens::draw_title(&gfx.font, &gfx.sprites, &info, screen_w, screen_h);
@@ -879,6 +884,34 @@ mod tests {
         );
         let archive = kept.archive.clone();
         assert_eq!(kept, Progress { archive, ..old });
+    }
+
+    #[test]
+    fn a_save_from_a_later_game_is_neither_played_nor_written() {
+        let path = std::env::temp_dir().join(format!("nicolo-later-{}.toml", std::process::id()));
+        let app = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let mut app = App::new(&Options {
+                mute: true,
+                save: Some(path.clone()),
+                ..Options::default()
+            });
+            idle(&mut app, 30);
+            let enter = Pressed {
+                start: true,
+                ..Pressed::default()
+            };
+            press(&mut app, enter);
+            idle(&mut app, 30);
+            assert_eq!(app.game.screen(), Screen::Map);
+            (app.unsaved, std::fs::read_to_string(&path).unwrap())
+        };
+        let later = "version = 2\nlives = 9\n";
+        assert_eq!(app(later), (true, later.to_owned()));
+        let (unsaved, written) = app("lives = 9\n");
+        std::fs::remove_file(&path).unwrap();
+        assert!(!unsaved);
+        assert!(written.contains("version = 1\n") && written.contains("lives = 9\n"));
     }
 
     #[test]

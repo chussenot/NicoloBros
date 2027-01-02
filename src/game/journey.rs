@@ -43,11 +43,17 @@ impl Archive {
     }
 }
 
+/// The version of the saves this game writes, and the last it can read. It goes up when
+/// what a save says changes meaning, not when a field is added.
+pub const SAVE_VERSION: u32 = 1;
+
 /// What the save file keeps. Levels are named by [`LevelDef::key`], so adding
 /// or reordering worlds does not invalidate a save.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
+    /// Saves from before there were versions lack it, and mean the same as the first.
+    pub version: u32,
     pub lives: u32,
     pub score: u32,
     pub coins: u32,
@@ -73,6 +79,7 @@ impl Default for Progress {
     fn default() -> Self {
         let carry = Carry::default();
         Self {
+            version: SAVE_VERSION,
             lives: carry.lives,
             score: carry.score,
             coins: carry.coins,

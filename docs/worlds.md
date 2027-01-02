@@ -252,5 +252,8 @@ named by folder and id (`1-meadow/2`), so renaming a world folder forgets the
 progress in it; adding levels or worlds does not. A file that makes no sense is
 renamed `save.toml.bad` (or `.bad2`...) and the game starts afresh.
 
+The file has a `version`. One without it is from before there were any, and loads. One from a later
+game is neither read nor written over: the title screen says so, and nothing is kept.
+
 `--save PATH` uses another file and `--new-game` starts the campaign over. Games with
 `--start`, `--level`, `--lab`, `--autoplay` or `--frames` leave the usual save alone.

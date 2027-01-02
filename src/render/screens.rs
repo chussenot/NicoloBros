@@ -22,6 +22,8 @@ pub struct TitleInfo {
     pub secs: f32,
     /// Past fate runs, where there is a save for them.
     pub archive: Option<Archive>,
+    /// The save cannot be used: nothing will be kept.
+    pub unsaved: bool,
 }
 
 /// How far a counter shows `total`, `secs` into a `duration`-second tally.
@@ -174,6 +176,10 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     }
 
     let small = (2.0 * u).round().max(1.0);
+    if info.unsaved {
+        let note = "THE SAVE IS FROM A LATER GAME, OR CANNOT BE READ: NOTHING WILL BE KEPT";
+        centred(font, note, cx, 12.0 * u, small, palette::TEXT_WARN);
+    }
     if let Some(archive) = &info.archive {
         centred(
             font,

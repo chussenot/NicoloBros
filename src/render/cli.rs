@@ -47,6 +47,8 @@ pub struct Options {
     pub both: bool,
     /// Both heroes, a player each.
     pub two_players: bool,
+    /// `--playtest NAME`: record what is played in the session of this name.
+    pub playtest: Option<String>,
 }
 
 /// What to do.
@@ -70,6 +72,7 @@ pub enum CliError {
     BadCharacter(String),
     BadLevel(String),
     BadLab(String),
+    BadSession(String),
 }
 
 impl std::fmt::Display for CliError {
@@ -94,6 +97,10 @@ impl std::fmt::Display for CliError {
                 let known: Vec<_> = lab::names().collect();
                 write!(f, "--lab wants one of {}, not {value:?}", known.join(", "))
             }
+            CliError::BadSession(value) => write!(
+                f,
+                "--playtest wants a name of letters, digits and dashes, not {value:?}"
+            ),
             CliError::RunStartsElsewhere => write!(
                 f,
                 "--run and --daily do not go with --start, --level, --lab or --map"
@@ -138,6 +145,7 @@ OPTIONS:
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
     --both               The other hero comes along
     --two-players        Both heroes, a player each on one keyboard
+    --playtest NAME      Record what you play in docs/phase-8/sessions/NAME.session
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -222,6 +230,16 @@ where
                     .into_iter()
                     .find(|c| c.name().eq_ignore_ascii_case(&value));
                 options.character = Some(found.ok_or(CliError::BadCharacter(value))?);
+            }
+            "--playtest" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--playtest"))?;
+                let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+                if value.is_empty() || !value.chars().all(plain) {
+                    return Err(CliError::BadSession(value));
+                }
+                options.playtest = Some(value);
             }
             "--both" if inline.is_none() => options.both = true,
             "--two-players" if inline.is_none() => options.two_players = true,
@@ -520,6 +538,19 @@ mod tests {
             parse(args(&["--lab", "momentum"])),
             Ok(Command::Run(Options {
                 lab: Some("momentum".into()),
+                ..Options::default()
+            }))
+        );
+        for name in ["", "../up", "a b"] {
+            assert_eq!(
+                parse(args(&["--playtest", name])),
+                Err(CliError::BadSession(name.into()))
+            );
+        }
+        assert_eq!(
+            parse(args(&["--playtest=1-movement"])),
+            Ok(Command::Run(Options {
+                playtest: Some("1-movement".into()),
                 ..Options::default()
             }))
         );

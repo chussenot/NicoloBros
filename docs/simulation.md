@@ -154,3 +154,15 @@ tick; `first_difference` names the first tick where two runs part. The hash
 covers every field of `World` but the level itself, which a recording fixes. What a
 step changes in it, broken blocks and gates, has fields of its own: compare runs of the same level. A new field does not compile until someone
 decides how it is hashed.
+
+## Sessions
+
+`src/playtest/`. `--playtest NAME` writes what somebody plays to `docs/phase-8/sessions/NAME.session`, one
+part for each launch of the game: how it started, then for each frame its length and the `Input` of every
+step. `src/game/setup.rs` has everything a `Game` depends on before its first step; `App` starts its game
+from a `Setup` and so does `Part::replay`. What starts a run from the title screen outside `Game::step` is
+written too. A new way to change the game between two steps has to go through there, or its sessions do
+not replay.
+
+Once a second, and when the window closes, the file holds `Game::state_hash`. The replay compares them and
+names the first that differs: another commit, or a bug. The format is described in `src/playtest/tape.rs`.

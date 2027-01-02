@@ -9,12 +9,14 @@ use std::io::Write;
 use std::path::Path;
 
 use macroquad::prelude::{
-    get_frame_time, get_screen_data, next_frame, screen_height, screen_width, Conf,
+    get_frame_time, get_screen_data, is_quit_requested, next_frame, prevent_quit, screen_height,
+    screen_width, Conf,
 };
 
 mod render;
 
 use nicolo_bros::game::Campaign;
+use nicolo_bros::playtest;
 
 use render::app::App;
 use render::cli::{self, Command, Options};
@@ -74,6 +76,16 @@ fn main() {
 async fn run(options: Options) {
     let gfx = Graphics::load();
     let mut app = App::new(&options);
+    if let Some(name) = &options.playtest {
+        let path = playtest::path_of(name);
+        // Somebody is about to play for it: no record, no game.
+        if let Err(err) = app.record_session(&path) {
+            eprintln!("nicolo_bros: cannot record in {}: {err}", path.display());
+            std::process::exit(1);
+        }
+        // So that closing the window ends the loop below, and the recording with it.
+        prevent_quit();
+    }
     let mut frames: u64 = 0;
     let mut recorder = options.record.as_deref().and_then(|dir| {
         Recorder::new(dir)
@@ -106,11 +118,12 @@ async fn run(options: Options) {
             }
             break;
         }
-        if app.wants_quit() {
+        if app.wants_quit() || is_quit_requested() {
             break;
         }
         next_frame().await;
     }
+    app.close_session();
 }
 
 /// Creates (or truncates) the file, to find out early whether it can be.

@@ -67,7 +67,8 @@ stomp an enemy to bounce higher. A jump still works for a moment after you walk
 off a ledge, and a jump pressed just before landing happens when you land.
 
 Lola jumps off walls: once on each side before she lands. Nico, pressing jump just
-as he comes down from a full jump, bounces higher.
+as he comes down from a full jump, bounces higher; Down in the air slams him to the
+ground, through cracked blocks.
 
 Hedgehogs cannot be stomped: jump over them, or send Lola's cat. Ice is
 slippery: turn early.
@@ -80,7 +81,8 @@ Progress and the best score are saved on the map and at the end of each level.
 Pick on the title screen with Left / Right (or A / D), then press Enter.
 
 - **Nico**, the default: the original hero.
-- **Lola**: Nico's sister, a recolour that walks, runs and jumps identically.
+- **Lola**: Nico's sister, a recolour that walks, runs and jumps identically,
+  and steers better in the air.
   Her extra is a **dash** on **C**: 0.2 s at 480 px/s (three tiles) in the
   way she faces, flat even in the air, then a 0.5 s cooldown. A wall or a hit
   ends it early. Nico ignores C.
@@ -106,6 +108,7 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Jump (hold for higher) | Space, Z, W or Up |
 | Run (hold) | Left or right Shift, or X |
 | Dash (Lola only) | C |
+| Slam, in the air (Nico only) | Down or S |
 | Send the cat (Lola only) | V |
 | Choose character (title) | Left / Right arrows, or A / D |
 | Start / confirm | Enter (or keypad Enter) |

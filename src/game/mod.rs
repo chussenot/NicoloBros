@@ -121,6 +121,8 @@ pub struct Input {
     pub dash_pressed: bool,
     /// The cat was called this step (ignored by characters without one).
     pub familiar_pressed: bool,
+    /// Down went down this step: Nico's slam, in the air.
+    pub slam_pressed: bool,
     /// Up and down held: on the map only.
     pub up: bool,
     pub down: bool,

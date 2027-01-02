@@ -12,6 +12,7 @@ mod momentum;
 mod platforms;
 mod reach;
 mod replay;
+mod slam;
 mod springs;
 mod techniques;
 mod worlds;
@@ -34,6 +35,7 @@ fn press_pause() -> Input {
 
 const RIGHT: Input = Input {
     dash_pressed: false,
+    slam_pressed: false,
     familiar_pressed: false,
     left: false,
     right: true,

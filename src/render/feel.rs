@@ -170,6 +170,8 @@ impl Feel {
                     self.kick(5.0);
                     self.wave(x, y, 0.3, 90.0, 5.0);
                 }
+                GameEvent::SlamStarted { .. } => self.kick(5.0),
+                GameEvent::BlockBroken { .. } => self.freeze(0.03),
                 GameEvent::Sprung { x, y } => {
                     self.kick(6.0);
                     self.wave(x, y, 0.3, 90.0, 5.0);

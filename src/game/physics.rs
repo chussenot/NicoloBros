@@ -128,7 +128,7 @@ impl Aabb {
 }
 
 /// Which sides of a body were stopped by something solid during a move.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Collisions {
     pub left: bool,
     pub right: bool,
@@ -136,6 +136,8 @@ pub struct Collisions {
     pub up: bool,
     /// Landed on a floor or a one-way platform.
     pub down: bool,
+    /// The body's left edge as it landed: it may have slid on since.
+    pub down_x: Option<f32>,
 }
 
 /// The tile index containing world coordinate `v` (either axis).
@@ -171,6 +173,7 @@ pub fn move_body(level: &Level, body: &mut Aabb, vel: &mut Vec2, dt: f32) -> Col
         if sy != 0.0 && !hit.up && !hit.down && step_y(level, body, sy) {
             if sy > 0.0 {
                 hit.down = true;
+                hit.down_x = Some(body.x);
             } else {
                 hit.up = true;
             }

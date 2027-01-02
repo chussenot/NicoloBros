@@ -110,3 +110,17 @@ that would reverse it.
   swap leaves them right without a change; a list would touch every one of them. The cat
   is the exception: it has to be told where Lola is.
 - **Reversed if:** a third hero is wanted.
+
+### GD-029. Lola steers better in the air; blocks come back (2027-01-01)
+
+- **Question:** how far do the heroes differ in movement (GD-004), and does a broken
+  block stay broken?
+- **Options:** different speeds and jumps; only the air; nothing. Blocks gone for good;
+  blocks back after a lost life.
+- **Choice:** only acceleration in the air: 1400 and 2600 px/s² for Lola, against 1000 and
+  1800. Blocks come back with every life. The test that held both heroes identical in the
+  air now holds them identical on the ground and in height.
+- **Evidence:** with equal speeds and heights, every jump the campaign asks for is one both
+  can make: the reach margins, now checked for each hero, hold in all levels. A
+  broken floor that stays broken can leave a respawn with no way on.
+- **Reversed if:** players as Nico find the campaign unfair to him.

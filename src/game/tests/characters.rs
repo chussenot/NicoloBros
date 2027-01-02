@@ -31,6 +31,7 @@ const DASH_KEY: Input = Input {
 };
 const NONE: Input = Input {
     dash_pressed: false,
+    slam_pressed: false,
     familiar_pressed: false,
     up: false,
     down: false,
@@ -164,7 +165,7 @@ fn nico_ignores_the_dash_key_and_keeps_his_movement() {
 }
 
 #[test]
-fn lola_walks_runs_and_jumps_exactly_like_nico() {
+fn lola_walks_runs_and_jumps_like_nico_and_steers_better_in_the_air() {
     let trace = |who| {
         let mut game = started(FLAT, who);
         (0..420)
@@ -176,11 +177,20 @@ fn lola_walks_runs_and_jumps_exactly_like_nico() {
                     jump_pressed: t == 300,
                     ..NONE
                 });
-                game.world().unwrap().player().aabb().x
+                let body = game.world().unwrap().player().aabb();
+                (body.x, body.y)
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(trace(Character::Lola), trace(Character::Nico));
+    let (lola, nico) = (trace(Character::Lola), trace(Character::Nico));
+    // On the ground, and straight up, to the tick she steers in the air.
+    assert_eq!(lola[..331], nico[..331]);
+    let heights = |run: &[(f32, f32)]| run.iter().map(|p| p.1).collect::<Vec<_>>();
+    assert_eq!(heights(&lola), heights(&nico), "jumps are as high");
+    assert!(
+        lola[419].0 > nico[419].0,
+        "and she gets going sooner up there"
+    );
 }
 
 #[test]

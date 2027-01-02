@@ -11,8 +11,8 @@
 use std::collections::VecDeque;
 
 use nicolo_bros::game::{
-    BossKind, Character, EnemyKind, EnemyState, GameEvent, Level, PlayerAnim, Tile, World, TICK,
-    TILE,
+    BossKind, Cell, Character, EnemyKind, EnemyState, GameEvent, Level, PlayerAnim, Tile, World,
+    TICK, TILE,
 };
 use rapier2d::prelude::*;
 
@@ -123,6 +123,8 @@ pub struct Debris {
     clock: FixedStep,
     /// Oldest first.
     bodies: VecDeque<Body>,
+    /// The cracked blocks: solid only while they are whole.
+    blocks: Vec<(Cell, ColliderHandle)>,
     /// Pieces below this (px) are gone.
     floor: f32,
     /// Counts pieces thrown, to vary them without randomness.
@@ -138,6 +140,7 @@ impl Debris {
             physics,
             clock: FixedStep::new(TICK),
             bodies: VecDeque::new(),
+            blocks: Vec::new(),
             floor: 0.0,
             thrown: 0,
         }
@@ -157,17 +160,27 @@ impl Debris {
                     continue;
                 };
                 let start = tx;
-                while tx < level.width() && self::thickness(level.tile(tx, ty)) == Some(thickness) {
+                // A cracked block is a box of its own: it may have to go.
+                let cracked = |tx| level.tile(tx, ty) == Tile::Cracked;
+                tx += 1;
+                while tx < level.width()
+                    && !cracked(start)
+                    && !cracked(tx)
+                    && self::thickness(level.tile(tx, ty)) == Some(thickness)
+                {
                     tx += 1;
                 }
                 let width = (tx - start) as f32 * TILE;
                 let (x, y) = (start as f32 * TILE, ty as f32 * TILE);
-                self.physics.insert_collider(
+                let collider = self.physics.insert_collider(
                     cuboid(width, thickness)
                         .translation(metres(x + width * 0.5, y + thickness * 0.5))
                         .friction(0.8),
                     None,
                 );
+                if cracked(start) {
+                    self.blocks.push((Cell::new(start, ty), collider));
+                }
             }
         }
     }
@@ -201,15 +214,20 @@ impl Debris {
                         self.throw(Kind::Coin, x + vx * 0.05, y, vx, -220.0);
                     }
                 }
+                GameEvent::BlockBroken { x, y } => self.blast(x, y, 84.0, 300.0),
                 GameEvent::PlayerDied => self.drop_scarf(world),
                 _ => {}
             }
         }
     }
 
-    /// Lola's dash and the cat's pounce push what lies around, every frame
-    /// they last.
+    /// Follows the world, every frame: blocks that broke or came back, and the push
+    /// of Lola's dash and the cat's pounce while they last.
     pub fn stir(&mut self, world: &World) {
+        for (cell, collider) in &self.blocks {
+            let whole = world.level().tile(cell.x, cell.y) == Tile::Cracked;
+            self.physics.colliders[*collider].set_enabled(whole);
+        }
         let player = world.player();
         if player.anim() == PlayerAnim::Dash {
             let (c, v) = (player.center(), player.velocity());
@@ -438,7 +456,7 @@ impl Debris {
 /// How thick the solid top of `tile` is in px; `None` if pieces pass.
 fn thickness(tile: Tile) -> Option<f32> {
     match tile {
-        Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring => Some(TILE),
+        Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked => Some(TILE),
         Tile::OneWay => Some(PLANK),
         Tile::Air | Tile::Spikes | Tile::Hidden => None,
     }

@@ -51,6 +51,7 @@ rows; higher levels scroll.
 | `#` `B` `=` | ground, brick, one-way plank |
 | `i` | ice: solid, and slippery |
 | `~` | spring: solid; throws up whoever touches its top, about 7 tiles, with their speed along the ground kept. Not a landing: a chain of stomps goes on |
+| `X` | cracked block: solid, until Nico slams down on it. Back after a lost life. Lola cannot break it, so no campaign level may need it |
 | `-` `\|` | moving platform: a run of `-` glides along its row, a run of `\|` up and down, through air, at most five tiles each way, at 120 px/s. One-way like a plank. It starts where it is drawn, right or down, after every lost life too |
 | `%` | false wall: looks solid, is not; turns transparent with the player in it |
 | `^` | spikes |

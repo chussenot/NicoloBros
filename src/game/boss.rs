@@ -16,7 +16,7 @@
 //! The arena is the level floor around the spawn, up to the first wall or edge
 //! on each side. A boss sleeps until the player steps into it and never leaves.
 
-use super::level::{BossSpawn, Level, TILE};
+use super::level::{BossSpawn, Level, Tile, TILE};
 use super::physics::{Aabb, Facing, Vec2};
 use super::TICK;
 
@@ -141,7 +141,11 @@ impl Boss {
         let (w, h) = spawn.kind.size();
         let (x, y) = (spawn.cell.x, spawn.cell.y);
         let open = |tx: i32| {
-            level.supports(tx, y + 1) && !level.is_solid(tx, y) && !level.is_solid(tx, y - 1)
+            // A floor that can break is no floor to fight on.
+            level.supports(tx, y + 1)
+                && level.tile(tx, y + 1) != Tile::Cracked
+                && !level.is_solid(tx, y)
+                && !level.is_solid(tx, y - 1)
         };
         let reach = |dir: i32| {
             (1..=ARENA_REACH)
@@ -438,6 +442,14 @@ mod tests {
         assert!(boss.update(INSIDE), "wakes once");
         assert!(!boss.update(INSIDE));
         assert!(boss.is_fighting());
+    }
+
+    #[test]
+    fn a_cracked_floor_ends_the_arena() {
+        let map = "............\n............\n.P...K......\n########XX##";
+        let level = Level::parse(map).unwrap();
+        let boss = Boss::spawn(level.boss_spawn().unwrap(), &level);
+        assert_eq!(boss.arena(), (0.0, 8.0 * TILE));
     }
 
     #[test]

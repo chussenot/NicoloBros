@@ -10,7 +10,7 @@ use super::familiar::Familiar;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Vec2};
 use super::platform::Platform;
-use super::player::{DeathCause, Player};
+use super::player::{under_feet, DeathCause, Player};
 use super::{Input, TICK};
 use crate::events::GameEvent;
 
@@ -160,7 +160,10 @@ pub enum WorldStatus {
 /// One play session in one level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
+    /// Shared by every clone until one of them breaks a block.
     level: Arc<Level>,
+    /// The cracked blocks gone from `level` in this life, in the order they broke.
+    broken: Vec<Cell>,
     pub(crate) player: Player,
     pub(crate) enemies: Vec<Enemy>,
     pub(crate) boss: Option<Boss>,
@@ -260,6 +263,7 @@ impl World {
             stomp_chain: 0,
             status: WorldStatus::Playing,
             time_bonus: 0,
+            broken: Vec::new(),
             level,
         }
     }
@@ -373,6 +377,11 @@ impl World {
             .map(move |p| (p, p.position(at)))
     }
 
+    /// How many cracked blocks are broken.
+    pub fn blocks_broken(&self) -> usize {
+        self.broken.len()
+    }
+
     pub fn status(&self) -> WorldStatus {
         self.status
     }
@@ -389,8 +398,9 @@ impl World {
         use std::fmt::Write;
         // Every field by name: a new one does not compile until it is here.
         let World {
-            // Shared by every clone, and never changed by a step.
+            // What a step changes in it is in `broken`.
             level: _,
+            broken,
             player,
             enemies,
             boss,
@@ -414,7 +424,7 @@ impl World {
         } = self;
         let mut hasher = super::replay::Hasher::new();
         let actors = (player, enemies, boss, familiar);
-        let places = (coins, checkpoints, goal, secret, exit, respawn);
+        let places = (broken, coins, checkpoints, goal, secret, exit, respawn);
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
         let clocks = (time_left_ticks, tick, platform_clock, status);
         write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}")
@@ -458,6 +468,7 @@ impl World {
         self.player
             .update(&self.level, self.platform_clock, input, events);
         self.platform_clock += 1;
+        self.break_blocks(events);
         if self.player.on_ground() {
             self.stomp_chain = 0;
         }
@@ -478,6 +489,21 @@ impl World {
         self.touch_boss(input, events);
         if self.player.aabb().top() > self.level.height_px() {
             self.kill(DeathCause::Pit, events);
+        }
+    }
+
+    /// Breaks the cracked blocks a slam came down on.
+    fn break_blocks(&mut self, events: &mut Vec<GameEvent>) {
+        let Some(at) = self.player.slam_hit else {
+            return;
+        };
+        for cell in under_feet(at) {
+            if self.level.tile(cell.x, cell.y) == Tile::Cracked {
+                Arc::make_mut(&mut self.level).break_block(cell);
+                self.broken.push(cell);
+                let Vec2 { x, y } = cell.center();
+                events.push(GameEvent::BlockBroken { x, y });
+            }
         }
     }
 
@@ -701,6 +727,9 @@ impl World {
     fn respawn(&mut self) {
         self.player = Player::spawn_as(self.respawn, self.player.character());
         self.platform_clock = 0;
+        for cell in std::mem::take(&mut self.broken) {
+            Arc::make_mut(&mut self.level).restore_block(cell);
+        }
         self.hearts = MAX_HEARTS;
         self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));
@@ -760,6 +789,7 @@ mod tests {
         down: false,
         back_pressed: false,
         dash_pressed: false,
+        slam_pressed: false,
         familiar_pressed: false,
     };
 

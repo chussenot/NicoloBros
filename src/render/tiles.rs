@@ -99,6 +99,7 @@ fn draw_tile(level: &Level, view: &View, sprites: &Sprites, tx: i32, ty: i32, al
         }
         Tile::Ice => &sprites.ice,
         Tile::Spring => &sprites.spring,
+        Tile::Cracked => &sprites.cracked,
         Tile::OneWay => &set.one_way,
         Tile::Spikes => &sprites.spikes,
     };

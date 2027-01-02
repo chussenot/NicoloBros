@@ -3,8 +3,8 @@
 
 use super::TICK;
 
-/// Who the player is. Both walk, run and jump identically; Lola dashes and
-/// rebounds off walls, Nico bounces.
+/// Who the player is. Both walk, run and jump identically; Lola dashes,
+/// rebounds off walls and steers better in the air, Nico bounces and slams.
 #[derive(
     serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash,
 )]
@@ -47,6 +47,13 @@ pub const BOUNCE_MIN_IMPACT: f32 = 780.0;
 /// Upward speed of a jump taken on a heavy landing, before the running bonus:
 /// one tile more than a jump. It does not grow with the fall.
 pub const BOUNCE_SPEED: f32 = 850.0;
+/// Nico: downward speed of a slam, faster than any fall.
+pub const SLAM_SPEED: f32 = 1100.0;
+
+/// Lola: speeding up and reversing in the air. Nico's are
+/// [`super::player::AIR_ACCEL`] and [`super::player::AIR_TURN_ACCEL`].
+pub const LOLA_AIR_ACCEL: f32 = 1400.0;
+pub const LOLA_AIR_TURN_ACCEL: f32 = 2600.0;
 
 #[cfg(test)]
 mod tests {

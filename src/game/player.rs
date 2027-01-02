@@ -6,9 +6,9 @@
 
 use super::character::{
     Character, BOUNCE_MIN_IMPACT, BOUNCE_SPEED, DASH_COOLDOWN_TICKS, DASH_SPEED, DASH_TICKS,
-    REBOUND_SPEED, REBOUND_TICKS,
+    LOLA_AIR_ACCEL, LOLA_AIR_TURN_ACCEL, REBOUND_SPEED, REBOUND_TICKS, SLAM_SPEED,
 };
-use super::level::{Level, Tile};
+use super::level::{Cell, Level, Tile};
 use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
 use super::{Input, TICK};
 use crate::events::GameEvent;
@@ -155,6 +155,10 @@ pub struct Player {
     pub(crate) rebounded: [bool; 2],
     /// Nico landed hard on the last step: a jump taken now is a bounce.
     pub(crate) heavy_landing: bool,
+    /// Nico is slamming down.
+    pub(crate) slamming: bool,
+    /// Where the slam came down on something on this step.
+    pub(crate) slam_hit: Option<Aabb>,
 }
 
 /// A wall touched in the air.
@@ -198,6 +202,8 @@ impl Player {
             wall: None,
             rebounded: [false; 2],
             heavy_landing: false,
+            slamming: false,
+            slam_hit: None,
         }
     }
 
@@ -232,6 +238,11 @@ impl Player {
     /// Standing on something this step.
     pub fn on_ground(&self) -> bool {
         self.on_ground
+    }
+
+    /// Slamming down (Nico only).
+    pub fn is_slamming(&self) -> bool {
+        self.slamming
     }
 
     /// Standing on a moving platform.
@@ -333,6 +344,7 @@ impl Player {
             self.update_dead();
             return;
         }
+        self.slam_hit = None;
         self.prev_bottom = self.body.bottom();
         self.ride(level, clock);
         self.invuln = self.invuln.saturating_sub(1);
@@ -395,6 +407,8 @@ impl Player {
             let accel = match (self.on_ground, reversing) {
                 (true, false) => GROUND_ACCEL * grip,
                 (true, true) => TURN_ACCEL * brake,
+                (false, false) if self.character == Character::Lola => LOLA_AIR_ACCEL,
+                (false, true) if self.character == Character::Lola => LOLA_AIR_TURN_ACCEL,
                 (false, false) => AIR_ACCEL,
                 (false, true) => AIR_TURN_ACCEL,
             };
@@ -441,6 +455,20 @@ impl Player {
 
         self.heavy_landing = false;
 
+        // Slam (Nico): straight down, whatever he was doing in the air.
+        if input.slam_pressed
+            && self.character == Character::Nico
+            && !self.on_ground
+            && !stunned
+            && !self.slamming
+        {
+            self.slamming = true;
+            self.jump_rising = false;
+            self.coyote = 0;
+            let c = self.body.center();
+            events.push(GameEvent::SlamStarted { x: c.x, y: c.y });
+        }
+
         // Variable height: releasing jump while rising cuts the rise short.
         if self.jump_rising && !dashing {
             if self.vel.y >= 0.0 {
@@ -463,6 +491,8 @@ impl Player {
             } else {
                 0.0
             }
+        } else if self.slamming {
+            SLAM_SPEED
         } else {
             (self.vel.y + gravity * TICK).min(MAX_FALL_SPEED)
         };
@@ -486,6 +516,21 @@ impl Player {
             } else {
                 self.dash_left -= 1;
             }
+        }
+        if self.slamming && self.on_ground {
+            // At a run he slides a little on: what he met first is what he hit.
+            let at = Aabb {
+                x: hit.down_x.unwrap_or(self.body.x),
+                ..self.body
+            };
+            self.slam_hit = Some(at);
+            if self.riding.is_none() && breaks_through(level, at) {
+                // The world takes the blocks away: nothing stopped him.
+                self.on_ground = false;
+                self.vel.y = SLAM_SPEED;
+                return;
+            }
+            self.slamming = false;
         }
         if self.on_ground && on_spring(level, self.body) {
             self.spring(events);
@@ -674,6 +719,7 @@ impl Player {
         // A press meant for the bounce is not one for a wall nearby.
         self.jump_buffer = 0;
         self.jump_rising = false;
+        self.slamming = false;
         self.rebounded = [false; 2];
     }
 
@@ -691,6 +737,7 @@ impl Player {
         self.coyote = 0;
         self.jump_buffer = 0;
         self.jump_rising = false;
+        self.slamming = false;
         // The knockback is the whole of the speed.
         self.riding = None;
         self.invuln = INVULN_TICKS;
@@ -703,6 +750,7 @@ impl Player {
         self.invuln = 0;
         self.stun = 0;
         self.jump_rising = false;
+        self.slamming = false;
         self.skidding = false;
     }
 }
@@ -716,6 +764,22 @@ fn on_ice(level: &Level, body: Aabb) -> bool {
         return middle == Tile::Ice;
     }
     at(body.left()) == Tile::Ice || at(body.right()) == Tile::Ice
+}
+
+/// The cells right under a standing `body`.
+pub(crate) fn under_feet(body: Aabb) -> impl Iterator<Item = Cell> {
+    let (c0, c1) = body.tile_cols();
+    let row = tile_coord(body.bottom() + 1.0);
+    (c0..=c1).map(move |col| Cell::new(col, row))
+}
+
+/// Cracked blocks, and nothing else, hold `body` up.
+fn breaks_through(level: &Level, body: Aabb) -> bool {
+    let mut holding = under_feet(body)
+        .map(|c| level.tile(c.x, c.y))
+        .filter(|tile| tile.supports())
+        .peekable();
+    holding.peek().is_some() && holding.all(|tile| tile == Tile::Cracked)
 }
 
 /// Some part of `body` is inside a solid tile.
@@ -743,7 +807,7 @@ fn approach(v: f32, target: f32, step: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::level::{Cell, TILE};
+    use crate::game::level::TILE;
 
     const FLAT: &str = "\
 ........................

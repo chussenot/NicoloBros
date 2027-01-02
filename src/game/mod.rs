@@ -72,6 +72,7 @@ pub mod dice;
 pub mod enemy;
 pub mod familiar;
 pub mod fate;
+pub mod habits;
 pub mod journey;
 pub mod lab;
 pub mod level;

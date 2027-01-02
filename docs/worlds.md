@@ -31,6 +31,7 @@ theme = "meadow"          # meadow, cave or glacier
 name = "First Steps"
 enemy_speed = 0.8         # 1 when left out; from 0.1 to 5
 time = 300                # seconds; 300 when left out
+adaptive = true           # jellies learn the party's habits; false when left out
 
 [levels.star]             # star.txt, and `*` on the map
 name = "Cloud Garden"
@@ -192,7 +193,7 @@ jump there. No room may need a bet.
 Add it to `LABS` in `src/game/lab.rs` and start it with `--lab NAME`. What the
 momentum room measures is in [movement-lab.md](research/movement-lab.md). The `duo`
 room needs both heroes: start it with `--both`. The `fate` room has Dice, three zones on its
-upper way and none below.
+upper way and none below. In the `king` room, opponents learn the party's habits.
 
 Rules for a room with gates:
 

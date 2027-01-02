@@ -17,12 +17,16 @@ Half a dozen attacks met otherwise SHALL change what opponents expect.
 
 ### Requirement: Opponents know only what they saw
 Habits SHALL be noted at the end of a step, and only of heroes within sight of an opponent who is
-attacking. Opponents of a level SHALL share what they saw. A choice SHALL use the habits of the
+attacking. A hop SHALL count on its way down only, when whoever answers it has. Opponents of a level SHALL share what they saw. A choice SHALL use the habits of the
 steps before, never the input of the step it is made in.
 
 #### Scenario: Nobody is near
 - **WHEN** a hero jumps and dashes with no attack within sight
 - **THEN** the habits do not change
+
+#### Scenario: Time to react
+- **WHEN** a player jumps over each hop 0.3 s after it starts
+- **THEN** opponents expect them in the air
 
 #### Scenario: The key pressed now
 - **WHEN** two copies of a fight differ only in the keys pressed on the step a choice is made

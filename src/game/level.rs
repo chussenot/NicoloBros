@@ -182,6 +182,8 @@ pub struct Rules {
     /// Multiplies how fast enemies walk and fly.
     pub enemy_speed: f32,
     pub theme: Theme,
+    /// Opponents choose their moves, and learn the party's habits. Off in the campaign.
+    pub adaptive: bool,
 }
 
 impl Default for Rules {
@@ -190,6 +192,7 @@ impl Default for Rules {
             time_secs: super::world::TIME_LIMIT_SECS,
             enemy_speed: 1.0,
             theme: Theme::default(),
+            adaptive: false,
         }
     }
 }

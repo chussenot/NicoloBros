@@ -110,8 +110,9 @@ OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the first level instead of the title
     --level W-L          Begin in this level: 1-2, 3-star... (implies --start)
-    --lab NAME           Begin in a room outside the campaign: momentum, duo, fate
-    --seed N             The same chance every time (fate lab)
+    --lab NAME           Begin in a room outside the campaign: momentum, duo, fate,
+                         king
+    --seed N             The same chance every time (fate and king labs)
     --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
     --new-game           Forget the save and start over

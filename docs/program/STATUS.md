@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 4, opponents that learn (`openspec/changes/phase-4-adaptive-boss`).
-- **Last result:** gate 3 passed. Dice offers three bets in `--lab fate`.
-- **Next bead:** `nb-sdg.1`, habits, and jellies that use them.
+- **Last result:** gate 3 passed. Jellies learn habits in `--lab king`.
+- **Next bead:** `nb-sdg.2`, the beetle king charges, feints or holds.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

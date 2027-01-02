@@ -17,6 +17,7 @@
 //! [`ACTIVATION_RANGE`], so encounters play out the same however long the
 //! player took to get there.
 
+use super::habits::Hop;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
 use super::TICK;
@@ -51,6 +52,11 @@ pub const HOPPER_CROUCH_TICKS: u32 = 54;
 pub const HOPPER_REST_TICKS: u32 = 72;
 pub const HOPPER_HOP_SPEED: f32 = 640.0;
 pub const HOPPER_HOP_VX: f32 = 130.0;
+/// The hops of a hopper that learns: low and far, or high and short.
+pub const HOPPER_LONG_SPEED: f32 = 540.0;
+pub const HOPPER_LONG_VX: f32 = 220.0;
+pub const HOPPER_HIGH_SPEED: f32 = 780.0;
+pub const HOPPER_HIGH_VX: f32 = 60.0;
 
 pub const ENEMY_GRAVITY: f32 = 2400.0;
 pub const ENEMY_MAX_FALL: f32 = 900.0;
@@ -118,6 +124,8 @@ pub struct Enemy {
     pub(crate) prev_body: Aabb,
     /// Where it was placed (feet).
     home: Vec2,
+    /// A hopper's next hop.
+    pub(crate) hop: Hop,
 }
 
 impl Enemy {
@@ -136,6 +144,7 @@ impl Enemy {
             on_ground: true,
             prev_body: body,
             home: cell.floor(),
+            hop: Hop::default(),
         }
     }
 
@@ -182,6 +191,24 @@ impl Enemy {
     /// Can hurt the player, or be stomped: anything but squashed.
     pub fn is_harmful(&self) -> bool {
         !matches!(self.state, EnemyState::Squashed { .. })
+    }
+
+    /// A hopper's telegraph starts on this step: the time to choose its hop.
+    pub(crate) fn is_choosing(&self) -> bool {
+        self.state
+            == EnemyState::Crouching {
+                ticks: HOPPER_CROUCH_TICKS,
+            }
+    }
+
+    /// The hop a hopper is crouching for, or in.
+    pub fn hop(&self) -> Hop {
+        self.hop
+    }
+
+    /// Coming down from a hop: whoever was going to answer it has.
+    pub(crate) fn is_landing(&self) -> bool {
+        self.state == EnemyState::Hopping && self.vel.y > 0.0
     }
 
     /// During a hopper's telegraph, how far through it is, 0 to 1 (1 = about
@@ -329,7 +356,12 @@ impl Enemy {
                     self.state = EnemyState::Crouching { ticks: ticks - 1 };
                 } else {
                     self.state = EnemyState::Hopping;
-                    self.vel = Vec2::new(self.facing.sign() * HOPPER_HOP_VX, -HOPPER_HOP_SPEED);
+                    let (along, up) = match self.hop {
+                        Hop::Pounce => (HOPPER_HOP_VX, HOPPER_HOP_SPEED),
+                        Hop::Long => (HOPPER_LONG_VX, HOPPER_LONG_SPEED),
+                        Hop::High => (HOPPER_HIGH_VX, HOPPER_HIGH_SPEED),
+                    };
+                    self.vel = Vec2::new(self.facing.sign() * along, -up);
                     self.on_ground = false;
                 }
             }

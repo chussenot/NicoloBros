@@ -35,6 +35,8 @@ pub struct Progress {
     pub character: Character,
     /// The other hero comes along. Saves from before there were two lack it.
     pub both: bool,
+    /// A second player plays the other hero.
+    pub two_players: bool,
     /// The world (its folder) and the place on its map: `"start"`, `"exit"`
     /// or a level id.
     pub world: String,
@@ -55,6 +57,7 @@ impl Default for Progress {
             high_score: 0,
             character: Character::default(),
             both: false,
+            two_players: false,
             world: String::new(),
             place: String::new(),
             cleared: BTreeSet::new(),
@@ -74,12 +77,13 @@ impl Progress {
         Party {
             lead: self.character,
             both: self.both,
-            two_players: false,
+            two_players: self.two_players,
         }
     }
 
     pub(crate) fn set_party(&mut self, party: Party) {
         (self.character, self.both) = (party.lead, party.both);
+        self.two_players = party.two_players;
     }
 
     pub fn carry(&self) -> Carry {

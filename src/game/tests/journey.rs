@@ -315,3 +315,46 @@ fn the_last_boss_ends_the_story_once() {
     }
     assert_eq!(finales, [true, false]);
 }
+
+#[test]
+fn down_goes_round_the_ways_to_play_and_up_goes_back() {
+    let mut game = Game::campaign(Arc::new(Campaign::shipped()), Progress::default());
+    let (up, down) = (
+        Input {
+            up: true,
+            ..Input::default()
+        },
+        Input {
+            down: true,
+            ..Input::default()
+        },
+    );
+    let lead = Character::Nico;
+    let ways = [
+        (down, Party::both(lead)),
+        (down, Party::two_players(lead)),
+        (down, Party::alone(lead)),
+        (up, Party::two_players(lead)),
+        (up, Party::both(lead)),
+        (up, Party::alone(lead)),
+    ];
+    for (key, party) in ways {
+        game.step(&key);
+        game.step(&Input::default());
+        assert_eq!(game.party(), party);
+    }
+}
+
+#[test]
+fn the_save_keeps_who_plays() {
+    let campaign = Arc::new(Campaign::shipped());
+    let mut game = Game::campaign(Arc::clone(&campaign), Progress::default());
+    let party = Party::two_players(Character::Lola);
+    game.set_party(party);
+    game.step(&Input {
+        start_pressed: true,
+        ..Input::default()
+    });
+    let saved = game.journey().unwrap().progress().clone();
+    assert_eq!(Game::campaign(campaign, saved).party(), party);
+}

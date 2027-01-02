@@ -37,6 +37,8 @@ pub struct Options {
     pub character: Option<Character>,
     /// `--both`: the other hero comes along.
     pub both: bool,
+    /// Both heroes, a player each.
+    pub two_players: bool,
 }
 
 /// What to do.
@@ -112,6 +114,7 @@ OPTIONS:
     --calm               No shaking, flashing or bending of the picture
     --character NAME     Play as nico (default) or lola (Lola dashes, has a cat)
     --both               The other hero comes along
+    --two-players        Both heroes, a player each on one keyboard
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -129,6 +132,9 @@ CONTROLS:
     Esc or P             Pause           E                 Other hero: wait, or come
     M                    Mute
     - and =              Volume down / up F                 Calmer effects
+
+    Two players: the first has A D W S, left Shift, C and V; the second the arrows,
+    right Shift, right Ctrl or . (dash) and / or , (cat).
 ";
 
 /// Parses the arguments after the program name.
@@ -191,6 +197,7 @@ where
                 options.character = Some(found.ok_or(CliError::BadCharacter(value))?);
             }
             "--both" if inline.is_none() => options.both = true,
+            "--two-players" if inline.is_none() => options.two_players = true,
             "--frames" => {
                 let value = inline
                     .or_else(|| args.next())
@@ -478,5 +485,14 @@ mod tests {
         let text = CliError::ScreenshotNeedsFrames.to_string();
         assert!(text.contains("--frames"));
         assert!(USAGE.contains("--screenshot"));
+    }
+
+    #[test]
+    fn two_players_is_a_plain_flag() {
+        let expected = Options {
+            two_players: true,
+            ..Options::default()
+        };
+        assert_eq!(parse(args(&["--two-players"])), Ok(Command::Run(expected)));
     }
 }

@@ -159,6 +159,7 @@ mod tests {
             score: 1234,
             character: Character::Lola,
             both: true,
+            two_players: true,
             world: "2-caverns".into(),
             place: "star".into(),
             cleared: ["1-meadow/1".to_owned(), "1-meadow/2".to_owned()].into(),

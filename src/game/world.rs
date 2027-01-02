@@ -304,6 +304,12 @@ impl World {
         partner.map(|p| &p.hero)
     }
 
+    /// The heroes somebody plays, the first player's first.
+    pub fn played(&self) -> impl Iterator<Item = &Player> {
+        let second = self.partner().filter(|_| self.has_two_players());
+        std::iter::once(&self.player).chain(second)
+    }
+
     /// A second player plays the other hero.
     pub fn has_two_players(&self) -> bool {
         self.partner.as_ref().is_some_and(|p| p.played)
@@ -829,7 +835,7 @@ impl World {
     }
 
     /// The plate Nico stands on, the first from the left: Lola is too light for one.
-    pub(crate) fn plate_under(&self, hero: &Player) -> Option<Cell> {
+    pub fn plate_under(&self, hero: &Player) -> Option<Cell> {
         if hero.character() != Character::Nico || !hero.on_ground() || hero.is_dead() {
             return None;
         }

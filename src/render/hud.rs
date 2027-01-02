@@ -248,7 +248,7 @@ pub fn draw(
 
     // The other hero: the key, dim while a switch would be refused. Left out of a
     // narrow window.
-    if let Some(partner) = world.partner() {
+    if let Some(partner) = world.partner().filter(|_| !world.has_two_players()) {
         let small = (2.0 * u).round().max(1.0);
         let name = partner.character().name().to_uppercase();
         let waits = if world.partner_waits() { " WAITS" } else { "" };

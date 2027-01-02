@@ -178,13 +178,10 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
         84.0 * u,
         faded([12, 14, 34, 255], 0.55),
     );
-    let lines = [
-        "ARROWS OR A D: MOVE    SPACE Z W UP: JUMP    SHIFT OR X: RUN",
-        "ESC OR P: PAUSE    M: MUTE    - =: VOLUME    ESC: QUIT",
-    ];
+    let lines = key_lines(info.party);
     let mut y = h - 70.0 * u;
     for line in lines {
-        centred(font, line, cx, y, small, palette::TEXT_DIM);
+        centred(font, &line, cx, y, small, palette::TEXT_DIM);
         y += 22.0 * u;
     }
     if info.high_score > 0 {
@@ -194,12 +191,43 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     }
 }
 
+/// The keys, at the bottom.
+fn key_lines(party: Party) -> [String; 2] {
+    if !party.two_players {
+        return [
+            "ARROWS OR A D: MOVE    SPACE Z W UP: JUMP    SHIFT OR X: RUN".into(),
+            "ESC OR P: PAUSE    M: MUTE    - =: VOLUME    ESC: QUIT".into(),
+        ];
+    }
+    let line = |hero: Character, moves: &str, run: &str, slam: &str, dash: &str, cat: &str| {
+        let own = match hero {
+            Character::Nico => format!("{slam}: SLAM IN A JUMP"),
+            Character::Lola => format!("{dash}: DASH    {cat}: CAT"),
+        };
+        let name = hero.name().to_uppercase();
+        format!("{name}    {moves}: MOVE, JUMP    {run}: RUN    {own}")
+    };
+    [
+        line(party.lead, "A D W", "LEFT SHIFT", "S", "C", "V"),
+        line(
+            party.lead.other(),
+            "ARROWS",
+            "RIGHT SHIFT",
+            "DOWN",
+            "RIGHT CTRL",
+            "/",
+        ),
+    ]
+}
+
 /// Who was picked, how to change it, and the keys that come with it.
 fn pick_line(party: Party) -> String {
     let lead = party.lead.name().to_uppercase();
     let other = party.lead.other().name().to_uppercase();
-    if party.both {
-        format!("< {lead} + {other} >  DOWN: {lead} ALONE    Q: SWITCH    E: WAIT THERE")
+    if party.two_players {
+        format!("< {lead}: LETTERS + {other}: ARROWS >    DOWN: {lead} ALONE")
+    } else if party.both {
+        format!("< {lead} + {other} >  DOWN: 2 PLAYERS    Q: SWITCH    E: WAIT THERE")
     } else {
         let keys = match party.lead {
             Character::Nico => "DOWN IN A JUMP: SLAM",

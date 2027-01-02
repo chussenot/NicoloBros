@@ -55,6 +55,9 @@ pub struct Pressed {
     pub volume_down: bool,
     /// `=` (the `+` key).
     pub volume_up: bool,
+    /// What each player presses if two share the keyboard, keys held included. Read at
+    /// every frame: whether it is shared may change between two steps of one.
+    pub pads: [Pad; 2],
 }
 
 const LEFT: [KeyCode; 2] = [KeyCode::Left, KeyCode::A];
@@ -73,16 +76,31 @@ const PAUSE: [KeyCode; 2] = [KeyCode::Escape, KeyCode::P];
 const VOLUME_DOWN: [KeyCode; 2] = [KeyCode::Minus, KeyCode::KpSubtract];
 const VOLUME_UP: [KeyCode; 2] = [KeyCode::Equal, KeyCode::KpAdd];
 
-fn any_down(keys: &[KeyCode]) -> bool {
-    keys.iter().any(|key| is_key_down(*key))
-}
-
-fn any_pressed(keys: &[KeyCode]) -> bool {
-    keys.iter().any(|key| is_key_pressed(*key))
-}
+/// The second player's keys: the right half of the keyboard. In the order of a [`Pad`]:
+/// left, right, jump, run, dash, cat, slam.
+const SECOND: [&[KeyCode]; 7] = [
+    &[KeyCode::Left],
+    &[KeyCode::Right],
+    &[KeyCode::Up],
+    &[KeyCode::RightShift],
+    &[KeyCode::RightControl, KeyCode::Period],
+    &[KeyCode::Slash, KeyCode::Comma],
+    &[KeyCode::Down],
+];
+/// The first player's, in the same order. Those of [`SECOND`] among them are theirs only
+/// when they play alone.
+const FIRST: [&[KeyCode]; 7] = [&LEFT, &RIGHT, &JUMP, &RUN, &DASH, &FAMILIAR, &DOWN];
 
 /// Reads the keyboard for this frame.
 pub fn read_keys() -> (Held, Pressed) {
+    read(is_key_down, is_key_pressed)
+}
+
+/// Reads a keyboard: `down` says whether a key is down, `hit` whether it went down in
+/// this frame.
+fn read(down: impl Fn(KeyCode) -> bool, hit: impl Fn(KeyCode) -> bool) -> (Held, Pressed) {
+    let any_down = |keys: &[KeyCode]| keys.iter().any(|key| down(*key));
+    let any_hit = |keys: &[KeyCode]| keys.iter().any(|key| hit(*key));
     let held = Held {
         left: any_down(&LEFT),
         right: any_down(&RIGHT),
@@ -91,22 +109,40 @@ pub fn read_keys() -> (Held, Pressed) {
         up: any_down(&UP),
         down: any_down(&DOWN),
     };
+    let own = |keys: &[KeyCode]| -> Vec<KeyCode> {
+        let others = |key: &KeyCode| SECOND.iter().any(|keys| keys.contains(key));
+        keys.iter().copied().filter(|key| !others(key)).collect()
+    };
+    let pad = |keys: [Vec<KeyCode>; 7]| {
+        let [left, right, jump, run, dash, cat, slam] = keys;
+        Pad {
+            left: any_down(&left),
+            right: any_down(&right),
+            jump: any_down(&jump),
+            jump_pressed: any_hit(&jump),
+            run: any_down(&run),
+            dash_pressed: any_hit(&dash),
+            familiar_pressed: any_hit(&cat),
+            slam_pressed: any_hit(&slam),
+        }
+    };
     let pressed = Pressed {
-        jump: any_pressed(&JUMP),
-        dash: any_pressed(&DASH),
-        slam: any_pressed(&DOWN),
-        switch: any_pressed(&SWITCH),
-        wait: any_pressed(&WAIT),
-        familiar: any_pressed(&FAMILIAR),
-        start: any_pressed(&START),
-        confirm: any_pressed(&CONFIRM),
-        leave: is_key_pressed(KeyCode::Backspace),
-        pause: any_pressed(&PAUSE),
-        escape: is_key_pressed(KeyCode::Escape),
-        mute: is_key_pressed(KeyCode::M),
-        calm: is_key_pressed(KeyCode::F),
-        volume_down: any_pressed(&VOLUME_DOWN),
-        volume_up: any_pressed(&VOLUME_UP),
+        jump: any_hit(&JUMP),
+        dash: any_hit(&DASH),
+        slam: any_hit(&DOWN),
+        switch: any_hit(&SWITCH),
+        wait: any_hit(&WAIT),
+        familiar: any_hit(&FAMILIAR),
+        start: any_hit(&START),
+        confirm: any_hit(&CONFIRM),
+        leave: hit(KeyCode::Backspace),
+        pause: any_hit(&PAUSE),
+        escape: hit(KeyCode::Escape),
+        mute: hit(KeyCode::M),
+        calm: hit(KeyCode::F),
+        volume_down: any_hit(&VOLUME_DOWN),
+        volume_up: any_hit(&VOLUME_UP),
+        pads: [pad(FIRST.map(own)), pad(SECOND.map(<[KeyCode]>::to_vec))],
     };
     (held, pressed)
 }
@@ -123,6 +159,8 @@ struct Pending {
     start: bool,
     pause: bool,
     back: bool,
+    /// Edges only.
+    pads: [Pad; 2],
     /// Enter on the game-over screen means "play again": after the step
     /// that goes back to the map (or the title), press start once more.
     retry: bool,
@@ -132,6 +170,8 @@ struct Pending {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Controls {
     held: Held,
+    /// Each player's keys of the last frame.
+    pads: [Pad; 2],
     pending: Pending,
     quit: bool,
 }
@@ -153,6 +193,13 @@ impl Controls {
     /// - game over: Enter plays again at once, Esc returns to the map.
     pub fn frame(&mut self, screen: Screen, held: Held, pressed: Pressed) {
         self.held = held;
+        self.pads = pressed.pads;
+        for (waiting, pad) in self.pending.pads.iter_mut().zip(pressed.pads) {
+            waiting.jump_pressed |= pad.jump_pressed;
+            waiting.dash_pressed |= pad.dash_pressed;
+            waiting.slam_pressed |= pad.slam_pressed;
+            waiting.familiar_pressed |= pad.familiar_pressed;
+        }
         self.pending.jump |= pressed.jump;
         self.pending.dash |= pressed.dash;
         self.pending.slam |= pressed.slam;
@@ -202,6 +249,27 @@ impl Controls {
             down: self.held.down,
             back_pressed: self.pending.back,
             second: Pad::NONE,
+        }
+    }
+
+    /// The input for the next step of two players who share the keyboard.
+    pub fn input_of_two(&self) -> Input {
+        let [first, second] = [0, 1].map(|i| {
+            let edges = self.pending.pads[i];
+            Pad {
+                jump_pressed: edges.jump_pressed,
+                dash_pressed: edges.dash_pressed,
+                slam_pressed: edges.slam_pressed,
+                familiar_pressed: edges.familiar_pressed,
+                ..self.pads[i]
+            }
+        });
+        Input {
+            start_pressed: self.pending.start,
+            pause_pressed: self.pending.pause,
+            back_pressed: self.pending.back,
+            second,
+            ..first.into()
         }
     }
 
@@ -405,5 +473,102 @@ mod tests {
         assert!(c.input().switch_pressed && c.input().wait_pressed);
         c.stepped(Screen::Playing, Screen::Playing);
         assert!(!c.input().switch_pressed && !c.input().wait_pressed);
+    }
+
+    #[test]
+    fn each_players_edges_reach_one_step() {
+        let mut c = Controls::new();
+        let all = Pad {
+            left: true,
+            jump: true,
+            jump_pressed: true,
+            dash_pressed: true,
+            slam_pressed: true,
+            familiar_pressed: true,
+            ..Pad::NONE
+        };
+        for pads in [[all, Pad::NONE], [Pad::NONE, all]] {
+            let pressed = Pressed {
+                pads,
+                ..Pressed::default()
+            };
+            c.frame(Screen::Playing, Held::default(), pressed);
+            // A frame that ran no step loses nothing.
+            let held = pads.map(|pad| Pad {
+                left: pad.left,
+                jump: pad.jump,
+                ..Pad::NONE
+            });
+            let pressed = Pressed {
+                pads: held,
+                ..Pressed::default()
+            };
+            c.frame(Screen::Playing, Held::default(), pressed);
+            let one = Input {
+                second: pads[1],
+                ..pads[0].into()
+            };
+            assert_eq!(c.input_of_two(), one);
+            c.stepped(Screen::Playing, Screen::Playing);
+            let one = Input {
+                second: held[1],
+                ..held[0].into()
+            };
+            assert_eq!(c.input_of_two(), one);
+        }
+    }
+
+    /// What each player's pad says with only `key` down, and just gone down.
+    fn pads(key: KeyCode) -> [Pad; 2] {
+        read(|k| k == key, |k| k == key).1.pads
+    }
+
+    #[test]
+    fn two_players_share_no_key_and_each_can_do_everything() {
+        for (keys, player) in [(FIRST, 0), (SECOND, 1)] {
+            for (i, keys) in keys.into_iter().enumerate() {
+                let does = |pad: Pad| {
+                    [
+                        pad.left,
+                        pad.right,
+                        pad.jump && pad.jump_pressed,
+                        pad.run,
+                        pad.dash_pressed,
+                        pad.familiar_pressed,
+                        pad.slam_pressed,
+                    ]
+                };
+                let mut only = [false; 7];
+                only[i] = true;
+                let theirs = |key: &&KeyCode| does(pads(**key)[player]) == only;
+                let count = keys.iter().filter(theirs).count();
+                assert!(count > 0, "player {player} cannot do {i}");
+                if player == 1 {
+                    assert_eq!(count, keys.len());
+                }
+                for key in keys {
+                    let [one, two] = pads(*key);
+                    let both = one != Pad::NONE && two != Pad::NONE;
+                    assert!(!both, "{key:?} is both players'");
+                }
+            }
+        }
+        // Nor one of the frontend's own.
+        let own: [&[KeyCode]; 4] = [&START, &PAUSE, &VOLUME_DOWN, &VOLUME_UP];
+        for key in own.into_iter().flatten() {
+            assert_eq!(pads(*key), [Pad::NONE; 2], "{key:?}");
+        }
+    }
+
+    #[test]
+    fn alone_a_player_has_the_whole_keyboard() {
+        let both = |key| {
+            let (held, pressed) = read(|k| k == key, |k| k == key);
+            (held.left, held.run, pressed.jump, pressed.slam)
+        };
+        assert_eq!(both(KeyCode::Left), (true, false, false, false));
+        assert_eq!(both(KeyCode::RightShift), (false, true, false, false));
+        assert_eq!(both(KeyCode::Up), (false, false, true, false));
+        assert_eq!(both(KeyCode::Down), (false, false, false, true));
     }
 }

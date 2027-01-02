@@ -95,6 +95,9 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
   hurt. Q changes places, E tells the other to wait there. The HUD shows who Q would
   give you, and if they wait; it is dim while a switch is refused, for instance with
   danger upon them or either of you over a pit.
+- **Two players** (Down again, or `--two-players`): a hero each, on one keyboard. Hearts
+  and lives are shared. A fall costs a heart, and the one who gets too far ahead or behind
+  comes back beside the other.
 
 ![Lola jumps while her cat sweeps up three coins on the ground](docs/img/cat.png)
 
@@ -118,12 +121,23 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Play the other hero (both heroes) | Q or Tab |
 | Other hero: wait there, or come (both heroes) | E |
 | Choose character (title) | Left / Right arrows, or A / D |
-| One hero or both (title) | Down / Up arrows, or S / W |
+| One hero, both, or two players (title) | Down / Up arrows, or S / W |
 | Start / confirm | Enter (or keypad Enter) |
 | Pause / resume | Esc or P (Enter also resumes) |
 | Mute / unmute | M |
 | Calmer effects, or all of them | F |
 | Volume down / up | `-` and `=` (or keypad `-` and `+`), in steps of 10% |
+
+With two players, in a level, the keyboard is split:
+
+| Action | First player | Second player |
+|---|---|---|
+| Move | A / D | Left / Right arrows |
+| Jump | W, Z or Space | Up |
+| Run | Left Shift or X | Right Shift |
+| Slam (Nico) | S | Down |
+| Dash (Lola) | C | Right Ctrl or `.` |
+| Cat (Lola) | V | `/` or `,` |
 
 On each screen:
 

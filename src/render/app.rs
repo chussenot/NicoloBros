@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
+use nicolo_bros::game::party::{TETHER_X, TETHER_Y};
 use nicolo_bros::game::{
-    lab, Campaign, Game, GameEvent, Input, Level, Party, Screen, Theme, World, TICK, TILE,
+    lab, Campaign, Game, GameEvent, Input, Level, Party, Screen, Theme, Vec2, World, TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
 
@@ -46,6 +47,7 @@ pub struct App {
     autopilot: Option<Autopilot>,
     clock: FixedStep,
     camera: Camera,
+    aim: Aim,
     feedback: Feedback,
     debris: Debris,
     /// How the moment feels: the music and the picture follow it.
@@ -104,7 +106,9 @@ impl App {
         if let Some(character) = options.character {
             game.set_character(character);
         }
-        if options.both {
+        if options.two_players {
+            game.set_party(Party::two_players(game.character()));
+        } else if options.both {
             game.set_party(Party::both(game.character()));
         }
         if options.map || in_lab {
@@ -126,6 +130,7 @@ impl App {
             autopilot: options.autoplay.then(Autopilot::default),
             clock: FixedStep::new(TICK),
             camera: Camera::new(view_h * 16.0 / 9.0, view_h, CameraConfig::default()),
+            aim: Aim::default(),
             feedback: Feedback::new(),
             debris: Debris::new(),
             mood: MoodTracker::default(),
@@ -145,6 +150,12 @@ impl App {
     /// The sound of the frame just played, for `--record`.
     pub fn record_sound(&mut self) -> Vec<f32> {
         self.audio.record(recorder::FRAME)
+    }
+
+    /// Two players share the keyboard, in a level.
+    fn keys_are_split(&self) -> bool {
+        let playing = self.game.screen() == Screen::Playing;
+        playing && self.game.world().is_some_and(World::has_two_players)
     }
 
     /// Esc on the title screen.
@@ -257,7 +268,11 @@ impl App {
     /// the bot's moves plus the keys' start and pause presses, so the demo
     /// can still be paused and left.
     fn step_input(&mut self) -> Input {
-        let keys = self.controls.input();
+        // Asked at each step: one frame may hold the end of a pause and the play after it.
+        let keys = match self.keys_are_split() {
+            true => self.controls.input_of_two(),
+            false => self.controls.input(),
+        };
         let playing = self.game.screen() == Screen::Playing;
         match (&mut self.autopilot, self.game.world()) {
             (Some(bot), Some(world)) if playing => Input {
@@ -323,7 +338,7 @@ impl App {
         };
         let level_w = world.level().width_px();
         let level_h = world.level().height_px();
-        let feet = world.player().feet();
+        let feet = self.aim.at(world);
 
         if fresh {
             self.feedback.clear();
@@ -571,10 +586,49 @@ fn tune(world: &World) -> Tune {
     }
 }
 
+/// What the camera looks at.
+#[derive(Debug, Default)]
+struct Aim {
+    /// Two players are further apart than the screen is large, one of them holding a
+    /// plate: whether it is the second whom the camera went with.
+    away: Option<bool>,
+}
+
+impl Aim {
+    /// The feet of the hero who is played, or the middle between those of two players.
+    /// When one holds a gate open far away: those of the other, until they meet again. A
+    /// hop on the plate must not turn the picture around.
+    fn at(&mut self, world: &World) -> Vec2 {
+        let first = world.player();
+        let one = first.feet();
+        let Some(second) = world.played().nth(1) else {
+            return one;
+        };
+        let two = second.feet();
+        let (dx, dy) = (two.x - one.x, two.y - one.y);
+        if dx.abs() <= TETHER_X && dy.abs() <= TETHER_Y {
+            self.away = None;
+        } else if world.plate_under(first).is_some() {
+            self.away = Some(true);
+        } else if world.plate_under(second).is_some() {
+            self.away = Some(false);
+        }
+        match self.away {
+            Some(true) => two,
+            Some(false) => one,
+            // In the air they may be further apart for a moment: no jump of the picture.
+            None => Vec2::new(
+                one.x + dx.clamp(-TETHER_X, TETHER_X) * 0.5,
+                one.y + dy.clamp(-TETHER_Y, TETHER_Y) * 0.5,
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nicolo_bros::game::Character;
+    use nicolo_bros::game::{Character, Pad};
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -619,6 +673,44 @@ mod tests {
             },
         );
         assert_eq!(heroes(&app), (Character::Lola, Character::Nico));
+    }
+
+    #[test]
+    fn two_players_share_the_keyboard_and_the_picture() {
+        let mut app = App::new(&Options {
+            mute: true,
+            start: true,
+            two_players: true,
+            ..Options::default()
+        });
+        idle(&mut app, 30);
+        assert!(app.keys_are_split());
+        let right = Pad {
+            right: true,
+            ..Pad::NONE
+        };
+        for _ in 0..60 {
+            press(
+                &mut app,
+                Pressed {
+                    pads: [Pad::NONE, right],
+                    ..Pressed::default()
+                },
+            );
+        }
+        let world = app.game.world().expect("playing");
+        let (first, second) = (world.player().feet().x, world.partner().unwrap().feet().x);
+        assert!(second > first + 100.0);
+        assert_eq!(Aim::default().at(world).x, (first + second) * 0.5);
+
+        press(
+            &mut app,
+            Pressed {
+                pause: true,
+                ..Pressed::default()
+            },
+        );
+        assert!(!app.keys_are_split(), "a menu is everybody's");
     }
 
     #[test]
@@ -934,5 +1026,110 @@ mod tests {
         app.update(10.0, Held::default(), Pressed::default(), 1280.0, 720.0);
         let ticks = app.game.world().expect("playing").tick();
         assert_eq!(ticks, 30, "a 10 s stall runs 0.25 s of steps");
+    }
+
+    #[test]
+    fn both_players_are_on_the_screen_as_far_apart_as_they_may_stand() {
+        let camera = CameraConfig::default();
+        let view = super::super::camera::VIEW_HEIGHT;
+        // The dead zone at its worst, for whoever stands low.
+        let low = TETHER_Y * 0.5 + camera.focus_lift + camera.dead_zone_h * 0.5;
+        assert!(low < view * 0.5, "{low}");
+        let wide = TETHER_X * 0.5 + camera.dead_zone_w * 0.5 + 32.0;
+        assert!(wide < view * 16.0 / 9.0 * 0.5, "{wide}");
+    }
+
+    #[test]
+    fn a_pause_does_not_mix_the_players_keys() {
+        let mut app = App::new(&Options {
+            mute: true,
+            start: true,
+            two_players: true,
+            ..Options::default()
+        });
+        idle(&mut app, 30);
+        // The second player holds right and jump, on keys that are the first's alone.
+        let held = Held {
+            right: true,
+            jump: true,
+            ..Held::default()
+        };
+        let pad = Pad {
+            right: true,
+            jump: true,
+            ..Pad::NONE
+        };
+        let frame = |app: &mut App, jump_pressed: bool, pause: bool, secs: f32| {
+            let pressed = Pressed {
+                jump: jump_pressed,
+                pause,
+                pads: [
+                    Pad::NONE,
+                    Pad {
+                        jump_pressed,
+                        ..pad
+                    },
+                ],
+                ..Pressed::default()
+            };
+            app.update(secs, held, pressed, 1280.0, 720.0);
+        };
+        let first = app.game.world().unwrap().player().feet();
+        frame(&mut app, true, false, DT);
+        frame(&mut app, false, true, DT);
+        assert_eq!(app.game.screen(), Screen::Paused);
+        // A slow frame resumes and plays several steps.
+        frame(&mut app, false, true, 4.0 * DT);
+        let world = app.game.world().unwrap();
+        assert_eq!(app.game.screen(), Screen::Playing);
+        assert_eq!(world.player().feet(), first, "not their keys");
+        let mut top = f32::MAX;
+        for _ in 0..40 {
+            frame(&mut app, false, false, DT);
+            let world = app.game.world().unwrap();
+            top = top.min(world.partner().unwrap().feet().y);
+        }
+        assert!(first.y - top > 115.0, "a whole jump: {}", first.y - top);
+    }
+
+    #[test]
+    fn far_apart_the_picture_leaves_who_holds_the_plate() {
+        let map = format!(
+            "{}\n_P{}\n{}",
+            ".".repeat(60),
+            ".".repeat(58),
+            "#".repeat(60)
+        );
+        let mut game = Game::with_level(Level::parse(&map).unwrap());
+        game.set_party(Party::two_players(Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        for t in 0..480 {
+            game.step(&Input {
+                left: t < 30,
+                second: Pad {
+                    right: true,
+                    ..Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        let world = game.world().unwrap();
+        let (first, second) = (world.player().feet(), world.partner().unwrap().feet());
+        assert!(second.x - first.x > TETHER_X, "he holds the plate");
+        let mut aim = Aim::default();
+        assert_eq!(aim.at(world), second);
+
+        // A hop on the plate changes nothing.
+        game.step(&Input {
+            jump: true,
+            jump_pressed: true,
+            ..Input::default()
+        });
+        let world = game.world().unwrap();
+        assert!(world.plate_under(world.player()).is_none());
+        assert_eq!(aim.at(world), world.partner().unwrap().feet());
     }
 }

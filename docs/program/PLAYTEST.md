@@ -13,3 +13,4 @@ judge.
 | phase 2 | `cargo run --release -- --both --level 1-2` | Play through, switching with Q and leaving one behind with E | Is the helper good company, or in the way? Is it clear at once whom you play after a switch? |
 | phase 2 | `cargo run --release -- --both --lab duo` | Slam through the cracked floor, stand on the plate, E to wait there, Q, and go through the gate | Is it clear without being told what the plate does and who can press it? |
 | phase 2 | `cargo run --release -- --both --level 1-2` | Slam beside Lola (jump, then Down), then Q, and steer her from up there | Is the launch fun to aim? Is a helper who flies up at every slam a nuisance? |
+| phase 2 | `cargo run --release -- --two-players --level 1-2` | Play through with somebody, one keyboard | Do four hands fit on it? Does the camera leave both enough to see? Is being brought back from 16 tiles a help or a jolt? |

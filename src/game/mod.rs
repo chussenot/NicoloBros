@@ -300,7 +300,8 @@ impl Game {
                     Some(Direction::Left | Direction::Right) => {
                         self.party.lead = self.party.lead.other();
                     }
-                    Some(Direction::Up | Direction::Down) => self.party.both = !self.party.both,
+                    Some(Direction::Up) => self.party = self.party.turn(false),
+                    Some(Direction::Down) => self.party = self.party.turn(true),
                     None => {}
                 }
                 if input.start_pressed {

@@ -160,12 +160,17 @@ screen, or `--both`, takes the other hero along; the save keeps the choice.
 
 ### Two players
 
+A third choice on the title screen, or `--two-players`. The first player has the letters and
+Shift, the second the arrows and the keys on the right (`README.md` has the table).
+The camera looks at the middle of the two, or at the hero who is away from the plate when one holds it
+for the other.
+
 Each hero stomps, collects, takes checkpoints and exits. Hearts, lives, score and time are shared.
 
 - **A hit** costs one heart and spares both heroes for the time after it.
 - **A fall** costs a heart, not the life, and brings the hero back where the other last
   stood on the level itself, or to the checkpoint if that floor is gone.
-- **The distance:** standing further than `TETHER_X` (16 tiles) or `TETHER_Y` (12.5) from
+- **The distance:** standing further than `TETHER_X` (16 tiles) or `TETHER_Y` (8) from
   the first player's hero, the second's is brought back beside them, free of charge, once the first
   stands. Not while somebody holds a plate.
 - **Opponents** go for the nearest hero, the first player's on a tie; a boss for one in its arena.

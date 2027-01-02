@@ -44,6 +44,17 @@ impl Party {
             ..Party::both(lead)
         }
     }
+
+    /// On the title screen: one hero, both, two players, and round again; or back.
+    pub(crate) fn turn(self, forward: bool) -> Party {
+        let ways = [
+            Party::alone(self.lead),
+            Party::both(self.lead),
+            Party::two_players(self.lead),
+        ];
+        let now = ways.iter().position(|way| *way == self).unwrap_or(0);
+        ways[(now + if forward { 1 } else { 2 }) % 3]
+    }
 }
 
 impl From<Character> for Party {
@@ -61,9 +72,10 @@ pub const HELPER_REACH_X: f32 = 128.0;
 pub const HELPER_REACH_Y: f32 = 36.0;
 
 /// With two players, the second one's hero comes back to the first one's from further
-/// than this, px. 16 tiles: both are on the screen, and each sees what comes.
+/// than this, px: 16 tiles along and 8 up or down. The camera looks at the middle, so
+/// both are on the screen, and each sees what comes.
 pub const TETHER_X: f32 = 512.0;
-pub const TETHER_Y: f32 = 400.0;
+pub const TETHER_Y: f32 = 256.0;
 
 /// A slam that lands this near Lola throws her up, centre to centre, px: anywhere
 /// the helper rests once they caught up, and a little more.

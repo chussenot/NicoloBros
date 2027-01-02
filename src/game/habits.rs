@@ -39,7 +39,33 @@ pub(crate) struct Seen {
     pub air: bool,
     /// Dashing, or not ready to dash again.
     pub dash: bool,
+    /// Has a dash at all.
+    pub dashes: bool,
     pub near: bool,
+}
+
+/// One life under attack, counted: what happened, where a habit is what is expected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    /// Steps under attack, and how many of them in the air.
+    pub seen: u32,
+    pub air: u32,
+    /// Times a boss looked ready to somebody who can dash, and how many with the dash spent.
+    pub ready: u32,
+    pub dash: u32,
+}
+
+impl Tally {
+    /// What [`Habits::note`] and [`Habits::note_ready`] are told, for each hero seen.
+    pub fn count(&mut self, seen: &[Seen], ready: &[Seen]) {
+        let times = |heroes: &[Seen], is: fn(&Seen) -> bool| {
+            heroes.iter().filter(|hero| is(hero)).count() as u32
+        };
+        self.seen += seen.len() as u32;
+        self.air += times(seen, |hero| hero.air);
+        self.ready += times(ready, |hero| hero.dashes);
+        self.dash += times(ready, |hero| hero.dash);
+    }
 }
 
 impl Habits {
@@ -130,6 +156,7 @@ mod tests {
     #[test]
     fn a_habit_fades_and_stays_a_share() {
         let jumps = Seen {
+            dashes: true,
             air: true,
             dash: false,
             near: false,

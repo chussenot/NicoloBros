@@ -4,6 +4,7 @@ use super::reach::{can_reach, explore};
 use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::chance::Stream;
+use crate::game::enemy::EnemyKind::{Bat, Hedgehog, Hopper, Walker};
 use crate::game::habits::Habits;
 use crate::game::journey::Archive;
 use crate::game::level::Rules;
@@ -34,7 +35,10 @@ fn every_room_loads_however_it_is_filled() {
                 };
                 for seed in 0..4 {
                     let mut stream = Stream::new(seed);
-                    let filled = room.fill(&dressing, fork, Rules::default(), &mut stream);
+                    // Every guard fits in every boss room.
+                    let guards = [Walker, Hopper, Bat, Hedgehog].map(Some);
+                    let guard = guards[seed as usize];
+                    let filled = room.fill(&dressing, fork, guard, Rules::default(), &mut stream);
                     let level = filled.unwrap_or_else(|err| panic!("{} {err}", room.key));
                     let forked = level.secret_cell().is_some();
                     assert_eq!(forked, fork && room.is_fork(), "{}", room.key);
@@ -109,7 +113,7 @@ fn slots_become_what_the_dressing_says() {
             sparse,
         };
         let stream = &mut Stream::new(3);
-        let level = room.fill(&dressing, false, Rules::default(), stream);
+        let level = room.fill(&dressing, false, None, Rules::default(), stream);
         level.unwrap()
     };
     for (pack, kind) in [
@@ -147,7 +151,7 @@ fn the_bot_crosses_every_room() {
             ..Rules::default()
         };
         let level = room
-            .fill(&dressing, second, rules, &mut Stream::new(1))
+            .fill(&dressing, second, None, rules, &mut Stream::new(1))
             .unwrap();
         let mut world = World::enter(Arc::new(level), party, Carry::default()).with_seed(1);
         let mut bot = match second {
@@ -192,7 +196,13 @@ fn a_pair_led_by_the_other_hero_crosses_what_needs_one() {
             sparse: 1,
         };
         let level = room
-            .fill(&dressing, false, Rules::default(), &mut Stream::new(1))
+            .fill(
+                &dressing,
+                false,
+                None,
+                Rules::default(),
+                &mut Stream::new(1),
+            )
             .unwrap();
         let party = Party::both(hero.other());
         let mut world = World::enter(Arc::new(level), party, Carry::default());
@@ -227,7 +237,7 @@ fn a_human_can_reach_all_there_is() {
             sparse: 1,
         };
         let level = room
-            .fill(&dressing, true, Rules::default(), &mut Stream::new(1))
+            .fill(&dressing, true, None, Rules::default(), &mut Stream::new(1))
             .unwrap();
         for hero in Character::ALL {
             let graph = explore(&level, hero, level.player_start());
@@ -445,7 +455,10 @@ fn an_exit_leads_where_its_sign_says_and_what_was_won_goes_on() {
     let rooms = Rooms::shipped();
     let mut seen = [0, 0];
     for seed in 0..40 {
-        let mut run = Run::new(Plan::draw(&rooms, seed, Party::alone(Character::Nico)));
+        let mut run = Run::new(
+            Plan::draw(&rooms, seed, Party::alone(Character::Nico)),
+            false,
+        );
         while run.node().next.len() < 2 {
             let mut world = run.enter();
             world.exit = Some(Exit::Goal);
@@ -493,7 +506,7 @@ fn an_exit_leads_where_its_sign_says_and_what_was_won_goes_on() {
 
 /// Plays a run to its end, drawing which exit to take at each fork.
 fn play(rooms: &Rooms, seed: u64, party: Party) -> Result<Run, String> {
-    let mut run = Run::new(Plan::draw(rooms, seed, party));
+    let mut run = Run::new(Plan::draw(rooms, seed, party), false);
     let mut ways = Stream::new(seed);
     loop {
         let node = run.node().clone();
@@ -671,7 +684,7 @@ fn a_run_can_be_given_up() {
 #[test]
 fn who_is_played_goes_on_to_the_next_room() {
     let plan = Plan::draw(&Rooms::shipped(), 5, Party::both(Character::Nico));
-    let mut run = Run::new(plan.clone());
+    let mut run = Run::new(plan.clone(), false);
     let mut world = run.enter();
     let switch = Input {
         switch_pressed: true,
@@ -692,17 +705,16 @@ fn who_is_played_goes_on_to_the_next_room() {
         two_players: true,
         ..plan.party
     };
-    let run = Run::new(Plan { party, ..plan });
+    let run = Run::new(Plan { party, ..plan }, false);
     assert!(run.enter().has_two_players());
 }
 
 #[test]
 fn the_archive_keeps_the_best() {
-    let mut run = Run::new(Plan::draw(
-        &Rooms::shipped(),
-        5,
-        Party::alone(Character::Nico),
-    ));
+    let mut run = Run::new(
+        Plan::draw(&Rooms::shipped(), 5, Party::alone(Character::Nico)),
+        false,
+    );
     let mut world = run.enter();
     world.exit = Some(Exit::Goal);
     run.leave(&world);

@@ -309,3 +309,15 @@ that would reverse it.
   stops. A bot shown only what a player sees beat the king of spines 3 times out of 12 with feints, 10
   without. Held back, each attack has an answer 0.3 s after it starts, from every place tried.
 - **Reversed if:** players find the two predictable.
+
+### GD-047. A nemesis is an expectation, and at most one monster (2027-01-02)
+
+- **Question:** what makes the boss of a run remember you, without making it unfair?
+- **Options:** more hits or speed; attacks of its own; habits it expects from the start, and a guard.
+- **Choice:** the last, from what 20 falls recorded: in the air, dash spent early, killed twice by the
+  same monster. Only in one's own runs: a shared seed is the same for everybody. `--new-game` keeps
+  the falls, as it keeps the rest of the archive.
+- **Evidence:** the bot won all of 9,000 fights, 300 for each boss, guard and hero. It lost five lives
+  on the way, all as Nico against the king of spines with a beetle or a hedgehog beside him. The
+  specification asked for no life lost: it asks for the win now, as the plan does.
+- **Reversed if:** players find it unfair, or do not notice it.

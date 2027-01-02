@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::campaign::{Campaign, LevelDef, WorldDef};
+use super::nemesis::{Fall, HISTORY};
 use super::overworld::{Direction, NodeKind, STAR};
 use super::world::{Carry, Exit, World};
 use super::{Character, Input, Party, Run};
@@ -32,9 +33,26 @@ pub struct Archive {
     pub best_score: u32,
     /// The most rooms crossed in a run.
     pub furthest: u32,
+    /// Nemeses beaten.
+    pub settled: u32,
+    /// The last lives lost, oldest first, at most [`HISTORY`]: what a nemesis is made of.
+    #[serde(deserialize_with = "super::nemesis::falls")]
+    pub falls: Vec<Fall>,
 }
 
 impl Archive {
+    pub(crate) fn remember(&mut self, fall: Fall) {
+        self.falls.push(fall);
+        let old = self.falls.len().saturating_sub(HISTORY);
+        self.falls.drain(..old);
+    }
+
+    /// The nemesis is beaten. What it was made of is forgotten, and lives lost to it too.
+    pub(crate) fn settle(&mut self) {
+        self.settled = self.settled.saturating_add(1);
+        self.falls.clear();
+    }
+
     pub(crate) fn keep(&mut self, run: &Run, score: u32) {
         self.played = self.played.saturating_add(1);
         self.won = self.won.saturating_add(u32::from(run.won()));

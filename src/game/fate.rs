@@ -44,7 +44,7 @@ pub struct Fate {
     pub(crate) seed: u64,
     pub(crate) streams: Streams,
     /// In the order of [`Level::zones`].
-    pub(super) zones: Vec<ZoneState>,
+    pub(crate) zones: Vec<ZoneState>,
     /// Shakes paid for so far.
     shakes: u32,
     /// In the order of [`Bet::ALL`].

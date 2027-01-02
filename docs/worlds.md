@@ -31,7 +31,8 @@ theme = "meadow"          # meadow, cave or glacier
 name = "First Steps"
 enemy_speed = 0.8         # 1 when left out; from 0.1 to 5
 time = 300                # seconds; 300 when left out
-adaptive = true           # opponents learn the party's habits; false when left out
+fate = "option"           # zones and bets: "on", "option" or "off"; off when left out
+adaptive = "option"       # opponents learn and have tempers: likewise
 
 [levels.star]             # star.txt, and `*` on the map
 name = "Cloud Garden"
@@ -218,6 +219,25 @@ fork is a choice. Put both exits where a player can go and look.
 
 The tests fill each room in every way and check that it is a level. The bot crosses them all, by
 each exit, without losing a life, and every exit and coin is in reach at walking speed.
+
+## Fate and learning opponents in the campaign
+
+Both are switched level by level in `world.toml`:
+
+| Value | The level has them |
+|---|---|
+| `"off"`, or left out | never |
+| `"option"` | with `--fate` |
+| `"on"` | always |
+
+Today 2-1 and 2-2 have zones as an option, and Dice in 2-2; 3-1 and 3-2 zones; 3-1 opponents with
+tempers; 3-3 as well, and a king of spines who holds attacks back. None is `"on"`: nobody has judged them yet, and the
+campaign never requires chance. To ship one, change its `"option"` to `"on"`; a test that holds the
+campaign free of chance has to change with it, on purpose.
+
+Without the option each zone is the **first** tile of its table, so name the tile the level was
+made with first, and the blocks of the bets and Dice are not there. A zone may only be where the
+level can be crossed whatever it becomes: a test tries them all, as each hero.
 
 ## Labs
 

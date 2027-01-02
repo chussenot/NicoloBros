@@ -3,14 +3,18 @@ theme = "glacier"
 
 [levels.1]
 name = "Slippery Slope"
+fate = "option"
+adaptive = "option"
 
 [levels.2]
 name = "Frozen Falls"
 enemy_speed = 1.1
+fate = "option"
 
 [levels.3]
 name = "Crown of Spines"
 enemy_speed = 1.2
+adaptive = "option"
 
 [levels.star]
 name = "Northern Lights"

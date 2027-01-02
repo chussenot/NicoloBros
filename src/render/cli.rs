@@ -22,6 +22,8 @@ pub struct Options {
     pub start: bool,
     /// `--run`: begin a fate run, that of `seed` if given.
     pub run: bool,
+    /// `--fate`: the campaign with fate and opponents who learn, where it has them.
+    pub fate: bool,
     /// `--daily`: begin today's fate run.
     pub daily: bool,
     /// The built-in bot plays (and `start` is implied): a demo, and the
@@ -124,8 +126,10 @@ OPTIONS:
     --lab NAME           Begin in a room outside the campaign: momentum, duo, fate,
                          king
     --run                Begin a fate run: rooms drawn from a seed
+    --fate               Play the campaign with zones, bets and opponents who learn
     --daily              Begin the fate run of the day, the same for everybody
-    --seed N             The same chance every time (fate and king labs, fate run)
+    --seed N             The same chance every time (fate and king labs, fate run,
+                         campaign with --fate)
     --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
     --new-game           Start the campaign over (fate runs are kept)
@@ -178,6 +182,7 @@ where
             "--autoplay" if inline.is_none() => options.autoplay = true,
             "--map" if inline.is_none() => options.map = true,
             "--run" if inline.is_none() => options.run = true,
+            "--fate" if inline.is_none() => options.fate = true,
             "--daily" if inline.is_none() => options.daily = true,
             "--calm" if inline.is_none() => options.calm = true,
             "--new-game" if inline.is_none() => options.new_game = true,

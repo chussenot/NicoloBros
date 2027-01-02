@@ -3,9 +3,11 @@ theme = "cave"
 
 [levels.1]
 name = "Dark Steps"
+fate = "option"
 
 [levels.2]
 name = "The Deep Hall"
+fate = "option"
 
 [levels.3]
 name = "The Queen's Nest"

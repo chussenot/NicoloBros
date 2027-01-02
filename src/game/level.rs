@@ -823,6 +823,21 @@ impl Level {
         self.rules
     }
 
+    /// The same level with nothing left to chance: each zone is the first tile of its
+    /// table, and Dice is elsewhere.
+    pub(crate) fn without_fate(mut self) -> Level {
+        for i in 0..self.zones.len() {
+            let tile = self.zones[i].table.first();
+            self.fill_zone(i, tile);
+        }
+        for cell in std::mem::take(&mut self.bets) {
+            self.tiles[(cell.y * self.width + cell.x) as usize] = Tile::Air;
+        }
+        self.zones.clear();
+        self.dice = None;
+        self
+    }
+
     /// The same map under other rules.
     pub fn with_rules(self, rules: Rules) -> Level {
         Level { rules, ..self }

@@ -90,6 +90,12 @@ it forgets. Runs that others can play too, of the day or from a seed, have none.
 **T** starts the run of the day, the same for everybody who plays with the same heroes. The
 summary shows the seed: `--run --seed N` plays the same rooms again. A run never touches the campaign.
 
+### Fate in the campaign
+
+`--fate` plays the campaign with its options: from the second world, zones that are several things
+until somebody looks, Dice and three bets, and in the third opponents who learn. Without it the
+campaign leaves nothing to chance.
+
 ### Characters
 
 Pick on the title screen with Left / Right (or A / D), then press Enter.
@@ -222,6 +228,7 @@ shows `NO SOUND`.
 | `--level W-L` | Begin in this level, open or not: `1-2`, `3-star`. |
 | `--run` | Begin a fate run; with `--seed N`, that run. |
 | `--daily` | Begin the fate run of the day. |
+| `--fate` | Play the campaign with chance and opponents who learn, where it has them. |
 | `--new-game` | Start the campaign over. How fate runs went is kept. |
 | `--save PATH` | Use this save file instead of the usual one. |
 | `--autoplay` | A built-in bot plays level 1-1, or the one `--level` names, starting at once: a demo to watch, and the source of the screenshots above. Start, pause and the sound keys still work; the movement keys are ignored. |

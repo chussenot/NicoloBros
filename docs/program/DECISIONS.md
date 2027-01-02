@@ -321,3 +321,18 @@ that would reverse it.
   on the way, all as Nico against the king of spines with a beetle or a hedgehog beside him. The
   specification asked for no life lost: it asks for the win now, as the plan does.
 - **Reversed if:** players find it unfair, or do not notice it.
+
+### GD-048. Fate comes to the campaign as an option, off (2027-01-02)
+
+- **Question:** do zones, Dice and opponents who learn join the campaign?
+- **Options:** always; never; level by level, for whoever asks with `--fate`.
+- **Choice:** the last, in 2-1, 2-2, 3-1, 3-2 and 3-3. No human has judged any of it, and the campaign
+  never requires chance. Opponents with tempers stay out of 3-2: its hedgehogs knocked heroes into
+  the pit where a jump lands. No spikes over the first jump of 3-1. In 2-2, Dice waits below the hall,
+  where nothing walks.
+- **Evidence:** the bot took each exit of the five levels 40 times with each hero and reached all of
+  them. It lost lives only to the king of spines: 7 in 40 fights, as Nico. Without the option the
+  levels are, tile for tile, those from before.
+- **Accepted:** bets use the coins of the save, and entering the level again opens them again. Coins
+  buy nothing but bets and shakes.
+- **Reversed if:** players prefer a level with it: its `"option"` becomes `"on"`.

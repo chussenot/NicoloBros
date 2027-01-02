@@ -257,7 +257,7 @@ impl Feedback {
                     self.popup(x, y - 40.0, "NOT ENOUGH".to_owned(), palette::TEXT_DIM)
                 }
                 // Heard; what it changes shows by itself.
-                GameEvent::Shaken | GameEvent::ShakeRefused => {}
+                GameEvent::Shaken | GameEvent::ShakeRefused | GameEvent::NemesisMet => {}
                 GameEvent::GateMoved { x, y, .. }
                 | GameEvent::ZoneObserved { x, y }
                 | GameEvent::ZoneAnchored { x, y } => self.dust(x, y, 8, 120.0),

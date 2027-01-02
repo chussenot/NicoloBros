@@ -147,8 +147,16 @@ pub struct Director {
     blend: Option<Blend>,
     /// Which step of the chord the next deed plays.
     rung: u32,
+    /// Which one the next move of a chain starts on, up to [`CHAIN_TOP`].
+    chain: u32,
+    /// A zone was decided this frame: a shake decides several, and they sound as one.
+    resolved: bool,
     character: Character,
 }
+
+/// The last step of the chord a move of a chain starts on: its second note, two up, is the
+/// highest before the chord comes back down.
+const CHAIN_TOP: u32 = 4;
 
 impl Director {
     pub fn new(settings: AudioSettings) -> Self {
@@ -171,6 +179,8 @@ impl Director {
             view: None,
             blend: None,
             rung: 0,
+            chain: 0,
+            resolved: false,
             character: Character::Nico,
         }
     }
@@ -271,9 +281,10 @@ impl Director {
                 self.second = acts;
             }
             // A breath let go: a low, soft ring.
-            GameEvent::ZoneObserved { x, .. } => {
+            GameEvent::ZoneObserved { x, .. } if !self.resolved => {
                 out.push(play(Cue::Coin, COIN_GAIN * 0.6, self.pan(x), 0.5, 0.0))
             }
+            GameEvent::ZoneObserved { .. } => {}
             // A nail driven in.
             GameEvent::ZoneAnchored { x, .. } => {
                 out.push(play(Cue::Stomp, STOMP_GAIN, self.pan(x), 0.7, 0.0))
@@ -310,6 +321,13 @@ impl Director {
             GameEvent::BossWoke { x, .. } => {
                 out.push(play(Cue::BossHit, BOSS_GAIN, self.pan(x), 0.6, 0.0))
             }
+            GameEvent::NemesisMet => out.push(play(
+                Cue::Grudge,
+                BOSS_GAIN,
+                0.0,
+                1.0,
+                Cue::Grudge.seconds(),
+            )),
             GameEvent::BossHit { x, .. } => {
                 out.push(play(Cue::BossHit, BOSS_GAIN, self.pan(x), 1.0, 0.0))
             }
@@ -374,8 +392,10 @@ impl Director {
     /// out.
     pub fn mood(&mut self, mood: &Mood, hurry: bool) -> Option<Blend> {
         self.character = mood.character;
+        self.resolved = false;
         if mood.rest > STREAK_SECS {
             self.rung = 0;
+            self.chain = 0;
         }
         let wanted = match self.screen {
             Some(Screen::Map) => Blend {
@@ -403,7 +423,8 @@ impl Director {
         let groove = ramp(mood.pace, 0.15, 0.8).max(if fight { 0.8 } else { 0.0 });
         let spark = ramp(mood.flow, 0.25, 0.8);
         let lead = 0.4 + 0.6 * ramp(mood.pace, 0.1, 0.5).max(spark);
-        let danger = ramp(mood.danger, 0.2, 0.9) * 0.9;
+        // What is not decided yet insists too, lower than a monster does.
+        let danger = (ramp(mood.danger, 0.2, 0.9) * 0.9).max(mood.doubt * 0.45);
         // One heart left dulls the music a little; a hit, a lot.
         let open = (1.0 - 0.25 * mood.frail) * (1.0 - 0.75 * mood.stun);
         Blend {
@@ -447,6 +468,30 @@ impl Director {
             GameEvent::DashStarted { x, .. } => {
                 (0..3).map(|i| note(own, i, i, 0.24, self.pan(x))).collect()
             }
+            // Two beats of a rhythm: a chain of them is a run up the chord, wherever the
+            // streak has got to, and stays at the top.
+            GameEvent::Rebounded { x, .. }
+            | GameEvent::Bounced { x, .. }
+            | GameEvent::Sprung { x, .. }
+            | GameEvent::Launched { x, .. } => {
+                let start = self.chain;
+                self.chain = (start + 1).min(CHAIN_TOP);
+                let beat = |up, wait, gain| Note {
+                    rung: start + up,
+                    ..note(own, 0, wait, gain, self.pan(x))
+                };
+                vec![beat(0, 0, 0.26), beat(2, 2, 0.2)]
+            }
+            // The doubt resolves: the chord, from the top down to its root.
+            GameEvent::ZoneObserved { x, .. } if !self.resolved => {
+                self.resolved = true;
+                return (0..3)
+                    .map(|i| Note {
+                        rung: 2 - i,
+                        ..note(Cue::Chime, 0, i, 0.24, self.pan(x))
+                    })
+                    .collect();
+            }
             GameEvent::EnemyStomped { x, .. } => {
                 (0..3).map(|i| note(own, i, 0, 0.26, self.pan(x))).collect()
             }
@@ -461,6 +506,7 @@ impl Director {
             GameEvent::BossDefeated { .. } => (0..7).map(|i| note(own, i, i, 0.36, 0.0)).collect(),
             GameEvent::PlayerHurt | GameEvent::PlayerDied => {
                 self.rung = 0;
+                self.chain = 0;
                 return Vec::new();
             }
             _ => return Vec::new(),

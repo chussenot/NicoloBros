@@ -51,7 +51,7 @@ pub struct Note {
     pub sound: Cue,
     /// Which step of the chord, from its lowest note up.
     pub rung: u32,
-    /// How many sixteenths after the next one.
+    /// How many sixteenths after the one it is asked for on, or else after the next one.
     pub wait: u32,
     pub gain: f32,
     pub pan: f32,
@@ -190,14 +190,17 @@ impl Band {
                 self.mixer.apply(command);
             }
             Order::Blend(blend) => self.blend = blend,
-            Order::Note(note) => {
-                let on_time = match self.playing() {
-                    Some(track) => note.wait == 0 && (track.beat() * 4.0).fract() < LATE,
-                    None => true,
-                };
-                if on_time {
+            Order::Note(mut note) => {
+                // A note this early in a sixteenth belongs to it, and so does the count of
+                // those that follow it.
+                let in_time = self
+                    .playing()
+                    .is_none_or(|track| (track.beat() * 4.0).fract() < LATE);
+                let now = self.playing().is_none() || note.wait == 0;
+                if in_time && now {
                     self.sound(note);
                 } else if self.notes.len() < MAX_NOTES {
+                    note.wait -= u32::from(in_time);
                     self.notes.push(note);
                 }
             }

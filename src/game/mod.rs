@@ -319,9 +319,13 @@ impl Game {
             if let Mode::Campaign(journey) = &self.mode {
                 run.expect(&journey.progress().archive.falls);
             }
+            let met = run.nemesis().is_some();
             self.world = Some(run.enter());
             // Only the last room is an end to be heard and seen.
             self.events.retain(|e| *e != GameEvent::LevelComplete);
+            if met {
+                self.events.push(GameEvent::NemesisMet);
+            }
             return;
         }
         self.screen = match run.won() {

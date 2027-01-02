@@ -320,6 +320,29 @@ fn a_nemesis_is_made_of_the_falls_up_to_its_door() {
 }
 
 #[test]
+fn a_nemesis_is_announced_as_its_room_is_entered() {
+    for falls in [vec![], vec![fall(Foe::Pit, 50, 50); FALLS_NEEDED]] {
+        let mut progress = Progress::default();
+        progress.archive.falls = falls.clone();
+        let mut game = campaign(progress);
+        game.start_own_run(5);
+        let mut met = 0;
+        while game.run().unwrap().node().room.kind != Kind::Boss {
+            assert_eq!(met, 0);
+            let world = game.world.as_mut().unwrap();
+            world.exit = Some(Exit::Goal);
+            game.next_room();
+            let events = game.drain_events();
+            met += events
+                .iter()
+                .filter(|e| **e == GameEvent::NemesisMet)
+                .count();
+        }
+        assert_eq!(met, usize::from(!falls.is_empty()));
+    }
+}
+
+#[test]
 fn a_nemesis_expects_what_its_traits_say_and_teaches_the_run_nothing() {
     let expects = |air, dash| {
         let falls = vec![fall(Foe::Pit, air, dash); FALLS_NEEDED];

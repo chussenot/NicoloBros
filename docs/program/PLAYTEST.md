@@ -23,3 +23,5 @@ judge.
 | phase 6 | `cargo run --release -- --run` | Watch beetles and hedgehogs and the mark over each | Can you tell the five sorts apart? Do you play them differently? |
 | phase 6 | **R** on the title screen, after losing three lives in runs | Reach the boss | Is the nemesis about you? Is there time to read what it says? Is it fun to beat? |
 | phase 7 | `cargo run --release -- --fate --level 2-1`, then 2-2, 3-1, 3-2, 3-3 | Play them with and without `--fate` | Which are better with it? Those can be switched on in `world.toml` |
+| phase 7 | `cargo run --release -- --lab fate`, with sound | Walk up to a zone, look at it, chain a spring and a wall jump | Is the tension heard, and does it let go? Is the chain musical, or too much? |
+| phase 7 | **R**, after losing three lives in runs, with sound | Enter the boss room | Does the nemesis's motif stand out from the boss music? |

@@ -66,6 +66,8 @@ pub enum Cue {
     BossHit,
     /// `audio/sfx/boss_down.abc`: a boss is beaten.
     BossDown,
+    /// `audio/sfx/grudge.abc`: the nemesis's motif, as its room is entered.
+    Grudge,
     /// `audio/sfx/pluck.abc`: Nico's note, a C5 played in the music's chord.
     Pluck,
     /// `audio/sfx/chime.abc`: Lola's note, likewise.
@@ -74,7 +76,7 @@ pub enum Cue {
 
 impl Cue {
     /// Every cue, music first.
-    pub const ALL: [Cue; 22] = [
+    pub const ALL: [Cue; 23] = [
         Cue::Title,
         Cue::Level,
         Cue::Map,
@@ -95,6 +97,7 @@ impl Cue {
         Cue::Swipe,
         Cue::BossHit,
         Cue::BossDown,
+        Cue::Grudge,
         Cue::Pluck,
         Cue::Chime,
     ];
@@ -122,6 +125,7 @@ impl Cue {
             Cue::Swipe => "swipe",
             Cue::BossHit => "boss_hit",
             Cue::BossDown => "boss_down",
+            Cue::Grudge => "grudge",
             Cue::Pluck => "pluck",
             Cue::Chime => "chime",
         }
@@ -167,6 +171,7 @@ impl Sound for Cue {
             Cue::Caverns => score::CAVERNS.layer(Layer::Base),
             Cue::Glacier => score::GLACIER.layer(Layer::Base),
             Cue::Boss => score::BOSS.layer(Layer::Base),
+            Cue::Grudge => include_bytes!(concat!(env!("OUT_DIR"), "/grudge.ulaw")),
             Cue::Pluck => include_bytes!(concat!(env!("OUT_DIR"), "/pluck.ulaw")),
             Cue::Chime => include_bytes!(concat!(env!("OUT_DIR"), "/chime.ulaw")),
             Cue::LevelClear => include_bytes!(concat!(env!("OUT_DIR"), "/level_clear.ulaw")),
@@ -200,7 +205,7 @@ impl Sound for Cue {
     fn priority(self) -> u8 {
         match self {
             Cue::LevelClear | Cue::GameOver | Cue::Die => 4,
-            Cue::Hurt | Cue::Checkpoint | Cue::BossHit | Cue::BossDown => 3,
+            Cue::Hurt | Cue::Checkpoint | Cue::BossHit | Cue::BossDown | Cue::Grudge => 3,
             Cue::Coin | Cue::Stomp | Cue::Swipe => 2,
             Cue::Jump | Cue::Dash | Cue::Meow | Cue::Pluck | Cue::Chime => 1,
             Cue::Land

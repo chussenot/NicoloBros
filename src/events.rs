@@ -88,6 +88,8 @@ pub enum GameEvent {
     CatIdle { x: f32, y: f32 },
     /// The player stepped into the boss's arena. (`x`, `y`) is its centre.
     BossWoke { x: f32, y: f32 },
+    /// The boss of this room is a nemesis: it knows you.
+    NemesisMet,
     /// A stomp on the boss counted, and it has more hits left.
     BossHit { x: f32, y: f32 },
     /// The boss took its last hit: the goal is open.

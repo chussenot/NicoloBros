@@ -1,0 +1,21 @@
+X:1
+T:grudge
+C:NicoloBros (original)
+M:4/4
+L:1/16
+Q:1/4=400
+K:Em
+% GRUDGE: the nemesis's motif, as its room is entered. The first notes of the
+% boss loop's riff that lean on the tritone, e a# b, slow and low, then the
+% fall to a long f: it does not resolve. The fight does.
+% 37.5 ms steps: said in 0.9 s, before a hero who runs wakes the boss, then a bar of silence
+% for the echo to die in.
+%%hold on
+%%bandlimit on
+%%instrument call wave=pulse amp=44 duty=25 attack=2 decay=160 sustain=60 release=120 gate=90 vibrato=6 fx=0
+%%instrument deep wave=triangle amp=66 attack=2 decay=200 sustain=50 release=160 gate=95 fx=0
+%%effect 0 delay_steps=3 delay_feedback=28 delay_mix=22 drive=0 lowpass=30 mix=100
+V:call instrument=call
+| E4 z2 ^A4 B4 z2 F8 | z16 |
+V:deep instrument=deep
+| E,6 z4 E,4 z2 F,8 | z16 |

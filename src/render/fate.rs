@@ -10,7 +10,7 @@ use nicolo_bros::game::physics::Aabb;
 use nicolo_bros::game::World;
 
 use super::camera::View;
-use super::hud::ui_scale;
+use super::hud::{bar_height, ui_scale};
 use super::palette::{self, faded, Rgba};
 use super::sprites::Sprites;
 use super::text::PixelFont;
@@ -74,6 +74,7 @@ fn square(view: &View, x: f32, y: f32, side: f32, colour: Rgba, alpha: f32) {
 
 /// Draws every zone's outline or nails, and its odds.
 pub fn draw(world: &World, view: &View, font: &PixelFont) {
+    let hud = bar_height(view.screen_h);
     let px = (2.0 * ui_scale(view.screen_h)).round().max(1.0);
     for (zone, &state) in world.level().zones().iter().zip(world.fate().zones()) {
         let area = zone.area();
@@ -102,10 +103,23 @@ pub fn draw(world: &World, view: &View, font: &PixelFont) {
         let lines = odds(zone, state);
         let step = PixelFont::height(px) + 2.0 * px;
         let (cx, top) = view.to_screen(area.center_x(), area.y);
+        let (_, bottom) = view.to_screen(area.center_x(), area.bottom());
+        let first = first_line(top, bottom, lines.len() as f32 * step, 4.0 * px, hud);
         for (i, line) in lines.iter().enumerate() {
-            let y = top - (lines.len() - i) as f32 * step - 4.0 * px;
+            let y = first + i as f32 * step;
             font.draw_centered_shadowed(line, cx, y, px, palette::TEXT, 1.0);
         }
+    }
+}
+
+/// Where `tall` lines about a zone begin: over it, or under it where the bar of the HUD,
+/// `hud` high, would hide them.
+fn first_line(top: f32, bottom: f32, tall: f32, gap: f32, hud: f32) -> f32 {
+    let over = top - tall - gap;
+    if over < hud && bottom > 0.0 {
+        bottom.max(hud) + gap
+    } else {
+        over
     }
 }
 
@@ -243,6 +257,14 @@ mod tests {
         let shown = odds(zone, ZoneState::Observed(Tile::Spring));
         assert_eq!(shown[1], ">SPRING 33%");
         assert!(odds(zone, ZoneState::Anchored(Tile::Spring)).is_empty());
+    }
+
+    #[test]
+    fn the_hud_never_hides_the_odds() {
+        assert_eq!(first_line(300.0, 340.0, 60.0, 8.0, 54.0), 232.0);
+        assert_eq!(first_line(90.0, 130.0, 60.0, 8.0, 54.0), 138.0);
+        assert_eq!(first_line(10.0, 50.0, 60.0, 8.0, 54.0), 62.0);
+        assert_eq!(first_line(0.0, 48.0, 60.0, 8.0, 54.0), 62.0);
     }
 
     #[test]

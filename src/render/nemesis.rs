@@ -18,9 +18,10 @@ const MARGIN: f32 = 6.0;
 const BAND: Rgba = [26, 28, 44, 255];
 /// How high it sits over the boss's box, px of the level: clear of his spines.
 const CREST_LIFT: f32 = 20.0;
-/// How long its words stay, in seconds: the boss may well wake before they are read. They fade
-/// over the last one.
-const SPEECH_SECS: f32 = 9.0;
+/// How many letters are read in a second: the pace of subtitles for adults.
+const READ_PER_SEC: f32 = 17.0;
+/// At least this long, in seconds: somebody may be busy with the jump into the room.
+const SPEECH_LEAST: f32 = 8.0;
 /// Where they are, under the boss's name and over the fight, in px of a screen 720 high.
 const SPEECH_TOP: f32 = 120.0;
 
@@ -47,13 +48,19 @@ fn crest(nemesis: &Nemesis) -> Vec<(f32, f32, Rgba)> {
 }
 
 /// How plain its words are, 0 to 1, `secs` after the room is entered: they wait for the name
-/// of the room to go. Once somebody `fell` to
-/// it, what it says was the last time no longer is.
-fn speech(secs: f32, fell: bool) -> f32 {
+/// of the room to go. Once somebody `fell` to it, what it says was the last time no longer is.
+fn speech(lines: &[String], secs: f32, fell: bool) -> f32 {
     if fell || secs < BANNER_SECS {
         return 0.0;
     }
-    (BANNER_SECS + SPEECH_SECS - secs).clamp(0.0, 1.0)
+    (BANNER_SECS + speech_secs(lines) - secs).clamp(0.0, 1.0)
+}
+
+/// How long its words stay, in seconds: time to read them, and a last second to fade. The boss
+/// may well wake before.
+fn speech_secs(lines: &[String]) -> f32 {
+    let letters: usize = lines.iter().map(|line| line.chars().count()).sum();
+    (letters as f32 / READ_PER_SEC).max(SPEECH_LEAST) + 1.0
 }
 
 /// The lines as they are shown, `px` to a square, in a window `wide`: one that does not fit is
@@ -79,14 +86,19 @@ pub fn draw(nemesis: &Nemesis, boss: &Boss, world: &World, view: &View, font: &P
         let (x1, y1) = view.to_screen(x + DOT, y + DOT);
         draw_rectangle(x0, y0, x1 - x0, y1 - y0, faded(colour, 1.0));
     }
-    let plain = speech(world.tick() as f32 * TICK, world.fell_to().is_some());
+    let lines = nemesis.lines();
+    let plain = speech(
+        &lines,
+        world.tick() as f32 * TICK,
+        world.fell_to().is_some(),
+    );
     if plain == 0.0 {
         return;
     }
     let u = ui_scale(view.screen_h);
     let px = (2.0 * u).round().max(1.0);
     let step = PixelFont::height(px) + 4.0 * px;
-    let lines = fitted(&nemesis.lines(), px, view.screen_w);
+    let lines = fitted(&lines, px, view.screen_w);
     let widest = lines.iter().map(|line| PixelFont::width(line, px));
     let wide = widest.fold(0.0, f32::max) + 2.0 * MARGIN * px;
     let (cx, top) = (view.screen_w * 0.5, SPEECH_TOP * u);
@@ -112,7 +124,11 @@ mod tests {
 
     #[test]
     fn its_words_stay_long_enough_to_be_read_and_are_said_once() {
-        let end = BANNER_SECS + SPEECH_SECS;
+        let lines = grudge().lines();
+        let speech = |secs, fell| speech(&lines, secs, fell);
+        let end = BANNER_SECS + speech_secs(&lines);
+        assert!((13.0..14.0).contains(&speech_secs(&lines)), "215 letters");
+        assert_eq!(speech_secs(&lines[..1]), 9.0);
         assert_eq!(speech(0.0, false), 0.0, "under the name of the room");
         assert_eq!(speech(BANNER_SECS, false), 1.0);
         assert_eq!(speech(end - 1.0, false), 1.0);

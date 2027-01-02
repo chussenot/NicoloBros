@@ -4,7 +4,7 @@ At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 8, stage 1: [PHASE8.md](PHASE8.md). Phases 1 to 7 are done: [REPORT.md](REPORT.md).
 - **Last result:** gate 7 passed.
-- **Next bead:** nb-5mm.7, then the others of nb-5mm in order.
+- **Next bead:** nb-5mm.8, then the others of nb-5mm in order.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

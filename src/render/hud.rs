@@ -252,9 +252,11 @@ pub fn draw(
         ""
     };
     let mut time_right = speaker_x - 28.0 * u;
-    if !label.is_empty() {
-        let small = (2.0 * u).round().max(1.0);
-        let lx = speaker_x - 10.0 * u - PixelFont::width(label, small);
+    let small = (2.0 * u).round().max(1.0);
+    let lx = speaker_x - 10.0 * u - PixelFont::width(label, small);
+    let time_w = PixelFont::width("TIME 000", px);
+    // The speaker is crossed out already: in a narrow window the hearts come first.
+    if !label.is_empty() && lx - 24.0 * u - time_w > x {
         let ly = mid - PixelFont::height(small) * 0.5;
         font.draw_shadowed(label, lx, ly, small, palette::TEXT_DIM, 1.0);
         time_right = lx - 24.0 * u;

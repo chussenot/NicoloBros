@@ -4,7 +4,7 @@ At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 5, fate runs (`openspec/changes/phase-5-fate-run`).
 - **Last result:** gate 4 passed.
-- **Next bead:** `nb-7ca.1`, the rooms of fate runs.
+- **Next bead:** `nb-7ca.2`, a whole run drawn from a seed.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

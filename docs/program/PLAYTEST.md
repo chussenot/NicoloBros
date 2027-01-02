@@ -10,3 +10,4 @@ judge.
 | lab | `cargo run --release -- --lab momentum --character lola` | Cross it fast, then faster | Does each technique pay, and do they chain by feel? |
 | #5 | `cargo run --release -- --level 2-2` | Play on a real GPU | Is it smooth, and are enemies easy to see in the dark? |
 | lab | `cargo run --release -- --lab momentum --character nico` | Jump just before landing from a full jump, several times in a row | Is the moment to press jump for a bounce easy to feel? |
+| phase 2 | `cargo run --release -- --both --level 1-2` | Play through, switching with Q and leaving one behind with E | Is the helper good company, or in the way? Is it clear at once whom you play after a switch? |

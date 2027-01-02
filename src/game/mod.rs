@@ -129,7 +129,7 @@ pub struct Input {
     pub switch_pressed: bool,
     /// Wait went down this step: the other hero stays there, or comes again.
     pub wait_pressed: bool,
-    /// Up and down held: on the map only.
+    /// Up and down held: on the title and the map only.
     pub up: bool,
     pub down: bool,
     /// Back went down this step: from the map to the title, and from the
@@ -155,7 +155,7 @@ pub struct Game {
     events: Vec<GameEvent>,
     ticks: u64,
     high_score: u32,
-    character: Character,
+    party: Party,
     /// Directions held at the last step (in [`Direction::ALL`]'s order), to
     /// turn them into edges in menus and on the map.
     prev_dirs: [bool; 4],
@@ -181,11 +181,12 @@ impl Game {
     /// The real game: on the title screen, the campaign taken up where
     /// `progress` left it.
     pub fn campaign(campaign: Arc<Campaign>, progress: Progress) -> Self {
-        let (high_score, character) = (progress.high_score, progress.character);
+        let high_score = progress.high_score;
+        let party = progress.party();
         let journey = Journey::new(campaign, progress);
         Self {
             high_score,
-            character,
+            party,
             ..Self::with_mode(Mode::Campaign(Box::new(journey)))
         }
     }
@@ -198,7 +199,7 @@ impl Game {
             events: Vec::new(),
             ticks: 0,
             high_score: 0,
-            character: Character::default(),
+            party: Party::default(),
             prev_dirs: [false; 4],
         }
     }
@@ -208,7 +209,7 @@ impl Game {
     /// single-level game.
     pub fn play_level(&mut self, world: usize, level: usize) {
         if let Mode::Campaign(journey) = &mut self.mode {
-            journey.progress_mut().character = self.character;
+            journey.progress_mut().set_party(self.party);
             journey.jump_to(world, level);
             self.enter_level();
         }
@@ -216,12 +217,10 @@ impl Game {
 
     fn enter_level(&mut self) {
         self.world = Some(match &mut self.mode {
-            Mode::Single(level) => {
-                World::enter(Arc::clone(level), self.character, Carry::default())
-            }
+            Mode::Single(level) => World::enter(Arc::clone(level), self.party, Carry::default()),
             Mode::Campaign(journey) => World::enter(
                 Arc::clone(&journey.level().level),
-                self.character,
+                self.party,
                 journey.progress().carry(),
             ),
         });
@@ -251,18 +250,18 @@ impl Game {
             .map(|i| Direction::ALL[i]);
         match self.screen {
             Screen::Title => {
-                let all = Character::ALL;
-                let at = all.iter().position(|c| *c == self.character).unwrap_or(0);
                 match pressed {
-                    Some(Direction::Right) => self.character = all[(at + 1) % all.len()],
-                    Some(Direction::Left) => self.character = all[(at + all.len() - 1) % all.len()],
-                    _ => {}
+                    Some(Direction::Left | Direction::Right) => {
+                        self.party.lead = self.party.lead.other();
+                    }
+                    Some(Direction::Up | Direction::Down) => self.party.both = !self.party.both,
+                    None => {}
                 }
                 if input.start_pressed {
                     match &mut self.mode {
                         Mode::Single(_) => self.enter_level(),
                         Mode::Campaign(journey) => {
-                            journey.progress_mut().character = self.character;
+                            journey.progress_mut().set_party(self.party);
                             journey.open_map();
                             self.screen = Screen::Map;
                         }
@@ -354,12 +353,22 @@ impl Game {
 
     /// The character picked for the next run.
     pub fn character(&self) -> Character {
-        self.character
+        self.party.lead
+    }
+
+    /// Who comes along on the next run.
+    pub fn party(&self) -> Party {
+        self.party
+    }
+
+    /// Picks the heroes for the next run (what the title screen does).
+    pub fn set_party(&mut self, party: Party) {
+        self.party = party;
     }
 
     /// Picks the character for the next run (what the title screen does).
     pub fn set_character(&mut self, character: Character) {
-        self.character = character;
+        self.party.lead = character;
     }
 
     /// Best final score of any finished run (goal or game over) since start.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::{
-    lab, Campaign, Game, GameEvent, Input, Level, Screen, Theme, World, TICK, TILE,
+    lab, Campaign, Game, GameEvent, Input, Level, Party, Screen, Theme, World, TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
 
@@ -103,6 +103,9 @@ impl App {
         };
         if let Some(character) = options.character {
             game.set_character(character);
+        }
+        if options.both {
+            game.set_party(Party::both(game.character()));
         }
         if options.map || in_lab {
             game.step(&Input {
@@ -548,7 +551,7 @@ impl App {
         tiles::draw(level, &view, &gfx.sprites, None);
         let info = TitleInfo {
             high_score: self.game.high_score(),
-            character: self.game.character(),
+            party: self.game.party(),
             under_way: self.game.journey().is_some_and(|j| !j.progress().is_new()),
             secs: self.secs,
         };
@@ -571,6 +574,7 @@ fn tune(world: &World) -> Tune {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nicolo_bros::game::Character;
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -590,6 +594,31 @@ mod tests {
 
     fn press(app: &mut App, pressed: Pressed) {
         app.update(DT, Held::default(), pressed, 1280.0, 720.0);
+    }
+
+    #[test]
+    fn both_heroes_start_and_q_changes_places() {
+        let mut app = App::new(&Options {
+            mute: true,
+            start: true,
+            both: true,
+            ..Options::default()
+        });
+        idle(&mut app, 30);
+        let heroes = |app: &App| {
+            let world = app.game.world().expect("playing");
+            let partner = world.partner().expect("both came");
+            (world.player().character(), partner.character())
+        };
+        assert_eq!(heroes(&app), (Character::Nico, Character::Lola));
+        press(
+            &mut app,
+            Pressed {
+                switch: true,
+                ..Pressed::default()
+            },
+        );
+        assert_eq!(heroes(&app), (Character::Lola, Character::Nico));
     }
 
     #[test]

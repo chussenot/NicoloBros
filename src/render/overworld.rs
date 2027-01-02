@@ -230,14 +230,16 @@ fn draw_hero(journey: &Journey, facing_left: bool, sprites: &Sprites, view: &Vie
     let ((cx, cy), _) = journey.hero();
     let (x, y) = ((cx + 0.5) * TILE, (cy + 0.5) * TILE + 6.0);
     let tick = (secs * 120.0) as u64;
-    let character = journey.progress().character;
+    let party = journey.progress().party();
     let walking = journey.is_walking();
-    let hero = HeroSprites::of(sprites, character);
-    let sprite = if walking {
-        &hero.walk[cycle(tick, 9, 4, 0)]
-    } else {
-        &hero.idle[cycle(tick, 40, 2, 0)]
-    };
+    fn pose(hero: &HeroSprites, walking: bool, tick: u64) -> &Sprite {
+        if walking {
+            &hero.walk[cycle(tick, 9, 4, 0)]
+        } else {
+            &hero.idle[cycle(tick, 40, 2, 0)]
+        }
+    }
+    let sprite = pose(HeroSprites::of(sprites, party.lead), walking, tick);
     let behind = if facing_left { 1.0 } else { -1.0 };
     let (sx, sy) = view.to_screen(x - 12.0, y - 3.0);
     draw_rectangle(
@@ -247,13 +249,23 @@ fn draw_hero(journey: &Journey, facing_left: bool, sprites: &Sprites, view: &Vie
         view.scale(5.0),
         faded([10, 12, 30, 255], 0.3),
     );
-    if character == Character::Lola {
+    if party.both || party.lead == Character::Lola {
         let cat = if walking {
             &sprites.cat_ready.run[cycle(tick, 8, 2, 0)]
         } else {
             &sprites.cat_ready.sit
         };
-        cat.draw_at_feet(view, x + behind * 26.0, y, facing_left, WHITE);
+        cat.draw_at_feet(
+            view,
+            x + behind * if party.both { 44.0 } else { 26.0 },
+            y,
+            facing_left,
+            WHITE,
+        );
+    }
+    if party.both {
+        let other = pose(HeroSprites::of(sprites, party.lead.other()), walking, tick);
+        other.draw_at_feet(view, x + behind * 22.0, y, facing_left, WHITE);
     }
     sprite.draw_at_feet(view, x, y, facing_left, WHITE);
 }

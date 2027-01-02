@@ -233,6 +233,8 @@ impl Director {
         let mut out = Vec::new();
         match *event {
             GameEvent::Jumped => {
+                // From the ground: after a switch, maybe with no landing heard.
+                self.combo = 0;
                 let pitch = JUMP_PITCHES[self.jumps % JUMP_PITCHES.len()];
                 self.jumps = self.jumps.wrapping_add(1);
                 out.push(play(Cue::Jump, JUMP_GAIN, 0.0, pitch, 0.0));
@@ -258,8 +260,9 @@ impl Director {
                 out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))
             }
             // A short, high breath: someone else has the lead.
-            GameEvent::HeroSwitched { x, .. } => {
-                out.push(play(Cue::Dash, DASH_GAIN * 0.6, self.pan(x), 1.5, 0.0))
+            // In the middle: that is where the camera goes.
+            GameEvent::HeroSwitched { .. } => {
+                out.push(play(Cue::Dash, DASH_GAIN * 0.6, 0.0, 1.5, 0.0))
             }
             // The end of a dash and a helper's return are visual puffs only.
             GameEvent::DashEnded { .. } | GameEvent::HelperJoined { .. } => {}

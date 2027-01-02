@@ -31,6 +31,10 @@ pub struct Pressed {
     pub dash: bool,
     /// Down or S (Nico's slam).
     pub slam: bool,
+    /// Q or Tab (the other hero's turn).
+    pub switch: bool,
+    /// E (the other hero waits there, or comes again).
+    pub wait: bool,
     /// V (sends Lola's cat).
     pub familiar: bool,
     /// Enter.
@@ -61,6 +65,8 @@ const DOWN: [KeyCode; 2] = [KeyCode::Down, KeyCode::S];
 const CONFIRM: [KeyCode; 2] = [KeyCode::Space, KeyCode::Z];
 const DASH: [KeyCode; 1] = [KeyCode::C];
 const FAMILIAR: [KeyCode; 1] = [KeyCode::V];
+const SWITCH: [KeyCode; 2] = [KeyCode::Q, KeyCode::Tab];
+const WAIT: [KeyCode; 1] = [KeyCode::E];
 const RUN: [KeyCode; 3] = [KeyCode::LeftShift, KeyCode::RightShift, KeyCode::X];
 const START: [KeyCode; 2] = [KeyCode::Enter, KeyCode::KpEnter];
 const PAUSE: [KeyCode; 2] = [KeyCode::Escape, KeyCode::P];
@@ -89,6 +95,8 @@ pub fn read_keys() -> (Held, Pressed) {
         jump: any_pressed(&JUMP),
         dash: any_pressed(&DASH),
         slam: any_pressed(&DOWN),
+        switch: any_pressed(&SWITCH),
+        wait: any_pressed(&WAIT),
         familiar: any_pressed(&FAMILIAR),
         start: any_pressed(&START),
         confirm: any_pressed(&CONFIRM),
@@ -109,6 +117,8 @@ struct Pending {
     jump: bool,
     dash: bool,
     slam: bool,
+    switch: bool,
+    wait: bool,
     familiar: bool,
     start: bool,
     pause: bool,
@@ -146,6 +156,8 @@ impl Controls {
         self.pending.jump |= pressed.jump;
         self.pending.dash |= pressed.dash;
         self.pending.slam |= pressed.slam;
+        self.pending.switch |= pressed.switch;
+        self.pending.wait |= pressed.wait;
         self.pending.familiar |= pressed.familiar;
         match screen {
             Screen::Title => {
@@ -182,9 +194,8 @@ impl Controls {
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
             dash_pressed: self.pending.dash,
-            // No key yet: nothing starts a run with both heroes.
-            switch_pressed: false,
-            wait_pressed: false,
+            switch_pressed: self.pending.switch,
+            wait_pressed: self.pending.wait,
             slam_pressed: self.pending.slam,
             familiar_pressed: self.pending.familiar,
             up: self.held.up,
@@ -378,5 +389,20 @@ mod tests {
         assert!(c.input().start_pressed);
         c.stepped(Screen::LevelComplete, Screen::Title);
         assert!(!c.input().start_pressed, "no retry after a victory");
+    }
+
+    #[test]
+    fn switch_and_wait_reach_one_step_each() {
+        let mut c = Controls::new();
+        let pressed = Pressed {
+            switch: true,
+            wait: true,
+            ..Pressed::default()
+        };
+        c.frame(Screen::Playing, Held::default(), pressed);
+        c.frame(Screen::Playing, Held::default(), Pressed::default());
+        assert!(c.input().switch_pressed && c.input().wait_pressed);
+        c.stepped(Screen::Playing, Screen::Playing);
+        assert!(!c.input().switch_pressed && !c.input().wait_pressed);
     }
 }

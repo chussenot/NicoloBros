@@ -228,6 +228,40 @@ fn leaving_a_level_no_path_leads_to_goes_back_where_the_hero_was() {
 }
 
 #[test]
+fn both_heroes_are_picked_on_the_title_kept_and_played() {
+    let campaign = Arc::new(Campaign::shipped());
+    let mut game = Game::campaign(Arc::clone(&campaign), Progress::default());
+    let down = Input {
+        down: true,
+        ..Input::default()
+    };
+    game.step(&down);
+    assert_eq!(game.party(), Party::both(Character::Nico));
+    game.step(&down);
+    assert_eq!(
+        game.party(),
+        Party::both(Character::Nico),
+        "held is one tap"
+    );
+    game.step(&Input::default());
+    game.step(&Input {
+        right: true,
+        ..Input::default()
+    });
+    assert_eq!(game.party(), Party::both(Character::Lola));
+
+    game.step(&press_start());
+    let progress = game.journey().unwrap().progress().clone();
+    assert_eq!(progress.party(), Party::both(Character::Lola));
+    assert_eq!(Game::campaign(campaign, progress).party(), game.party());
+
+    game.play_level(0, 0);
+    let world = game.world().unwrap();
+    assert_eq!(world.player().character(), Character::Lola);
+    assert_eq!(world.partner().unwrap().character(), Character::Nico);
+}
+
+#[test]
 fn a_full_score_stays_full() {
     let mut game = Game::campaign(
         Arc::new(Campaign::shipped()),

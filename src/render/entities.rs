@@ -59,26 +59,32 @@ pub fn draw(
     if let Some(cat) = world.familiar().filter(|cat| !cat.is_gone()) {
         draw_cat(cat, view, sprites, tick);
     }
-    stage.in_shapes(|| draw_ghosts(world.player(), view, sprites, feel));
+    if let Some(partner) = world.partner() {
+        draw_player(partner, view, sprites, tick, (1.0, 1.0));
+        if world.partner_waits() {
+            draw_waiting(partner, view, tick);
+        }
+    }
+    stage.in_shapes(|| draw_ghosts(view, sprites, feel));
     draw_player(world.player(), view, sprites, tick, feel.hero_scale());
 }
 
 /// The images the hero leaves behind: rose after a dash, all colours on a
 /// streak.
-fn draw_ghosts(player: &Player, view: &View, sprites: &Sprites, feel: &Feel) {
+fn draw_ghosts(view: &View, sprites: &Sprites, feel: &Feel) {
     const STREAK: [Rgba; 4] = [
         [255, 214, 64, 255],
         [255, 140, 90, 255],
         [255, 120, 220, 255],
         [110, 200, 255, 255],
     ];
-    let hero = HeroSprites::of(sprites, player.character());
     for ghost in feel.ghosts() {
         let colour = if ghost.dash {
             [255, 150, 200, 255]
         } else {
             STREAK[(ghost.tick / 8 % 4) as usize]
         };
+        let hero = HeroSprites::of(sprites, ghost.character);
         hero_frame(hero, ghost.anim, ghost.tick).draw_at_feet(
             view,
             ghost.x,
@@ -86,6 +92,20 @@ fn draw_ghosts(player: &Player, view: &View, sprites: &Sprites, feel: &Feel) {
             flip_for(ghost.facing),
             faded(colour, 0.8 * ghost.alpha()),
         );
+    }
+}
+
+/// Three dots over the hero who was told to wait, one after the other.
+fn draw_waiting(hero: &Player, view: &View, tick: u64) {
+    let (feet, top) = (hero.feet(), hero.aabb().top() - 14.0);
+    for i in 0..3 {
+        let lift = if cycle(tick, 20, 4, 0) == i { 3.0 } else { 0.0 };
+        let x = feet.x - 9.0 + 8.0 * i as f32;
+        for (grow, colour) in [(2.0, POLE_DARK), (0.0, [255, 255, 255, 255])] {
+            let (x0, y0) = view.to_screen(x - grow, top - lift - grow);
+            let (x1, y1) = view.to_screen(x + 4.0 + grow, top - lift + 4.0 + grow);
+            draw_rectangle(x0, y0, x1 - x0, y1 - y0, to_color(colour));
+        }
     }
 }
 

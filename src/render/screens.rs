@@ -3,7 +3,7 @@
 //! [`super::input`].
 
 use macroquad::prelude::{draw_rectangle, WHITE};
-use nicolo_bros::game::{Character, Exit, Outcome, World};
+use nicolo_bros::game::{Character, Exit, Outcome, Party, World};
 
 use super::hud::{padded, ui_scale};
 use super::palette::{self, faded, to_color, Rgba};
@@ -13,8 +13,8 @@ use super::text::PixelFont;
 /// What the title screen needs besides the backdrop.
 pub struct TitleInfo {
     pub high_score: u32,
-    /// The character picked for the run.
-    pub character: Character,
+    /// Who was picked for the run.
+    pub party: Party,
     /// There is a game to go on with.
     pub under_way: bool,
     /// Seconds since the program started (animation).
@@ -106,7 +106,7 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     let ground = (440.0 * u).round();
     let tick = (info.secs * 120.0) as u64;
     let hero =
-        &HeroSprites::of(sprites, info.character).walk[super::entities::cycle(tick, 10, 4, 0)];
+        &HeroSprites::of(sprites, info.party.lead).walk[super::entities::cycle(tick, 10, 4, 0)];
     let walker = &sprites.walker[super::entities::cycle(tick, 14, 2, 0)];
     let hopper = if super::entities::cycle(tick, 50, 3, 0) == 1 {
         &sprites.hopper_crouch
@@ -122,30 +122,33 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
         let lift = if i == 1 { 10.0 * cast_px * 0.4 } else { 0.0 };
         sprite.draw_screen(sx, ground - sprite.h * cast_px - lift, cast_px, WHITE);
     }
-    if info.character == Character::Lola {
+    // The heroes in a row, and the line under all of them.
+    let mut behind = start - 18.0 * cast_px;
+    let line_from = if info.party.both { 230.0 } else { 90.0 } * u;
+    if info.party.both {
+        let other = HeroSprites::of(sprites, info.party.lead.other());
+        let other = &other.walk[super::entities::cycle(tick, 10, 4, 5)];
+        let sx = behind - other.w * cast_px * 0.5;
+        other.draw_screen(sx, ground - other.h * cast_px, cast_px, WHITE);
+        behind -= 18.0 * cast_px;
+    }
+    if info.party.both || info.party.lead == Character::Lola {
         // At her heels, as in play.
         let cat = &sprites.cat_ready.run[super::entities::cycle(tick, 10, 2, 0)];
-        let sx = start - 18.0 * cast_px - cat.w * cast_px * 0.5;
+        let sx = behind - cat.w * cast_px * 0.5;
         cat.draw_screen(sx, ground - cat.h * cast_px, cast_px, WHITE);
     }
     draw_rectangle(
-        start - 90.0 * u,
+        start - line_from,
         ground,
-        spacing * 3.0 + 180.0 * u,
+        spacing * 3.0 + line_from + 90.0 * u,
         (4.0 * u).round(),
         to_color([26, 28, 44, 160]),
     );
 
     centred(
         font,
-        &format!(
-            "< {} >  LEFT RIGHT: CHOOSE{}",
-            info.character.name().to_uppercase(),
-            match info.character {
-                Character::Nico => "",
-                Character::Lola => "    C: DASH    V: SEND THE CAT",
-            }
-        ),
+        &pick_line(info.party),
         cx,
         ground + 14.0 * u,
         (2.0 * u).round().max(1.0),
@@ -188,6 +191,21 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
         let best = format!("BEST {}", padded(info.high_score, 6));
         let bx = w - 20.0 * u - PixelFont::width(&best, tag_px);
         font.draw_shadowed(&best, bx, 20.0 * u, tag_px, palette::TEXT_GOLD, 1.0);
+    }
+}
+
+/// Who was picked, how to change it, and the keys that come with it.
+fn pick_line(party: Party) -> String {
+    let lead = party.lead.name().to_uppercase();
+    let other = party.lead.other().name().to_uppercase();
+    if party.both {
+        format!("< {lead} + {other} >  DOWN: {lead} ALONE    Q: SWITCH    E: WAIT THERE")
+    } else {
+        let keys = match party.lead {
+            Character::Nico => "DOWN IN A JUMP: SLAM",
+            Character::Lola => "C: DASH    V: CAT",
+        };
+        format!("< {lead} >  LEFT RIGHT: CHOOSE    DOWN: + {other}    {keys}")
     }
 }
 

@@ -550,7 +550,7 @@ impl World {
     /// A switch neither costs anything by itself nor gets anyone out of a
     /// fall: neither hero is about to land in a pit or on spikes, and nothing
     /// harmful is upon the one to be played.
-    pub(crate) fn can_switch(&self) -> bool {
+    pub fn can_switch(&self) -> bool {
         let Some(hero) = self.partner() else {
             return false;
         };

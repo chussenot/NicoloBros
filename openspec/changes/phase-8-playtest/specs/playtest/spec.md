@@ -20,6 +20,10 @@ long each frame took. Recording SHALL NOT change the simulation.
 - **WHEN** the process is killed while somebody plays
 - **THEN** the file is readable and holds every frame but, at most, the one being written
 
+#### Scenario: The disk is full
+- **WHEN** the file can no longer be written while somebody plays
+- **THEN** the game says on the screen that it is not recorded any more, and goes on
+
 #### Scenario: Recorded or not
 - **WHEN** the same keys are pressed in the same frames, from the same save and seeds, with and without `--playtest`
 - **THEN** the two games are the same

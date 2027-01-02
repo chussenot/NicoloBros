@@ -237,7 +237,8 @@ shows `NO SOUND`.
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `--record DIR` | With `--frames`: save every frame as a PNG, and the sound as `sound.wav`, in this folder. No sound card needed; `scripts/trailer.sh` makes a video of it. |
-| `--playtest NAME` | Record what you play, whole, in `docs/phase-8/sessions/NAME.session`. Launched again with the same name, the game adds to it. |
+| `--playtest NAME` | Record what you play, whole, in `docs/phase-8/sessions/NAME.session`. **G** marks a moment as good, **B** as bad. Launched again with the same name, the game adds to it. |
+| `--ask QUESTION` | With `--playtest`: ask this in the terminal about that session, instead of playing. Up to four times. |
 | `--calm` | No shaking, flashing or bending of the picture (**F** in the game). |
 | `-h`, `--help` | Print the help. |
 

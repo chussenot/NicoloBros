@@ -122,6 +122,18 @@ pub fn draw_flights(flights: &[Flight], view: &View, sprites: &Sprites) {
     }
 }
 
+/// Draws a few words about the recording, in the corner nothing else uses.
+pub fn draw_note(font: &PixelFont, note: &str, screen_h: f32) {
+    let u = ui_scale(screen_h);
+    let px = (2.0 * u).round().max(1.0);
+    let pad = (8.0 * u).round();
+    let (w, h) = (PixelFont::width(note, px), PixelFont::height(px));
+    let y = screen_h - h - 3.0 * pad;
+    let panel = to_color(palette::PANEL);
+    draw_rectangle(pad, y - pad, w + 2.0 * pad, h + 2.0 * pad, panel);
+    font.draw_shadowed(note, 2.0 * pad, y, px, palette::TEXT, 1.0);
+}
+
 /// Draws the HUD strip across the top of the screen.
 pub fn draw(
     world: &World,

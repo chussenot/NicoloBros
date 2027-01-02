@@ -16,7 +16,7 @@ use nicolo_bros::game::{
     TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
-use nicolo_bros::playtest::{self, Header, Tape, Window};
+use nicolo_bros::playtest::{self, Header, Mark, Tape, Window};
 
 use super::atmosphere::{self, Atmosphere};
 use super::camera::{Camera, CameraConfig, View};
@@ -41,6 +41,11 @@ pub const VOLUME_STEP: f32 = 0.1;
 /// The longest frame the visual effects advance by, in seconds.
 const MAX_VISUAL_DT: f32 = 0.1;
 
+/// How long the sign of a mark stays, s.
+const NOTE_SECS: f32 = 0.8;
+/// Shown from then on.
+const NOT_RECORDED: &str = "NOT RECORDED";
+
 /// Everything the frontend keeps between frames.
 pub struct App {
     game: Game,
@@ -48,6 +53,8 @@ pub struct App {
     setup: Setup,
     /// Where the session is recorded, with `--playtest`.
     tape: Option<Tape>,
+    /// A few words about the recording, and how long they have been shown.
+    note: Option<(&'static str, f32)>,
     audio: Audio,
     controls: Controls,
     /// With `--autoplay`, the bot that moves the hero.
@@ -119,6 +126,7 @@ impl App {
             game,
             setup,
             tape: None,
+            note: None,
             audio,
             controls: Controls::new(),
             autopilot: options.autoplay.then(Autopilot::default),
@@ -166,6 +174,21 @@ impl App {
         if let Err(err) = tape.frame(secs, &self.game) {
             eprintln!("nicolo_bros: the session is no longer recorded: {err}");
             self.tape = None;
+            // The player looks here, not at the terminal.
+            self.note = Some((NOT_RECORDED, 0.0));
+        }
+    }
+
+    /// The moment was good, or bad: nothing else happens.
+    fn mark(&mut self, pressed: Pressed) {
+        let Some(tape) = &mut self.tape else { return };
+        let keys = [
+            (pressed.good, Mark::Good, "GOOD"),
+            (pressed.bad, Mark::Bad, "BAD"),
+        ];
+        for (_, mark, sign) in keys.into_iter().filter(|(hit, ..)| *hit) {
+            tape.mark(mark);
+            self.note = Some((sign, 0.0));
         }
     }
 
@@ -208,6 +231,13 @@ impl App {
             0.0
         };
         self.secs += visual_dt;
+        if let Some((_, secs)) = &mut self.note {
+            *secs += visual_dt;
+        }
+        self.note = self
+            .note
+            .filter(|(note, secs)| *note == NOT_RECORDED || *secs < NOTE_SECS);
+        self.mark(pressed);
 
         // Sound settings are the frontend's own keys: they never reach the
         // simulation.
@@ -482,6 +512,13 @@ impl App {
 
     /// Paints the frame on a `screen_w` x `screen_h` window.
     pub fn draw(&self, gfx: &Graphics, screen_w: f32, screen_h: f32) {
+        self.draw_game(gfx, screen_w, screen_h);
+        if let Some((note, _)) = self.note {
+            hud::draw_note(&gfx.font, note, screen_h);
+        }
+    }
+
+    fn draw_game(&self, gfx: &Graphics, screen_w: f32, screen_h: f32) {
         let Some(world) = self.game.world() else {
             match self.game.journey() {
                 Some(journey) if self.game.screen() == Screen::Map => overworld::draw(
@@ -828,6 +865,65 @@ mod tests {
             }
         }
         hashes
+    }
+
+    #[test]
+    fn a_mark_is_kept_where_it_was_made_and_shown_for_a_moment() {
+        let path = std::env::temp_dir().join(format!("nicolo-marks-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let (good, bad) = (
+            Pressed {
+                good: true,
+                ..Pressed::default()
+            },
+            Pressed {
+                bad: true,
+                ..Pressed::default()
+            },
+        );
+        // With `--frames` every start has the same seed.
+        let start = || {
+            App::new(&Options {
+                mute: true,
+                start: true,
+                frames: Some(1),
+                ..Options::default()
+            })
+        };
+        let mut app = start();
+        press(&mut app, good);
+        assert_eq!(app.note, None, "nothing is recorded: the key does nothing");
+
+        app.record_session(&path).unwrap();
+        idle(&mut app, 9);
+        press(&mut app, good);
+        assert_eq!(app.note, Some(("GOOD", 0.0)));
+        let mut unmarked = start();
+        idle(&mut app, 1);
+        idle(&mut unmarked, 12);
+        assert_eq!(app.game.state_hash(), unmarked.game.state_hash());
+        idle(&mut app, 60);
+        assert_eq!(app.note, None);
+        press(
+            &mut app,
+            Pressed {
+                pause: true,
+                ..Pressed::default()
+            },
+        );
+        press(&mut app, bad);
+        assert_eq!(app.game.screen(), Screen::Paused);
+        app.close_session();
+
+        let part = playtest::Session::load(&path).unwrap().parts.remove(0);
+        std::fs::remove_file(&path).unwrap();
+        let marked = part
+            .frames
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.marks.is_empty());
+        let marks: Vec<_> = marked.map(|(i, f)| (i, f.marks.clone())).collect();
+        assert_eq!(marks, [(9, vec![Mark::Good]), (72, vec![Mark::Bad])]);
     }
 
     #[test]

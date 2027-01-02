@@ -28,6 +28,7 @@ pub mod font;
 pub mod hud;
 pub mod input;
 pub mod lights;
+pub mod nemesis;
 pub mod overworld;
 pub mod palette;
 pub mod particles;

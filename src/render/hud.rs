@@ -1,6 +1,7 @@
 //! The heads-up display: score, coins, lives, hearts, time left and sound.
 
 use macroquad::prelude::{draw_rectangle, WHITE};
+use nicolo_bros::game::nemesis::Nemesis;
 use nicolo_bros::game::{boss::BOSS_HP, Boss, BossKind, World};
 
 use super::art::ART_PX;
@@ -12,16 +13,23 @@ use super::text::PixelFont;
 
 /// The boss's name and the hits it has left, under the HUD while the fight is
 /// on.
-pub fn draw_boss(boss: &Boss, font: &PixelFont, screen_w: f32, screen_h: f32) {
+pub fn draw_boss(
+    boss: &Boss,
+    nemesis: Option<&Nemesis>,
+    font: &PixelFont,
+    screen_w: f32,
+    screen_h: f32,
+) {
     if !boss.is_fighting() {
         return;
     }
     let u = ui_scale(screen_h);
     let px = (2.0 * u).round().max(1.0);
-    let name = match boss.kind() {
-        BossKind::Beetle => "THE BEETLE KING",
-        BossKind::Bat => "THE BAT QUEEN",
-        BossKind::Hedgehog => "THE KING OF SPINES",
+    let name = match (nemesis, boss.kind()) {
+        (Some(nemesis), _) => &nemesis.name().to_uppercase(),
+        (None, BossKind::Beetle) => "THE BEETLE KING",
+        (None, BossKind::Bat) => "THE BAT QUEEN",
+        (None, BossKind::Hedgehog) => "THE KING OF SPINES",
     };
     let (cell_w, cell_h, gap) = (54.0 * u, 12.0 * u, 6.0 * u);
     let w = BOSS_HP as f32 * (cell_w + gap) - gap;

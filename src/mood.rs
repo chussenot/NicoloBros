@@ -7,8 +7,9 @@
 
 use crate::events::GameEvent;
 use crate::game::boss::BOSS_HP;
+use crate::game::fate::{sight, ZoneState};
 use crate::game::player::RUN_SPEED;
-use crate::game::{Character, World};
+use crate::game::{Character, World, TILE};
 
 /// The state of the moment. Everything runs from 0 to 1 except `rest`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,6 +23,8 @@ pub struct Mood {
     pub air: f32,
     /// How near trouble is: an enemy, a boss, the end of the time.
     pub danger: f32,
+    /// How near something undecided is: a zone of chance nobody has looked at.
+    pub doubt: f32,
     /// One heart left.
     pub frail: f32,
     /// Ears ringing: 1 at a hit, then it passes.
@@ -41,6 +44,7 @@ impl Default for Mood {
             flow: 0.0,
             air: 0.0,
             danger: 0.0,
+            doubt: 0.0,
             frail: 0.0,
             stun: 0.0,
             dead: false,
@@ -55,6 +59,8 @@ const AIR_SECS: f32 = 0.5;
 /// How far an enemy is felt, and from how near it cannot get worse, px.
 const DANGER_FAR: f32 = 300.0;
 const DANGER_NEAR: f32 = 70.0;
+/// How far beyond their sight, which decides it, heroes feel something undecided, px.
+const DOUBT_REACH: f32 = 10.0 * TILE;
 /// Time left at which the clock is a danger, in seconds.
 pub const HURRY_SECS: f32 = 30.0;
 /// The time a hit rings for.
@@ -126,6 +132,7 @@ impl MoodTracker {
         }
 
         mood.danger = ease(mood.danger, threat(world), 0.25, 1.2, dt);
+        mood.doubt = ease(mood.doubt, doubt(world), 0.3, 0.1, dt);
         let frail = !mood.dead && world.hearts() == 1 && world.max_hearts() > 1;
         mood.frail = ease(mood.frail, f32::from(u8::from(frail)), 0.3, 0.3, dt);
     }
@@ -172,6 +179,24 @@ fn threat(world: &World) -> f32 {
         threat = threat.max(0.7);
     }
     threat
+}
+
+/// How near a zone is that could still be several things, 0 to 1.
+fn doubt(world: &World) -> f32 {
+    if world.player().is_dead() {
+        return 0.0;
+    }
+    let zones = world.level().zones().iter().zip(world.fate().zones());
+    let nearest = zones
+        .filter(|(_, state)| **state == ZoneState::Unobserved)
+        .flat_map(|(zone, _)| zone.cells())
+        .flat_map(|cell| world.played().map(move |hero| (cell.center(), hero)))
+        .map(|(cell, hero)| {
+            let at = hero.center();
+            (cell.x - at.x).hypot(cell.y - at.y) - sight(hero.character())
+        })
+        .fold(f32::MAX, f32::min);
+    (1.0 - nearest / DOUBT_REACH).clamp(0.0, 1.0)
 }
 
 /// `from` on its way to `to`, in about `up` seconds if it rises and `down` if
@@ -274,6 +299,34 @@ mod tests {
         let mut tracker = MoodTracker::default();
         run(&rows, Input::default(), 60, &mut tracker);
         assert!(tracker.mood().danger > 0.3, "{:?}", tracker.mood());
+    }
+
+    #[test]
+    fn something_undecided_is_felt_until_it_is_decided() {
+        for hero in Character::ALL {
+            let level = crate::game::lab::find("fate").unwrap();
+            let carry = crate::game::Carry::default();
+            let mut world = World::enter(std::sync::Arc::new(level), hero, carry);
+            let mut tracker = MoodTracker::default();
+            let mut bot = crate::game::autopilot::Autopilot::default();
+            let undecided = |world: &World| {
+                let zones = world.fate().zones().iter();
+                zones.filter(|z| **z == ZoneState::Unobserved).count()
+            };
+            // Lola starts in sight of the first, which leaves it no time to be felt.
+            let mut most = 0.0f32;
+            while undecided(&world) > 0 {
+                world.step(&bot.input(&world), &mut Vec::new());
+                tracker.play(&world, &[], DT);
+                most = most.max(tracker.mood().doubt);
+            }
+            assert!(most > 0.55, "{hero:?} {most}");
+            for _ in 0..60 {
+                tracker.play(&world, &[], DT);
+            }
+            let left = tracker.mood().doubt;
+            assert!(left < 0.05, "{hero:?} {left} half a second later");
+        }
     }
 
     #[test]

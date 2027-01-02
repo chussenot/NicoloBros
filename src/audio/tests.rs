@@ -261,6 +261,24 @@ fn only_the_stingers_and_the_death_hold_the_music() {
     assert!(Cue::Jump.priority() > Cue::Land.priority());
 }
 
+#[test]
+fn the_motif_of_the_nemesis_is_whole_and_heard() {
+    let s = decoded(Cue::Grudge);
+    let tail = &s[s.len() - RATE as usize / 100..];
+    let loudest = tail.iter().fold(0.0f32, |most, x| most.max(x.abs()));
+    assert!(loudest < 0.03, "cut at {loudest}");
+    // Long before its end: what comes after is its echo.
+    let said = s.iter().rposition(|x| x.abs() > 0.2).unwrap() as f32 / RATE as f32;
+    assert!(said < 1.1, "{said} s");
+    assert!(Cue::Grudge.priority() > Cue::Coin.priority());
+    let mut director = Director::new(AudioSettings::default());
+    let commands = director.event(&GameEvent::NemesisMet);
+    let ducks = commands
+        .iter()
+        .any(|c| matches!(c, Command::Play { duck, .. } if *duck > 1.0));
+    assert!(ducks, "the music makes way for it");
+}
+
 // --- Music ------------------------------------------------------------------
 
 #[test]
@@ -423,6 +441,7 @@ fn every_event_that_should_sound_adds_a_voice() {
         GameEvent::Rebounded { x: 20.0, y: 5.0 },
         GameEvent::Bounced { x: 20.0, y: 5.0 },
         GameEvent::Sprung { x: 20.0, y: 5.0 },
+        GameEvent::NemesisMet,
         GameEvent::DashStarted {
             x: 20.0,
             y: 5.0,
@@ -735,6 +754,7 @@ fn every_cue_the_director_can_emit_has_a_rendered_sample() {
     }
     let events = [
         GameEvent::BossWoke { x: 30.0, y: 5.0 },
+        GameEvent::NemesisMet,
         GameEvent::BossHit { x: 30.0, y: 5.0 },
         GameEvent::BossDefeated { x: 30.0, y: 5.0 },
         GameEvent::MapMoved,
@@ -909,6 +929,102 @@ fn a_streak_climbs_the_chord_and_a_pause_or_a_hit_starts_it_over() {
 }
 
 #[test]
+fn a_chain_of_moves_climbs_in_rhythm() {
+    let mut director = Director::new(AudioSettings::default());
+    let chain = [
+        GameEvent::Sprung { x: 0.0, y: 0.0 },
+        GameEvent::Rebounded { x: 0.0, y: 0.0 },
+        GameEvent::Bounced { x: 0.0, y: 0.0 },
+        GameEvent::Launched { x: 0.0, y: 0.0 },
+    ];
+    for (i, event) in chain.iter().enumerate() {
+        let notes = director.notes(event);
+        let places: Vec<_> = notes.iter().map(|n| (n.rung, n.wait)).collect();
+        let rung = i as u32;
+        assert_eq!(places, [(rung, 0), (rung + 2, 2)], "{event:?}");
+    }
+    // It stays at the top of the chord, and starts over with the streak.
+    let start = |d: &mut Director| d.notes(&chain[0])[0].rung;
+    assert_eq!([(); 3].map(|()| start(&mut director)), [4, 4, 4]);
+    director.notes(&GameEvent::PlayerHurt);
+    // What the streak has reached is another matter.
+    for _ in 0..9 {
+        director.notes(&GameEvent::CoinCollected { x: 0.0, y: 0.0 });
+    }
+    assert_eq!([(); 3].map(|()| start(&mut director)), [0, 1, 2]);
+}
+
+#[test]
+fn zones_decided_together_sound_once() {
+    let mut director = playing();
+    let zone = GameEvent::ZoneObserved { x: 0.0, y: 0.0 };
+    let sounds = |d: &mut Director| (d.event(&zone).len(), d.notes(&zone).len());
+    assert_eq!([(); 2].map(|()| sounds(&mut director)), [(1, 3), (0, 0)]);
+    director.mood(&running(), false);
+    assert_eq!(sounds(&mut director), (1, 3), "the next frame");
+}
+
+/// However far into a sixteenth the player moves, the notes of a rhythm keep their distance.
+#[test]
+fn notes_asked_for_together_stay_as_far_apart() {
+    for late in [0.0, 0.02, 0.05, 0.08] {
+        let mut band = Band::new(mixer_config(), RATE, Clock::default());
+        band.apply(Order::Mix(Command::Music(Some(Cue::Level))));
+        // A sixteenth at 150 BPM is 0.1 s.
+        hear(&mut band, 2.005 + late);
+        for wait in [0, 2] {
+            band.apply(Order::Note(Note {
+                sound: Cue::Pluck,
+                rung: 0,
+                wait,
+                gain: 0.3,
+                pan: 0.0,
+            }));
+        }
+        // Voices end too: what counts is when there is one more.
+        let mut heard = Vec::new();
+        let mut before = 0;
+        for step in 0..50 {
+            let now = band.voice_count();
+            if now > before {
+                heard.push(step);
+            }
+            before = now;
+            hear(&mut band, 0.01);
+        }
+        assert_eq!(heard.len(), 2, "{late}: {heard:?}");
+        // The first may start up to a third of a sixteenth late, the second never does.
+        assert!(
+            (16..=21).contains(&(heard[1] - heard[0])),
+            "{late}: {heard:?}"
+        );
+    }
+}
+
+#[test]
+fn a_doubt_insists_until_the_chord_resolves() {
+    let mut director = Director::new(AudioSettings::default());
+    director.screen(Screen::Playing);
+    let danger = |director: &mut Director, doubt, danger| {
+        let mood = Mood {
+            doubt,
+            danger,
+            ..Mood::default()
+        };
+        director.mood(&mood, false).unwrap().layers[Layer::Danger as usize]
+    };
+    let calm = danger(&mut director, 0.0, 0.0);
+    let doubt = danger(&mut director, 1.0, 0.0);
+    let monster = danger(&mut director, 1.0, 1.0);
+    assert!(calm == 0.0 && calm < doubt && doubt < monster);
+
+    let notes = director.notes(&GameEvent::ZoneObserved { x: 0.0, y: 0.0 });
+    let rungs: Vec<u32> = notes.iter().map(|n| n.rung).collect();
+    assert_eq!(rungs, [2, 1, 0], "down to the root");
+    assert_eq!(director.notes(&GameEvent::Jumped)[0].rung, 0, "no deed");
+}
+
+#[test]
 fn notes_belong_to_the_chord_of_the_moment() {
     let level = Cue::Level.score().expect("a loop");
     let pitch = |semitones: i32| 2f32.powf(semitones as f32 / 12.0);
@@ -1041,10 +1157,11 @@ fn notes_wait_for_the_sixteenth_and_the_mixer_plays_them() {
     // Just after the sixteenth it is played at once.
     band.apply(note(0));
     assert_eq!(band.voice_count(), 2);
+    // And one that waits counts from that same sixteenth.
     band.apply(note(1));
-    hear(&mut band, 0.1);
-    assert_eq!(band.voice_count(), 2, "one more sixteenth to wait");
-    hear(&mut band, 0.1);
+    hear(&mut band, 0.05);
+    assert_eq!(band.voice_count(), 2, "not yet");
+    hear(&mut band, 0.05);
     assert_eq!(band.voice_count(), 3);
     for _ in 0..200 {
         band.apply(note(40));

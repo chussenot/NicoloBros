@@ -336,3 +336,15 @@ that would reverse it.
 - **Accepted:** bets use the coins of the save, and entering the level again opens them again. Coins
   buy nothing but bets and shakes.
 - **Reversed if:** players prefer a level with it: its `"option"` becomes `"on"`.
+
+### GD-049. A chain has a climb of its own, and a rhythm keeps its distance (2027-01-02)
+
+- **Question:** a review measured that most chains of three did not rise, and that two notes an eighth
+  apart were sometimes three sixteenths apart. What gives?
+- **Options:** promise less; give the chain its own place in the chord, and count a late note's
+  sixteenth for those that follow it.
+- **Choice:** the second. A note asked for just after a sixteenth belongs to it, and so does the count
+  of the notes that come with it: the test that held the older count was changed with it.
+- **Evidence:** `a_chain_of_moves_climbs_in_rhythm`, `notes_asked_for_together_stay_as_far_apart`.
+  The chord may still change under a chain: the promise is steps of the chord, not pitch.
+- **Reversed if:** a chain in play sounds like an exercise.

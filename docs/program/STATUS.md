@@ -4,7 +4,7 @@ At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 7, integration and report (`openspec/changes/phase-7-integration`).
 - **Last result:** gate 6 passed.
-- **Next bead:** `nb-avh.2`, the sound of chance and of the nemesis.
+- **Next bead:** `nb-avh.3`, the report and gate 7.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

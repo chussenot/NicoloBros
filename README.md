@@ -359,7 +359,7 @@ In short:
   danger). Effects and stingers have their trailing silence trimmed.
   Everything is encoded to 8-bit mu-law in `OUT_DIR`. A score that fails to
   render, or renders only silence, fails the build.
-- **Embedded.** `src/audio/cue.rs` names the twenty-two cues and embeds the
+- **Embedded.** `src/audio/cue.rs` names the twenty-three cues and embeds the
   rendered bytes with `include_bytes!`. The game binary carries the audio and
   runs no C.
 - **Mixed on its own thread.** With the `audio` feature, `Audio` opens a
@@ -464,7 +464,7 @@ src/
     tests/          scripted runs, every level, the journey
   audio/
     mod.rs          Audio: the device, volume, mute, silent fallback
-    cue.rs          the twenty-two embedded cues
+    cue.rs          the twenty-three embedded cues
     score.rs        a loop's tempo, chords and layers
     band.rs         the live mix, on the audio thread
     director.rs     events and screens to mixer commands

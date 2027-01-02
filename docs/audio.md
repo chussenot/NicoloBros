@@ -55,7 +55,7 @@ volume, mute, Mood         │ Vec<chip8::Command<Cue>>, Blend, Note
   score that fails to render, or renders only silence, fails the build with
   its path in the message. `cargo:rerun-if-changed` covers build.rs, each
   score and both directories.
-- **`Cue`** (`src/audio/cue.rs`) names the twenty-two sounds and implements
+- **`Cue`** (`src/audio/cue.rs`) names the twenty-three sounds and implements
   `chip8::Sound`: `pcm` is the embedded bytes, read in place by the mixer;
   `holds_music` is true for the two stingers and for `Die` (see below);
   `priority` keeps rare, meaningful sounds over frequent ones when all 32
@@ -143,7 +143,7 @@ Every loop is cut into five layers by its voices:
 | `groove` | drums | with the hero's speed: none standing, all at a run; never under 80% in a boss fight |
 | `lead` | the tune | 40% standing, full from half speed |
 | `spark` | running sixteenths | on a streak: coins, stomps and dashes in a row |
-| `danger` | a low, insisting root and semitone | as an enemy or the boss comes near |
+| `danger` | a low, insisting root and semitone | as an enemy or the boss comes near; half as loud at most as a hero comes within ten tiles of seeing a zone of chance |
 
 `base` + `groove` + `lead` is the loop as it was written. And over the layers:
 
@@ -162,6 +162,16 @@ next sixteenth (or sounds at once if it is less than 30% of one late), and it is
 taken from the chord of the bar, so it is never wrong. Each deed in a row climbs
 a step of the chord; 1.6 s without one, or a hit, and the climb starts over. The
 effect itself still sounds at once: only the note waits.
+
+**Moves in a row are a rhythm.** A spring, a wall jump, Nico's bounce and a launch each play two
+notes, an eighth apart. In a chain, every one starts a step higher up the chord, wherever the
+streak has got to, until the top.
+
+**A doubt resolves.** When a zone is decided, three chimes walk down the chord to its root, as
+the `danger` layer lets go. Zones decided in the same frame sound as one.
+
+**The nemesis has a motif** (`audio/sfx/grudge.abc`), heard once, as you enter its room. It leans on the
+tritone of the boss loop and does not resolve.
 
 **The picture hears the music.** `Audio::beat` gives the place in the music, in
 beats. Coins, lights and the goal swell on it.

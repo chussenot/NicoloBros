@@ -25,9 +25,9 @@ Entering a nemesis's room SHALL play its motif once.
 - **THEN** the motif plays, and not for any other boss
 
 ### Requirement: Moves in a chain make a rhythm
-A spring, a wall jump, a bounce and a launch SHALL each play two notes in time with the music, higher
-along a chain.
+A spring, a wall jump, a bounce and a launch SHALL each play two notes in time with the music, an
+eighth apart, each move a step higher up the chord than the last, until its top.
 
 #### Scenario: A chain of three
 - **WHEN** three such moves follow each other
-- **THEN** each starts higher than the one before
+- **THEN** each starts one step of the chord above the one before, whatever was played before the chain

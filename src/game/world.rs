@@ -199,7 +199,7 @@ pub struct World {
     pub(crate) stomp_chain: u32,
     pub(super) status: WorldStatus,
     time_bonus: u32,
-    pub(super) fate: Fate,
+    pub(crate) fate: Fate,
     /// What took the last life.
     fell_to: Option<Foe>,
     /// This life under attack.

@@ -86,6 +86,11 @@ pub fn ui_scale(screen_h: f32) -> f32 {
     (screen_h / 720.0).max(0.5)
 }
 
+/// How tall the bar at the top is.
+pub fn bar_height(screen_h: f32) -> f32 {
+    (54.0 * ui_scale(screen_h)).round()
+}
+
 /// Where the coin counter's picture is, for coins that fly to it.
 pub fn coin_spot(sprites: &Sprites, screen_h: f32) -> (f32, f32) {
     let u = ui_scale(screen_h);
@@ -128,7 +133,7 @@ pub fn draw(
     coin_bump: f32,
 ) {
     let u = ui_scale(screen_h);
-    let bar_h = (54.0 * u).round();
+    let bar_h = bar_height(screen_h);
     draw_rectangle(0.0, 0.0, screen_w, bar_h, to_color(palette::PANEL));
     draw_rectangle(
         0.0,

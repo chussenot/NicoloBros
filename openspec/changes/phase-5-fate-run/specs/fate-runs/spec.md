@@ -10,7 +10,7 @@ party before the first step. The same seed and party SHALL give the same run.
 
 ### Requirement: Every run is sound
 A run SHALL go from a start room to an exit room, each exit SHALL lead to the next stage, and no
-room SHALL need a hero who is not there.
+room SHALL need a hero who is not there or wear a theme it does not list.
 
 #### Scenario: A thousand seeds
 - **WHEN** 1,000 seeds are drawn for each party
@@ -21,12 +21,12 @@ room SHALL need a hero who is not there.
 - **THEN** it finishes them all
 
 ### Requirement: Tension comes and goes
-A run SHALL never meet the same room twice nor the same pack twice in a row. A hard stage SHALL
-make the next one's opponents, traps and rewards kinder on average.
+A run SHALL never meet the same room twice nor the same opponents twice in a row. After a hard stage, the next
+one with slots SHALL have kinder opponents, traps and rewards on average.
 
 #### Scenario: Five hundred runs
 - **WHEN** 500 runs are drawn
-- **THEN** no room is met twice in one, and no pack follows itself
+- **THEN** no room is met twice in one, and no fight has the opponents of the one before
 
 ### Requirement: A fork is a decision
 A room of a run SHALL have two exits only where they lead to two different rooms. A sign over each

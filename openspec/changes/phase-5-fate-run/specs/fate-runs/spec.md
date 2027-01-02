@@ -37,9 +37,10 @@ SHALL say the kind of room behind it, and stay on the screen while the exit is o
 - **THEN** each exit shows what it leads to
 
 ### Requirement: What goes on and what ends
-Lives, score, coins and what opponents learned SHALL go on from room to room; hearts SHALL be full
+Lives, score, coins, who is played and what opponents learned SHALL go on from room to room; hearts SHALL be full
 in each. Losing the last life SHALL end the run. A run SHALL never change the campaign's
-progress, lives, coins or score. A run given up SHALL count as played.
+progress, lives, coins or score. A run given up SHALL count as played; one cut short by closing the
+game is not kept, as with a level.
 
 #### Scenario: A lost run
 - **WHEN** the last life is lost

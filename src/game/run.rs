@@ -8,14 +8,17 @@
 //!
 //! [`Plan::draw`] makes the whole run before the first step: rooms, what is in them, and
 //! which exit leads where. Playing it draws no more rooms, and the director never touches
-//! a world in play.
+//! a world in play. Each room is then a [`World`] of its own, with its own seed; hearts
+//! are full again in each, and lives, score, coins and what opponents learned go on.
 
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
 use super::chance::{Stream, Streams, Table};
+use super::habits::Habits;
 use super::level::{Level, LevelError, Rules, Theme};
+use super::world::{Carry, Exit, World};
 use super::{Character, Party};
 
 /// What a room is for.
@@ -605,5 +608,104 @@ impl Plan {
 
     pub fn stages(&self) -> usize {
         self.nodes.last().map_or(0, |node| node.stage + 1)
+    }
+}
+
+/// A run being played.
+#[derive(Clone, Debug)]
+pub struct Run {
+    plan: Plan,
+    /// As it is now: who leads may have changed.
+    party: Party,
+    at: usize,
+    carry: Carry,
+    habits: Habits,
+    /// Rooms crossed.
+    crossed: usize,
+    /// Steps played in the rooms left behind.
+    ticks: u64,
+    won: bool,
+}
+
+impl Run {
+    pub fn new(plan: Plan) -> Run {
+        Run {
+            party: plan.party,
+            plan,
+            at: 0,
+            carry: Carry::default(),
+            habits: Habits::UNKNOWN,
+            crossed: 0,
+            ticks: 0,
+            won: false,
+        }
+    }
+
+    /// The same run from its start.
+    pub fn again(&self) -> Run {
+        Run::new(self.plan.clone())
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+
+    /// The room being played.
+    pub fn node(&self) -> &Node {
+        &self.plan.nodes[self.at]
+    }
+
+    /// What waits behind an exit of this room.
+    pub fn behind(&self, exit: Exit) -> Option<Kind> {
+        let way = match exit {
+            Exit::Goal => 0,
+            Exit::Secret => 1,
+        };
+        let to = *self.node().next.get(way)?;
+        Some(self.plan.nodes[to].room.kind)
+    }
+
+    pub fn crossed(&self) -> usize {
+        self.crossed
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// It went all the way out.
+    pub fn won(&self) -> bool {
+        self.won
+    }
+
+    /// The world of this room.
+    pub(crate) fn enter(&self) -> World {
+        let node = self.node();
+        World::enter(Arc::clone(&node.level), self.party, self.carry)
+            .with_seed(node.seed)
+            .with_habits(self.habits)
+    }
+
+    /// `world`, this room's, is over. Whether there is another room to enter.
+    pub(crate) fn leave(&mut self, world: &World) -> bool {
+        self.ticks += world.tick();
+        let Some(exit) = world.exit() else {
+            return false;
+        };
+        self.crossed += 1;
+        self.carry = world.carry();
+        self.party.lead = world.player().character();
+        self.habits = *world.habits();
+        let way = usize::from(exit == Exit::Secret);
+        match self.node().next.get(way) {
+            Some(&to) => {
+                self.at = to;
+                true
+            }
+            None => {
+                self.won = true;
+                false
+            }
+        }
     }
 }

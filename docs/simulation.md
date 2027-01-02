@@ -107,12 +107,18 @@ The `Director` picks rooms and opponents by weight. It never repeats a room, nev
 opponents twice in a row on any way through, and goes easy after something hard. It never touches a
 world in play. `Plan::check` is what every run owes its player; a test draws 3,000.
 
+`Run` plays a plan: `Game::start_run` from the title, then `run.leave(world)` and `run.enter()` at each
+exit. Lives, score, coins, who is played and what opponents learned go on; hearts are full in each
+room. The run keeps to itself: of the campaign's `Progress` it only changes `archive`, runs played and
+won, the best score and the furthest room.
+
 One run is written out in `a_seed_is_the_same_run_everywhere`. A new room or a change to the director
 changes it, and every seed players have shared: do it on purpose.
 
 ## Replays
 
-`src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per
+`src/game/replay.rs`. A `Recording` is where a run starts (level, party, seed, what opponents already
+know of the party) plus one `Input` per
 tick. `Recording::hashes` plays it and returns `World::state_hash` after every
 tick; `first_difference` names the first tick where two runs part. The hash
 covers every field of `World` but the level itself, which a recording fixes. What a

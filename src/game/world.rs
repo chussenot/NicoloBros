@@ -184,9 +184,9 @@ pub struct World {
     checkpoints: Vec<Checkpoint>,
     goal: Option<Goal>,
     secret: Option<Goal>,
-    exit: Option<Exit>,
+    pub(super) exit: Option<Exit>,
     respawn: Vec2,
-    score: u32,
+    pub(super) score: u32,
     pub(super) coin_count: u32,
     pub(crate) lives: u32,
     pub(crate) hearts: u32,
@@ -312,6 +312,12 @@ impl World {
     /// The same start with the chance of `seed`; 0 until then.
     pub fn with_seed(mut self, seed: u64) -> World {
         self.fate = Fate::new(&self.level, seed);
+        self
+    }
+
+    /// The same start against opponents who know the party already.
+    pub fn with_habits(mut self, habits: Habits) -> World {
+        self.habits = habits;
         self
     }
 

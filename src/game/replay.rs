@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use super::habits::Habits;
 use super::level::Level;
 use super::party::Party;
 use super::world::{Carry, World};
@@ -22,6 +23,8 @@ pub struct Recording {
     pub carry: Carry,
     /// What chance has in store.
     pub seed: u64,
+    /// What opponents know of the party already.
+    pub habits: Habits,
     pub inputs: Vec<Input>,
 }
 
@@ -33,6 +36,7 @@ impl Recording {
             party: party.into(),
             carry,
             seed: 0,
+            habits: Habits::UNKNOWN,
             inputs: Vec::new(),
         }
     }
@@ -58,7 +62,9 @@ impl Recording {
 
     /// The world before the first input.
     pub fn start(&self) -> World {
-        World::enter(Arc::clone(&self.level), self.party, self.carry).with_seed(self.seed)
+        World::enter(Arc::clone(&self.level), self.party, self.carry)
+            .with_seed(self.seed)
+            .with_habits(self.habits)
     }
 
     /// Plays the run again, showing `see` each world and the events of its

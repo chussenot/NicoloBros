@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::campaign::{Campaign, LevelDef, WorldDef};
 use super::overworld::{Direction, NodeKind, STAR};
 use super::world::{Carry, Exit, World};
-use super::{Character, Input, Party};
+use super::{Character, Input, Party, Run};
 use crate::events::GameEvent;
 
 /// Steps the hero takes to cross one cell of the map (0.1 s).
@@ -22,6 +22,26 @@ pub const STEP_TICKS: u32 = 12;
 pub const STAR_LIVES: u32 = 1;
 /// The most lives a player can hold.
 pub const MAX_LIVES: u32 = 99;
+
+/// What is kept of fate runs: how they ended, and nothing that makes the next one easier.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Archive {
+    pub played: u32,
+    pub won: u32,
+    pub best_score: u32,
+    /// The most rooms crossed in a run.
+    pub furthest: u32,
+}
+
+impl Archive {
+    pub(crate) fn keep(&mut self, run: &Run, score: u32) {
+        self.played = self.played.saturating_add(1);
+        self.won = self.won.saturating_add(u32::from(run.won()));
+        self.best_score = self.best_score.max(score);
+        self.furthest = self.furthest.max(run.crossed() as u32);
+    }
+}
 
 /// What the save file keeps. Levels are named by [`LevelDef::key`], so adding
 /// or reordering worlds does not invalidate a save.
@@ -45,6 +65,8 @@ pub struct Progress {
     pub cleared: BTreeSet<String>,
     /// Levels left by their secret exit.
     pub secrets: BTreeSet<String>,
+    /// A table: after every plain value, as TOML wants it.
+    pub archive: Archive,
 }
 
 impl Default for Progress {
@@ -62,6 +84,7 @@ impl Default for Progress {
             place: String::new(),
             cleared: BTreeSet::new(),
             secrets: BTreeSet::new(),
+            archive: Archive::default(),
         }
     }
 }

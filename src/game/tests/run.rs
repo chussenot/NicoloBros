@@ -4,8 +4,11 @@ use super::reach::{can_reach, explore};
 use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::chance::Stream;
+use crate::game::habits::Habits;
+use crate::game::journey::Archive;
 use crate::game::level::Rules;
-use crate::game::run::{before_a_choice, Dressing, Kind, Node, Pack, Plan, Room, Rooms};
+use crate::game::replay::Recording;
+use crate::game::run::{before_a_choice, Dressing, Kind, Node, Pack, Plan, Room, Rooms, Run};
 use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
@@ -435,4 +438,277 @@ fn every_room_is_met() {
     }
     println!("RUN {met:?}");
     assert!(met.values().all(|n| *n >= 10), "{met:?}");
+}
+
+#[test]
+fn an_exit_leads_where_its_sign_says_and_what_was_won_goes_on() {
+    let rooms = Rooms::shipped();
+    let mut seen = [0, 0];
+    for seed in 0..40 {
+        let mut run = Run::new(Plan::draw(&rooms, seed, Party::alone(Character::Nico)));
+        while run.node().next.len() < 2 {
+            let mut world = run.enter();
+            world.exit = Some(Exit::Goal);
+            assert!(run.leave(&world));
+        }
+        for (way, exit) in [Exit::Goal, Exit::Secret].into_iter().enumerate() {
+            let mut run = run.clone();
+            let (sign, to) = (run.behind(exit), run.node().next[way]);
+            let mut world = run.enter();
+            world.exit = Some(exit);
+            (world.lives, world.score, world.coin_count) = (2, 750, 9);
+            world.hearts = 1;
+            let knows = Habits {
+                air: 0.9,
+                ..Habits::UNKNOWN
+            };
+            world = world.with_habits(knows);
+            assert!(run.leave(&world));
+            assert_eq!(run.node().seed, run.plan().nodes[to].seed);
+            assert_eq!(sign, Some(run.node().room.kind));
+            let next = run.enter();
+            assert_eq!(next.hearts(), next.max_hearts(), "rested");
+            let again = Recording {
+                seed: run.node().seed,
+                habits: knows,
+                ..Recording::new(
+                    Arc::clone(&run.node().level),
+                    Character::Nico,
+                    world.carry(),
+                )
+            };
+            assert_eq!(again.start().state_hash(), next.state_hash());
+            let carried = (next.lives(), next.score(), next.coin_count());
+            assert_eq!(carried, (2, 750, 9));
+            assert_eq!(*next.habits(), knows);
+            seen[way] += 1;
+        }
+        let [a, b] = run.node().next[..] else {
+            panic!("two ways")
+        };
+        assert!(a != b, "no choice at all");
+    }
+    assert_eq!(seen, [40, 40]);
+}
+
+/// Plays a run to its end, drawing which exit to take at each fork.
+fn play(rooms: &Rooms, seed: u64, party: Party) -> Result<Run, String> {
+    let mut run = Run::new(Plan::draw(rooms, seed, party));
+    let mut ways = Stream::new(seed);
+    loop {
+        let node = run.node().clone();
+        let second = node.next.len() == 2 && ways.below(2) == 1;
+        let mut bot = if second {
+            Autopilot::for_secret()
+        } else {
+            Autopilot::default()
+        };
+        let mut world = run.enter();
+        while world.status() == WorldStatus::Playing && world.time_left_secs() > 200 {
+            world.step(&bot.input(&world), &mut Vec::new());
+        }
+        if world.exit().is_none() {
+            let at = world.player().feet();
+            return Err(format!(
+                "seed {seed} {party:?}: stuck in {} ({:?}) at {at:?}, {} lives",
+                node.room.key,
+                node.dressing,
+                world.lives()
+            ));
+        }
+        if !run.leave(&world) {
+            return Ok(run);
+        }
+    }
+}
+
+#[test]
+fn the_bot_finishes_fifty_runs_alone_and_as_a_pair() {
+    let rooms = Rooms::shipped();
+    let next = std::sync::atomic::AtomicU64::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= 54 {
+                    return;
+                }
+                match play(&rooms, i * 7919, parties()[i as usize % 3]) {
+                    Ok(run) => assert!(run.won() && run.crossed() == run.plan().stages()),
+                    Err(why) => failures.lock().unwrap().push(why),
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Plays rooms until the screen changes.
+fn through(game: &mut Game, mut until: impl FnMut(&Game) -> bool) {
+    let mut bot = Autopilot::default();
+    for _ in 0..120 * 600 {
+        if until(game) {
+            return;
+        }
+        let world = game.world().unwrap();
+        if world.tick() == 0 {
+            bot = Autopilot::default();
+        }
+        let input = bot.input(world);
+        game.step(&input);
+    }
+    panic!("it takes too long");
+}
+
+fn press_start() -> Input {
+    Input {
+        start_pressed: true,
+        ..Input::default()
+    }
+}
+
+#[test]
+fn a_run_goes_from_the_title_through_its_rooms_and_back() {
+    let mut game = Game::campaign(Arc::new(Campaign::shipped()), Progress::default());
+    let before = game.journey().unwrap().progress().clone();
+    game.start_run(7);
+    assert_eq!(game.screen(), Screen::Playing);
+    assert_eq!(game.run().unwrap().node().room.kind, Kind::Start);
+    through(&mut game, |game| game.run().unwrap().crossed() == 2);
+    let ends = |game: &mut Game| {
+        let events = game.drain_events();
+        events
+            .iter()
+            .filter(|e| **e == GameEvent::LevelComplete)
+            .count()
+    };
+    assert_eq!(ends(&mut game), 0, "the music goes on from room to room");
+    assert_eq!(game.run().unwrap().node().stage, 2);
+    let world = game.world().unwrap();
+    assert!(world.level().rules().adaptive);
+    assert!(world.score() > 0 && world.coin_count() > 0, "they go on");
+
+    through(&mut game, |game| game.screen() != Screen::Playing);
+    assert_eq!(game.screen(), Screen::LevelComplete);
+    assert!(game.run().unwrap().won());
+    assert_eq!(ends(&mut game), 1);
+    let archive = &game.journey().unwrap().progress().archive;
+    assert_eq!((archive.played, archive.won), (1, 1));
+    assert_eq!(archive.best_score, game.world().unwrap().score());
+    let run = game.run().unwrap();
+    assert_eq!(archive.furthest, run.plan().stages() as u32);
+    assert!(
+        run.ticks() > 120 * 10 * run.crossed() as u64 / 4,
+        "{}",
+        run.ticks()
+    );
+
+    // The campaign has not moved.
+    let progress = game.journey().unwrap().progress().clone();
+    let without_archive = Progress {
+        archive: Archive::default(),
+        ..progress
+    };
+    assert_eq!(without_archive, before);
+    game.step(&press_start());
+    assert_eq!(game.screen(), Screen::Title);
+    assert!(game.run().is_none() && game.world().is_none());
+    game.step(&press_start());
+    assert_eq!(game.screen(), Screen::Map);
+    game.start_run(7);
+    assert!(game.run().is_none(), "only from the title");
+}
+
+#[test]
+fn a_lost_run_starts_again_the_same_or_is_left() {
+    for leave in [true, false] {
+        let mut game = Game::campaign(Arc::new(Campaign::shipped()), Progress::default());
+        game.start_run(11);
+        through(&mut game, |game| game.run().unwrap().crossed() == 1);
+        let world = game.world.as_mut().unwrap();
+        (world.lives, world.hearts, world.time_left_ticks) = (1, 1, 1);
+        while game.screen() == Screen::Playing {
+            game.step(&Input::default());
+        }
+        assert_eq!(game.screen(), Screen::GameOver);
+        let archive = &game.journey().unwrap().progress().archive;
+        assert_eq!((archive.played, archive.won, archive.furthest), (1, 0, 1));
+        game.step(&Input {
+            back_pressed: leave,
+            ..press_start()
+        });
+        if leave {
+            assert_eq!(game.screen(), Screen::Title);
+            assert!(game.run().is_none());
+        } else {
+            assert_eq!(game.screen(), Screen::Playing);
+            let run = game.run().unwrap();
+            assert_eq!((run.plan().seed, run.crossed()), (11, 0));
+            assert_eq!(game.world().unwrap().lives(), world::START_LIVES);
+        }
+    }
+}
+
+#[test]
+fn a_run_can_be_given_up() {
+    let mut game = Game::campaign(Arc::new(Campaign::shipped()), Progress::default());
+    game.start_run(3);
+    game.step(&Input {
+        pause_pressed: true,
+        ..Input::default()
+    });
+    game.step(&Input {
+        back_pressed: true,
+        ..Input::default()
+    });
+    assert_eq!(game.screen(), Screen::Title);
+    let progress = game.journey().unwrap().progress();
+    assert_eq!((progress.archive.played, progress.archive.won), (1, 0));
+}
+
+#[test]
+fn who_is_played_goes_on_to_the_next_room() {
+    let plan = Plan::draw(&Rooms::shipped(), 5, Party::both(Character::Nico));
+    let mut run = Run::new(plan.clone());
+    let mut world = run.enter();
+    let switch = Input {
+        switch_pressed: true,
+        ..Input::default()
+    };
+    for _ in 0..240 {
+        if world.player().character() == Character::Nico {
+            world.step(&switch, &mut Vec::new());
+        }
+    }
+    assert_eq!(world.player().character(), Character::Lola);
+    world.exit = Some(Exit::Goal);
+    assert!(run.leave(&world));
+    assert_eq!(run.enter().player().character(), Character::Lola);
+    assert_eq!(run.again().enter().player().character(), Character::Nico);
+
+    let party = Party {
+        two_players: true,
+        ..plan.party
+    };
+    let run = Run::new(Plan { party, ..plan });
+    assert!(run.enter().has_two_players());
+}
+
+#[test]
+fn the_archive_keeps_the_best() {
+    let mut run = Run::new(Plan::draw(
+        &Rooms::shipped(),
+        5,
+        Party::alone(Character::Nico),
+    ));
+    let mut world = run.enter();
+    world.exit = Some(Exit::Goal);
+    run.leave(&world);
+    let mut archive = Archive::default();
+    archive.keep(&run, 900);
+    archive.keep(&run.again(), 100);
+    let best = (archive.played, archive.best_score, archive.furthest);
+    assert_eq!(best, (2, 900, 1));
 }

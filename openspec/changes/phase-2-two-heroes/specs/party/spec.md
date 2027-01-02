@@ -105,8 +105,9 @@ first one's stands, at no cost, unless one of them stands on a plate.
 - **THEN** each hero does what their own player pressed
 
 ### Requirement: Nico launches Lola
-A slam that lands within `LAUNCH_REACH` of Lola standing at about the same height SHALL throw
-her up at `LAUNCH_SPEED`, keeping her horizontal speed, whoever plays whom.
+A slam that lands within `LAUNCH_REACH` of Lola, with no wall between them, while she is at
+about the same height or has just jumped from there, SHALL throw
+her up at the speed of a spring, keeping her horizontal speed, whoever plays whom.
 
 #### Scenario: Launch and switch
 - **WHEN** Nico slams beside a waiting Lola and switch is pressed

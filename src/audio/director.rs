@@ -253,7 +253,7 @@ impl Director {
                 out.push(play(Cue::Stomp, STOMP_GAIN, self.pan(x), 0.6, 0.0))
             }
             // A jump, lower and louder: the same spring in the step, a bigger coil.
-            GameEvent::Sprung { x, .. } => {
+            GameEvent::Sprung { x, .. } | GameEvent::Launched { x, .. } => {
                 out.push(play(Cue::Jump, SPRING_GAIN, self.pan(x), 0.7, 0.0))
             }
             GameEvent::DashStarted { x, .. } => {

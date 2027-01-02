@@ -153,7 +153,7 @@ pub struct Player {
     pub(crate) riding: Option<usize>,
     /// The wall Lola touches, or just touched, in the air.
     pub(crate) wall: Option<Wall>,
-    /// Sides she rebounded off since she last stood, stomped or took a spring:
+    /// Sides she rebounded off since she last stood, stomped or was thrown up:
     /// a wall on her left, a wall on her right.
     pub(crate) rebounded: [bool; 2],
     /// Nico landed hard on the last step: a jump taken now is a bounce.
@@ -684,6 +684,24 @@ impl Player {
     /// Off a spring: up at a fixed speed, a dash over, its horizontal speed kept.
     /// A jump pressed around now counts for nothing, so it cannot cut the launch.
     fn spring(&mut self, events: &mut Vec<GameEvent>) {
+        let feet = self.throw_up(events);
+        events.push(GameEvent::Sprung {
+            x: feet.x,
+            y: feet.y,
+        });
+    }
+
+    /// Nico's slam beside her throws her up, as a spring would.
+    pub(crate) fn launch(&mut self, events: &mut Vec<GameEvent>) {
+        let feet = self.throw_up(events);
+        events.push(GameEvent::Launched {
+            x: feet.x,
+            y: feet.y,
+        });
+    }
+
+    /// Returns where the feet left from.
+    fn throw_up(&mut self, events: &mut Vec<GameEvent>) -> Vec2 {
         self.end_dash(events);
         self.vel.y = -SPRING_SPEED;
         self.on_ground = false;
@@ -692,11 +710,7 @@ impl Player {
         self.jump_rising = false;
         self.rebounded = [false; 2];
         self.wall = None;
-        let feet = self.body.feet();
-        events.push(GameEvent::Sprung {
-            x: feet.x,
-            y: feet.y,
-        });
+        self.body.feet()
     }
 
     fn update_dead(&mut self) {

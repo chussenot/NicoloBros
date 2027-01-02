@@ -3,7 +3,7 @@
 use super::*;
 use crate::game::autopilot::Autopilot;
 use crate::game::familiar::FOLLOW_STEPS;
-use crate::game::party::{HELPER_PATIENCE, HELPER_REACH_X, HELPER_REACH_Y};
+use crate::game::party::{HELPER_PATIENCE, HELPER_REACH_X, HELPER_REACH_Y, LAUNCH_REACH};
 use crate::game::player::DEATH_TICKS;
 use crate::game::replay::{first_difference, Recording};
 use crate::game::world::MAX_HEARTS;
@@ -580,4 +580,213 @@ fn the_hash_sees_what_the_helper_remembers() {
     assert!(changed(&|p| p.wait = true));
     assert!(changed(&|p| p.away = true));
     assert!(changed(&|p| p.hero.vel.x += 1.0));
+}
+
+const SLAM: Input = Input {
+    slam_pressed: true,
+    ..NOTHING
+};
+/// The row of [`FLAT`]'s floor, px.
+const FLOOR: f32 = 7.0 * TILE;
+
+/// Nico in the air at column 10, Lola waiting `gap` px to his right.
+fn about_to_slam(lead: Character, gap: f32) -> World {
+    let mut world = both(FLAT, lead);
+    step(&mut world, WAIT);
+    let lola = Player::spawn_as(Vec2::new(10.0 * TILE + gap, FLOOR), Character::Lola);
+    let mut nico = Player::spawn_as(Vec2::new(10.0 * TILE, FLOOR - 60.0), Character::Nico);
+    nico.on_ground = false;
+    let partner = &mut world.partner.as_mut().unwrap().hero;
+    (world.player, *partner) = match lead {
+        Character::Nico => (nico, lola),
+        Character::Lola => (lola, nico),
+    };
+    world
+}
+
+/// The highest Lola's feet get above the floor.
+fn lola_rises(world: &mut World, inputs: impl Fn(usize) -> Input) -> (f32, Vec<GameEvent>) {
+    let (mut top, mut events) = (0.0_f32, Vec::new());
+    for t in 0..120 {
+        events.extend(step(world, inputs(t)));
+        let heroes = [Some(world.player()), world.partner()];
+        let lola = heroes.into_iter().flatten();
+        let lola = lola.filter(|h| h.character() == Character::Lola);
+        top = lola.fold(top, |top, h| top.max(FLOOR - h.feet().y));
+    }
+    (top, events)
+}
+
+fn launches(events: &[GameEvent]) -> usize {
+    let is = |e: &&GameEvent| matches!(e, GameEvent::Launched { .. });
+    events.iter().filter(is).count()
+}
+
+#[test]
+fn a_slam_beside_lola_throws_her_higher_than_she_jumps() {
+    let mut world = about_to_slam(Character::Lola, 200.0);
+    let run_up = |t| Input {
+        jump: t >= 60,
+        jump_pressed: t == 60,
+        run: true,
+        ..RIGHT
+    };
+    let (jump, _) = lola_rises(&mut world, run_up);
+    assert!(jump > 120.0, "her best jump: {jump}");
+
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    let (rise, events) = lola_rises(&mut world, |t| if t == 0 { SLAM } else { NOTHING });
+    assert_eq!(launches(&events), 1);
+    assert!(rise > jump + TILE, "{rise}, {jump}");
+    assert!(world.partner_waits(), "she waits on, where she comes down");
+}
+
+#[test]
+fn lola_is_played_in_the_air_after_a_launch_and_a_switch() {
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    let (rise, events) = lola_rises(&mut world, |t| match t {
+        0 => SLAM,
+        20 => SWITCH,
+        21.. => RIGHT,
+        _ => NOTHING,
+    });
+    assert_eq!(launches(&events), 1);
+    assert_eq!(world.player().character(), Character::Lola);
+    assert!(rise > 200.0, "the switch does not cut it: {rise}");
+    assert!(world.player().feet().x > 10.0 * TILE + 100.0);
+}
+
+#[test]
+fn a_slam_left_by_a_switch_launches_the_lola_who_is_played() {
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    step(&mut world, SLAM);
+    step(&mut world, SWITCH);
+    assert_eq!(world.player().character(), Character::Lola);
+    world.player.vel.x = 150.0;
+    let mut launched = false;
+    for _ in 0..20 {
+        let before = world.player().velocity().x;
+        if launches(&step(&mut world, RIGHT)) == 1 {
+            launched = true;
+            assert!(world.player().velocity().x >= before, "her speed is kept");
+            assert!(world.player().velocity().y < 0.0);
+        }
+    }
+    assert!(launched);
+}
+
+#[test]
+fn a_slam_far_from_lola_or_on_another_floor_does_nothing_to_her() {
+    let slam = |t| if t == 0 { SLAM } else { NOTHING };
+    let mut world = about_to_slam(Character::Nico, LAUNCH_REACH + 1.0);
+    assert_eq!(launches(&lola_rises(&mut world, slam).1), 0);
+
+    let ledge = FLAT.replace("....P......", "....P.....#");
+    let world = about_to_slam(Character::Nico, 50.0);
+    let level = Level::parse(&ledge).unwrap();
+    let mut on_ledge = World::enter(
+        Arc::new(level),
+        Party::both(Character::Nico),
+        Carry::default(),
+    );
+    step(&mut on_ledge, WAIT);
+    on_ledge.player = world.player().clone();
+    on_ledge.player.body.x = 9.0 * TILE - 4.0;
+    place(&mut on_ledge, 10.5 * TILE, FLOOR - TILE);
+    assert_eq!(launches(&lola_rises(&mut on_ledge, slam).1), 0);
+
+    // No slam, no launch: a plain landing is not enough.
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    assert_eq!(launches(&lola_rises(&mut world, |_| NOTHING).1), 0);
+}
+
+#[test]
+fn a_launch_takes_over_a_jump_pressed_a_little_early() {
+    let jump = Input {
+        jump: true,
+        jump_pressed: true,
+        ..NOTHING
+    };
+    // He lands on tick 6.
+    for early in 2..6 {
+        let mut world = about_to_slam(Character::Nico, -50.0);
+        let (rise, events) = lola_rises(&mut world, |t| match t {
+            0 => SLAM,
+            1 => SWITCH,
+            _ if t == early => jump,
+            _ => NOTHING,
+        });
+        assert_eq!(launches(&events), 1, "{early}");
+        assert!(rise > 200.0, "{early}: {rise}");
+    }
+    // On her way down she is out of it.
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    place(&mut world, 10.0 * TILE + 50.0, FLOOR - 60.0);
+    let lola = &mut world.partner.as_mut().unwrap().hero;
+    lola.on_ground = false;
+    step(&mut world, SLAM);
+    let events = steps(&mut world, NOTHING, 30);
+    assert_eq!(launches(&events), 0);
+}
+
+#[test]
+fn no_launch_through_a_wall_or_a_broken_floor_nor_on_coming_back() {
+    let slam = |t| if t == 0 { SLAM } else { NOTHING };
+    let on = |map: &str, gap: f32| {
+        let level = Arc::new(Level::parse(map).unwrap());
+        let mut world = World::enter(level, Party::both(Character::Nico), Carry::default());
+        step(&mut world, WAIT);
+        world.player = about_to_slam(Character::Nico, 0.0).player;
+        place(&mut world, 10.0 * TILE + gap, FLOOR);
+        world
+    };
+    assert_eq!(launches(&lola_rises(&mut on(FLAT, 60.0), slam).1), 1);
+    for wall in ["#", "H"] {
+        // Column 11, between them.
+        let map = FLAT.replace("....P......", &format!("....P......{wall}")[..]);
+        let map = map.replace(
+            &format!("{wall}................................................."),
+            &format!("{wall}................................................"),
+        );
+        let mut world = on(&map, 60.0);
+        world.player.body.x -= 6.0;
+        assert_eq!(launches(&lola_rises(&mut world, slam).1), 0, "{wall}");
+    }
+    let broken = FLAT.replace("############", "#########XXX") + "\n" + &"#".repeat(60);
+    let mut world = on(&broken, 50.0);
+    step(&mut world, SLAM);
+    let mut events = Vec::new();
+    while world.blocks_broken() == 0 {
+        events = step(&mut world, NOTHING);
+    }
+    assert_eq!(launches(&events), 0, "he went on through");
+
+    let mut world = about_to_slam(Character::Nico, 50.0);
+    world.partner.as_mut().unwrap().away = true;
+    let events = lola_rises(&mut world, slam).1;
+    assert!(joined(&events));
+    assert_eq!(launches(&events), 0);
+}
+
+#[test]
+fn a_run_with_a_launch_replays() {
+    let level = Arc::new(Level::parse(FLAT).unwrap());
+    let party = Party::both(Character::Nico);
+    let mut run = Recording::new(level, party, Carry::default());
+    let mut t = 0;
+    let world = run.record(300, |_| {
+        t += 1;
+        Some(Input {
+            right: t < 60,
+            jump: (100..130).contains(&t),
+            jump_pressed: t == 100,
+            slam_pressed: t == 130,
+            switch_pressed: t == 150,
+            ..NOTHING
+        })
+    });
+    let mut launched = 0;
+    run.replay(|_, events| launched += launches(events));
+    assert_eq!(launched, 1);
+    assert_eq!(run.hashes().last(), Some(&world.state_hash()));
 }

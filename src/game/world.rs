@@ -8,7 +8,7 @@ use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::level::{Cell, Gate, Level, Tile, TILE};
-use super::party::{Partner, Party};
+use super::party::{Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y};
 use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
 use super::player::{under_feet, DeathCause, Player};
@@ -513,9 +513,13 @@ impl World {
         self.command_party(input, events);
         self.player
             .update(&self.level, self.platform_clock, input, events);
-        self.move_partner(events);
+        let came_back = self.move_partner(events);
         self.platform_clock += 1;
         self.break_blocks(events);
+        // Nobody is thrown up on the tick they appear.
+        if !came_back {
+            self.launch_lola(events);
+        }
         self.move_gates(events);
         if self.player.on_ground() {
             self.stomp_chain = 0;
@@ -624,15 +628,17 @@ impl World {
         floor
     }
 
-    /// The helper's step. Nothing they do is heard or counted.
-    fn move_partner(&mut self, events: &mut Vec<GameEvent>) {
+    /// The helper's step. Nothing they do is heard or counted. Whether they came back
+    /// beside the played hero.
+    fn move_partner(&mut self, events: &mut Vec<GameEvent>) -> bool {
         let Some(partner) = self.partner.as_mut() else {
-            return;
+            return false;
         };
         if !partner.away {
             partner.step(&self.player, &self.level, self.platform_clock);
         }
-        if partner.is_lost() && self.player.on_ground() {
+        let comes_back = partner.is_lost() && self.player.on_ground();
+        if comes_back {
             *partner = Partner::join(partner.hero.character(), &self.player);
             let Vec2 { x, y } = partner.hero.center();
             events.push(GameEvent::HelperJoined { x, y });
@@ -640,6 +646,7 @@ impl World {
                 self.familiar = Some(Familiar::beside(&partner.hero, &self.level));
             }
         }
+        comes_back
     }
 
     /// Breaks the cracked blocks a slam came down on.
@@ -657,6 +664,34 @@ impl World {
                 let Vec2 { x, y } = cell.center();
                 events.push(GameEvent::BlockBroken { x, y });
             }
+        }
+    }
+
+    /// Nico's slam throws up Lola standing beside him, whoever is played.
+    fn launch_lola(&mut self, events: &mut Vec<GameEvent>) {
+        let Some(partner) = self.partner.as_mut() else {
+            return;
+        };
+        let (nico, lola) = match self.player.character() {
+            Character::Nico => (&self.player, &mut partner.hero),
+            Character::Lola => (&partner.hero, &mut self.player),
+        };
+        // Still slamming, he went through what he hit.
+        if nico.slam_hit.is_none() || nico.slamming {
+            return;
+        }
+        let (from, to) = (nico.feet(), lola.feet());
+        let up = from.y - to.y;
+        let level_with_him = up.abs() <= LAUNCH_REACH_Y;
+        // A jump pressed a little too early is taken over, as at a spring.
+        let just_jumped = lola.velocity().y < 0.0 && (0.0..=LAUNCH_GRACE).contains(&up);
+        let row = tile_coord(from.y - 1.0);
+        let (left, right) = (tile_coord(from.x.min(to.x)), tile_coord(from.x.max(to.x)));
+        if (level_with_him || just_jumped)
+            && (from.x - to.x).abs() <= LAUNCH_REACH
+            && !(left..=right).any(|col| self.level.is_solid(col, row))
+        {
+            lola.launch(events);
         }
     }
 

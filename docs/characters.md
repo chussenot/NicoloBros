@@ -84,6 +84,15 @@ until he lands, stomps, is hurt or takes a spring.
   after any heavy landing.
 - Emits `GameEvent::SlamStarted`, `BlockBroken` for each block, then `Landed`.
 
+## The launch (both heroes)
+
+A slam that lands within `LAUNCH_REACH` = 72 px of Lola, centre to centre, throws her up at
+a spring's speed: about 7 tiles, with her speed along the ground kept. Not through a wall
+or a closed gate. Her feet have to be within `LAUNCH_REACH_Y` = 20 px of his
+height; a jump pressed up to about 10 ticks too early is taken over. Whoever is played: slam, switch and steer her,
+or switch during the slam. A helper who has caught up rests within reach.
+Emits `GameEvent::Launched`.
+
 ## The cat (Lola only)
 
 Code: `src/game/familiar.rs`. Key: **V** (`Input::familiar_pressed`, an edge).

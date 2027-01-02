@@ -21,6 +21,7 @@ mod run;
 mod slam;
 mod springs;
 mod techniques;
+mod tempers;
 mod two_players;
 mod worlds;
 

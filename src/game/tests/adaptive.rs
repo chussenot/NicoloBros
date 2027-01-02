@@ -745,3 +745,149 @@ fn a_king_who_does_not_learn_only_charges() {
     }
     assert_eq!((world.fate(), world.habits()), (&fate, &Habits::UNKNOWN));
 }
+
+/// The king's hall, with another boss in it.
+fn hall(boss: char) -> Arc<Level> {
+    let map = include_str!("../../../labs/king.txt").replace('K', &boss.to_string());
+    let level = Level::parse(&map).unwrap();
+    let rules = level::Rules {
+        adaptive: true,
+        ..level.rules()
+    };
+    Arc::new(level.with_rules(rules))
+}
+
+#[test]
+fn every_boss_has_plans_and_announces_each_in_full() {
+    for boss in ['K', 'V', 'Z'] {
+        let mut plans = std::collections::HashSet::new();
+        for seed in 0..10 {
+            let mut world =
+                World::enter(hall(boss), Character::Nico, Carry::default()).with_seed(seed);
+            world.player = Player::spawn_as(Cell::new(22, 10).floor(), Character::Nico);
+            let (mut wound, mut was) = (0, BossState::Asleep);
+            let (mut rushes, mut dazed) = (0, 0);
+            for _ in 0..120 * 60 {
+                world.player.invuln = 2;
+                world.step(&Input::default(), &mut Vec::new());
+                let now = world.boss().unwrap().state();
+                match now {
+                    BossState::WindingUp { .. } => wound += 1,
+                    BossState::Attacking { .. } if !matches!(was, BossState::Attacking { .. }) => {
+                        assert!(wound >= WINDUP_TICKS, "{boss}: {wound}");
+                        (wound, rushes) = (0, rushes + 1);
+                        plans.insert(world.boss().unwrap().plan());
+                    }
+                    BossState::Dazed { .. } if !matches!(was, BossState::Dazed { .. }) => {
+                        let most = if boss == 'K' { 2 } else { 1 };
+                        assert!(rushes <= most, "{boss}: {rushes} without a daze");
+                        rushes = 0;
+                    }
+                    _ => {}
+                }
+                if matches!(now, BossState::Dazed { .. }) {
+                    dazed += 1;
+                } else if dazed > 0 {
+                    assert!(dazed >= 60, "{boss}: a moment to hit, not {dazed} steps");
+                    dazed = 0;
+                }
+                was = now;
+            }
+        }
+        assert!(plans.contains(&Plan::Hold), "{boss}: {plans:?}");
+        // Cut short, a dive or a roll that bounces back leaves no time to answer.
+        assert_eq!(plans.contains(&Plan::Feint), boss == 'K', "{boss}");
+    }
+}
+
+#[test]
+fn the_bot_beats_every_boss_who_learns() {
+    for boss in ['V', 'Z'] {
+        for (hero, seed) in Character::ALL
+            .into_iter()
+            .flat_map(|h| [(h, 1), (h, 2), (h, 3)])
+        {
+            let mut world = World::enter(hall(boss), hero, Carry::default()).with_seed(seed);
+            let mut bot = Autopilot::default();
+            while world.status() == WorldStatus::Playing && world.time_left_secs() > 150 {
+                world.step(&bot.input(&world), &mut Vec::new());
+            }
+            assert_eq!(world.exit(), Some(Exit::Goal), "{boss} {hero:?} {seed}");
+        }
+    }
+}
+
+/// Wherever a hero stands still when a boss who held his attack goes at last, 0.3 s later
+/// there is still something to do: walk, run or jump, now or a little later.
+#[test]
+fn every_held_attack_can_be_answered_by_a_human() {
+    const LATE: u32 = 36;
+    let jumps = [
+        None,
+        Some(0),
+        Some(15),
+        Some(30),
+        Some(45),
+        Some(60),
+        Some(80),
+    ];
+    let answers = [-1, 0, 1]
+        .into_iter()
+        .flat_map(|way| jumps.map(|jump| (way, jump)));
+    let answers: Vec<_> = answers.collect();
+    for (boss, hp, hero) in ['K', 'V', 'Z']
+        .into_iter()
+        .flat_map(|boss| [(boss, 3), (boss, 1)])
+        .flat_map(|(boss, hp)| Character::ALL.map(|hero| (boss, hp, hero)))
+    {
+        let mut ready = World::enter(hall(boss), hero, Carry::default()).with_seed(1);
+        ready.player = Player::spawn_as(Cell::new(22, 10).floor(), hero);
+        ready.enemies.clear();
+        let mut was = BossState::Asleep;
+        while !ready.boss().unwrap().is_choosing(was) {
+            was = ready.boss().unwrap().state();
+            ready.player.invuln = 2;
+            step(&mut ready, &Input::default());
+        }
+        let king = ready.boss.as_mut().unwrap();
+        king.hp = hp;
+        king.set_plan(Plan::Hold);
+        let (at, (low, high)) = (king.aabb().center_x(), king.arena());
+        let places = (-10..=10).map(|i| at + i as f32 * 30.0);
+        for x in places.filter(|x| *x > low + 20.0 && *x < high - 20.0) {
+            let mut world = ready.clone();
+            world.player = Player::spawn_as(Vec2::new(x, ready.player().feet().y), hero);
+            while !matches!(world.boss().unwrap().state(), BossState::Attacking { .. }) {
+                world.player.invuln = 2;
+                step(&mut world, &Input::default());
+            }
+            world.player.invuln = 0;
+            let works = |&(way, jump): &(i32, Option<u32>)| {
+                let mut world = world.clone();
+                let hearts = world.hearts();
+                for tick in 0..600 {
+                    let since = tick - LATE.min(tick);
+                    let on = tick >= LATE;
+                    let input = Input {
+                        left: on && way < 0,
+                        right: on && way > 0,
+                        run: on,
+                        jump: on && jump.is_some_and(|jump| since >= jump),
+                        jump_pressed: on && jump == Some(since),
+                        ..Input::default()
+                    };
+                    step(&mut world, &input);
+                    let boss = world.boss().unwrap();
+                    if world.hearts() < hearts || world.player().is_dead() {
+                        return false;
+                    }
+                    if boss.hp() < hp || matches!(boss.state(), BossState::Dazed { .. }) {
+                        return true;
+                    }
+                }
+                true
+            };
+            assert!(answers.iter().any(works), "{boss} {hp} {hero:?} {}", x - at);
+        }
+    }
+}

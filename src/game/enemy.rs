@@ -20,6 +20,7 @@
 use super::habits::Hop;
 use super::level::{Cell, Level, Tile, TILE};
 use super::physics::{move_body, tile_coord, Aabb, Facing, Vec2};
+use super::temper::Temper;
 use super::TICK;
 
 pub const WALKER_W: f32 = 26.0;
@@ -126,6 +127,10 @@ pub struct Enemy {
     home: Vec2,
     /// A hopper's next hop.
     pub(crate) hop: Hop,
+    /// What sort of its kind it is, in a level whose opponents have one.
+    pub(crate) temper: Option<Temper>,
+    /// How fast it walks, as a share of its usual speed.
+    pub(crate) pace: f32,
 }
 
 impl Enemy {
@@ -145,6 +150,8 @@ impl Enemy {
             prev_body: body,
             home: cell.floor(),
             hop: Hop::default(),
+            temper: None,
+            pace: 1.0,
         }
     }
 
@@ -191,6 +198,33 @@ impl Enemy {
     /// Can hurt the player, or be stomped: anything but squashed.
     pub fn is_harmful(&self) -> bool {
         !matches!(self.state, EnemyState::Squashed { .. })
+    }
+
+    pub(crate) fn with_temper(self, temper: Option<Temper>) -> Enemy {
+        Enemy { temper, ..self }
+    }
+
+    /// Its sort, if it has one.
+    pub fn temper(&self) -> Option<Temper> {
+        self.temper
+    }
+
+    /// Where it was placed.
+    pub(crate) fn home(&self) -> Vec2 {
+        self.home
+    }
+
+    /// Turns a walker to `side` (-1 or 1), unless it could not take a step there.
+    pub(crate) fn turn(&mut self, side: f32, level: &Level) {
+        let was = self.facing;
+        if side != 0.0 && side != was.sign() {
+            self.facing = was.flipped();
+            let ahead = self.body.center_x() + side * (self.body.w * 0.5 + 1.0);
+            let feet_row = tile_coord(self.body.bottom() - 1.0);
+            if !self.can_walk_ahead(level) || level.is_solid(tile_coord(ahead), feet_row) {
+                self.facing = was;
+            }
+        }
     }
 
     /// A hopper's telegraph starts on this step: the time to choose its hop.
@@ -305,7 +339,7 @@ impl Enemy {
     }
 
     fn update_walker(&mut self, level: &Level, speed: f32) {
-        self.vel.x = self.facing.sign() * speed * level.rules().enemy_speed;
+        self.vel.x = self.facing.sign() * speed * self.pace * level.rules().enemy_speed;
         self.fall();
         let hit = move_body(level, &mut self.body, &mut self.vel, TICK);
         self.on_ground = hit.down;

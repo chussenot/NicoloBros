@@ -86,15 +86,24 @@ crouch shows which: stretched forward for a long hop, drawn up for a high one. T
 comes from the enemy stream, and habits weigh it within `MIN_WEIGHT` and `MAX_WEIGHT`. Without
 `adaptive` nothing is noted or drawn. No campaign level has it.
 
-The beetle king picks a plan as he starts to wind up, from the same stream:
+A boss picks a plan as it starts to wind up, from the same stream:
 
 | Plan | What he does | Drawn more against |
 |---|---|---|
 | charge | rushes to the wall, and is dazed | |
-| feint | stops after 3 tiles, unless the wall comes first, winds up again in full, charges | whoever jumps as soon as he rushes |
+| feint, the beetle king only | stops after 3 tiles, unless the wall comes first, winds up again in full, charges | whoever jumps as soon as he rushes |
 | hold | winds up, looks ready, waits 0.35 s more, charges | whoever dashes before he moves |
 
-The habit of dashing is noted once for each attack, on the step he looks ready. Nothing shows the plan. Each rush across the arena still follows a whole wind-up, and ends in a daze.
+The habit of dashing is noted once for each attack, on the step he looks ready. Nothing shows the plan. The queen
+and the king of spines do not feint: a dive cut short ends over the hero with no time to answer the
+next one, and a roll bounces off walls. Each rush across the arena still follows a whole wind-up, and ends in a daze.
+
+### Tempers
+
+`src/game/temper.rs`. In a level whose opponents learn, each beetle and hedgehog has one temper for
+life, drawn from the world's seed and its number: hunter, guardian, collector, gambler or mimic. Twice
+a second it may turn round or change pace, from where heroes were before the step. It sees 8 tiles
+along its floor, and not through walls, floors or over a gap. A mark over its head says which it is.
 
 ## Fate runs
 

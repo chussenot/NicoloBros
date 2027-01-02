@@ -40,6 +40,8 @@ pub enum ZoneState {
 /// The chance in a world: its random numbers, and what they made of its zones.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fate {
+    /// What it all comes from.
+    pub(crate) seed: u64,
     pub(crate) streams: Streams,
     /// In the order of [`Level::zones`].
     pub(super) zones: Vec<ZoneState>,
@@ -52,6 +54,7 @@ pub struct Fate {
 impl Fate {
     pub(crate) fn new(level: &Level, seed: u64) -> Fate {
         Fate {
+            seed,
             streams: Streams::new(seed),
             zones: vec![ZoneState::Unobserved; level.zones().len()],
             shakes: 0,

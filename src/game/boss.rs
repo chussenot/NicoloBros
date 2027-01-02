@@ -131,7 +131,7 @@ pub struct Boss {
     prev_body: Aabb,
     facing: Facing,
     state: BossState,
-    hp: u32,
+    pub(super) hp: u32,
     invuln: u32,
     /// The arena's left and right limits, in pixels.
     arena: (f32, f32),
@@ -210,8 +210,7 @@ impl Boss {
 
     /// An attack starts on this step: the time to choose what to do with it.
     pub(crate) fn is_choosing(&self, before: BossState) -> bool {
-        self.kind == BossKind::Beetle
-            && matches!(before, BossState::Roaming { .. })
+        matches!(before, BossState::Roaming { .. })
             && matches!(self.state, BossState::WindingUp { .. })
     }
 

@@ -61,10 +61,22 @@ fn panel(cx: f32, cy: f32, w: f32, h: f32, u: f32) {
     draw_rectangle(x, y + h - border, w, border, to_color([20, 22, 40, 255]));
 }
 
-/// A line of text centred on `cx`.
+/// Left free at each side of a panel, px of a window 720 high.
+const MARGIN: f32 = 12.0;
+
+/// `px`, or less where `text` would be wider than `wide`. Not rounded: letters a little uneven
+/// are easier to read than letters half as tall.
+fn fitting(text: &str, px: f32, wide: f32) -> f32 {
+    px.min(wide / PixelFont::width(text, 1.0).max(1.0))
+}
+
+/// A line of text centred on `cx`, the middle of the window, and inside it.
 fn centred(font: &PixelFont, text: &str, cx: f32, y: f32, px: f32, colour: Rgba) {
+    let px = fitting(text, px, 2.0 * (cx - MARGIN));
     font.draw_centered_shadowed(text, cx, y, px, colour, 1.0);
 }
+
+const UNSAVED: &str = "THE SAVE IS FROM A LATER GAME, OR CANNOT BE READ: NOTHING WILL BE KEPT";
 
 /// The title: logo, the cast, the prompt and the controls, over the level
 /// scrolling past (drawn by the caller).
@@ -177,8 +189,7 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
 
     let small = (2.0 * u).round().max(1.0);
     if info.unsaved {
-        let note = "THE SAVE IS FROM A LATER GAME, OR CANNOT BE READ: NOTHING WILL BE KEPT";
-        centred(font, note, cx, 12.0 * u, small, palette::TEXT_WARN);
+        centred(font, UNSAVED, cx, 12.0 * u, small, palette::TEXT_WARN);
     }
     if let Some(archive) = &info.archive {
         centred(
@@ -206,7 +217,9 @@ pub fn draw_title(font: &PixelFont, sprites: &Sprites, info: &TitleInfo, w: f32,
     if info.high_score > 0 {
         let best = format!("BEST {}", padded(info.high_score, 6));
         let bx = w - 20.0 * u - PixelFont::width(&best, tag_px);
-        font.draw_shadowed(&best, bx, 20.0 * u, tag_px, palette::TEXT_GOLD, 1.0);
+        // Under the warning, if there is one.
+        let y = if info.unsaved { 40.0 } else { 20.0 } * u;
+        font.draw_shadowed(&best, bx, y, tag_px, palette::TEXT_GOLD, 1.0);
     }
 }
 
@@ -293,7 +306,8 @@ pub fn draw_pause(font: &PixelFont, leave: Option<&str>, w: f32, h: f32) {
     let u = ui_scale(h);
     dim(w, h, 0.45);
     let (cx, cy) = (w * 0.5, h * 0.5);
-    panel(cx, cy, 800.0 * u, 200.0 * u, u);
+    let wide = 800.0 * u;
+    panel(cx, cy, wide, 200.0 * u, u);
     centred(
         font,
         "PAUSED",
@@ -303,15 +317,16 @@ pub fn draw_pause(font: &PixelFont, leave: Option<&str>, w: f32, h: f32) {
         palette::TEXT,
     );
     let small = (3.0 * u).round();
+    let keys = match leave {
+        Some(to) => format!("ENTER: RESUME   BACKSPACE: {to}"),
+        None => "ENTER OR ESC: RESUME".to_owned(),
+    };
     centred(
         font,
-        &match leave {
-            Some(to) => format!("ENTER: RESUME   BACKSPACE: {to}"),
-            None => "ENTER OR ESC: RESUME".to_owned(),
-        },
+        &keys,
         cx,
         cy + 10.0 * u,
-        small,
+        fitting(&keys, small, wide - 2.0 * MARGIN * u),
         palette::TEXT_GOLD,
     );
     centred(
@@ -338,7 +353,8 @@ pub fn draw_victory(
     let u = ui_scale(h);
     dim(w, h, (since / 0.4).clamp(0.0, 1.0) * 0.4);
     let (cx, cy) = (w * 0.5, h * 0.5);
-    panel(cx, cy, 600.0 * u, 330.0 * u, u);
+    let wide = 600.0 * u;
+    panel(cx, cy, wide, 330.0 * u, u);
     centred(
         font,
         match world.exit() {
@@ -356,7 +372,7 @@ pub fn draw_victory(
             news,
             cx,
             cy + 94.0 * u,
-            (2.0 * u).round().max(1.0),
+            fitting(news, (2.0 * u).round(), wide - 2.0 * MARGIN * u),
             [96, 232, 210, 255],
         );
     }
@@ -537,6 +553,47 @@ mod tests {
         assert_eq!(tally(1000, 9.0, 1.0), 1000);
         assert_eq!(tally(1000, f32::NAN, 1.0), 1000);
         assert_eq!(tally(1000, 0.3, 0.0), 1000);
+    }
+
+    #[test]
+    fn the_title_fits_the_window() {
+        let mut lines = vec![UNSAVED.to_owned()];
+        for lead in [Character::Nico, Character::Lola] {
+            let parties = [
+                Party::alone(lead),
+                Party::both(lead),
+                Party::two_players(lead),
+            ];
+            for party in parties {
+                lines.push(pick_line(party));
+                lines.extend(key_lines(party));
+            }
+        }
+        let played = Archive {
+            played: 999,
+            won: 999,
+            ..Archive::default()
+        };
+        lines.push(run_line(&played));
+        for (w, h) in [
+            (640.0, 480.0),
+            (800.0, 600.0),
+            (1024.0, 768.0),
+            (1200.0, 900.0),
+            (1280.0, 720.0),
+            (1440.0, 900.0),
+        ] {
+            for line in &lines {
+                let px = fitting(line, (2.0 * ui_scale(h)).round(), w);
+                assert!(PixelFont::width(line, px) <= w + 0.01, "{w}x{h}: {line}");
+                // Letters 7 px tall are the least that can be read.
+                assert!(px >= 1.0, "{w}x{h}: {line}");
+            }
+        }
+        // Smaller only where it has to be.
+        assert_eq!(fitting(&lines[0], 2.0, 1280.0), 2.0);
+        assert_eq!(fitting("PAUSED", 7.0, 250.0), 7.0);
+        assert_eq!(fitting("PAUSED", 7.0, 210.0), 6.0);
     }
 
     #[test]

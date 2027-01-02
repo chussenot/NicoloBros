@@ -172,3 +172,32 @@ that would reverse it.
 - **Evidence:** a review stomped the monster that held a zone, jumped, and landed on spikes that
   had appeared 2 px under the hero, 0.27 s after they did.
 - **Reversed if:** players learn to hurry into zones to keep them from being decided.
+
+### GD-034. What a shake costs (2027-01-02)
+
+- **Question:** a zone can be drawn again. What keeps the player from doing it until it suits them?
+- **Options:** a fixed price; a price that rises within the run; a heart; a limited number.
+- **Choice:** coins, 2 then 4 then 6. Always on the screen, and nothing is paid when it is refused.
+- **Evidence:** a fixed price makes the best outcome a matter of patience. A heart punishes the
+  curious in the room that should teach them. Coins did nothing but count until now.
+- **Reversed if:** players never shake, or hoard coins and shake at every zone.
+
+### GD-035. The cat does not scout (2027-01-02)
+
+- **Question:** the plan gives the cat a part in fate: scouting nearby.
+- **Options:** the cat resolves zones around it; the cat shows a zone's outcome before it is drawn;
+  nothing.
+- **Choice:** nothing. The cat's reach is 7 tiles and Lola already sees 16.
+- **Evidence:** the two distances, in `familiar.rs` and `fate.rs`. Phase 2 kept the same rule: a
+  skill is added when a level needs it.
+- **Reversed if:** a room hides a zone from Lola's sight, around a corner for example.
+
+### GD-036. A shake looks half a second ahead (2027-01-02)
+
+- **Question:** one player may shake while the other is on their way to a zone. When is that fair?
+- **Options:** refuse within 4 tiles of a played hero, as for zones that had to wait; refuse where
+  a played hero would be within half a second; allow it, since players talk.
+- **Choice:** half a second along their way, a fall off a ledge included.
+- **Evidence:** a review measured both faults of the 4 tiles: refused along the whole upper route
+  of the lab, and the other player hurt 0.36 s after a shake, out of a dash or a bounce.
+- **Reversed if:** players cannot tell why a shake is refused.

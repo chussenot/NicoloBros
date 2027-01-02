@@ -35,6 +35,7 @@ const NONE: Input = Input {
     familiar_pressed: false,
     switch_pressed: false,
     wait_pressed: false,
+    shake_pressed: false,
     up: false,
     down: false,
     back_pressed: false,

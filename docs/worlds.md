@@ -113,6 +113,11 @@ Three times in six this is a plank, twice springs, once spikes.
   tiles of a hero somebody plays: nothing appears under whoever has just jumped out of it. Keep zones
   5 tiles away from the start and the checkpoints (`validate` checks).
 - A boss does not fight on a zone: its arena ends there.
+- **Nico anchors:** a slam that lands on a zone or on the next tile fixes it for the rest of
+  the run. Free.
+- **The party shakes:** every zone that was seen and not anchored is drawn again. It costs 2
+  coins, then 4, then 6... It is refused, for free, when somebody is on or in one of these zones,
+  or when a hero who is played would be there within half a second, going on as they do.
 - Zones are drawn from the seed of the run (`docs/simulation.md`), and stay what they are after
   a lost life.
 - No campaign level may have one. Whatever its zones become, a room must have a way through: test

@@ -131,6 +131,8 @@ pub struct Input {
     pub switch_pressed: bool,
     /// Wait went down this step: the other hero stays there, or comes again.
     pub wait_pressed: bool,
+    /// Shake went down this step: draw again every zone that is not anchored.
+    pub shake_pressed: bool,
     /// Up and down held: on the title and the map only.
     pub up: bool,
     pub down: bool,

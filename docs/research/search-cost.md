@@ -15,6 +15,7 @@ plan. Same machine (4 cores), one after the other, two or three runs each.
 |---|---|---|---|---|
 | Before phase 2 (`25cb72a`) | 96–106 ns | 3.9–4.4 µs | 3.8–4.6 s | 68,516 |
 | After phase 2 | 115–117 ns | 4.2 µs | 4.4–4.5 s | 71,116 |
+| After phase 7 | 105–119 ns | 4.0–4.7 µs | 4.5–4.7 s | 71,116 |
 
 - A copy costs about 15 % more: it holds a second hero, if there is one, and the gates.
 - A step is within the noise between runs, and it is 97 % of a copied branch.

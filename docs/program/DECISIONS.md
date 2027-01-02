@@ -348,3 +348,13 @@ that would reverse it.
 - **Evidence:** `a_chain_of_moves_climbs_in_rhythm`, `notes_asked_for_together_stay_as_far_apart`.
   The chord may still change under a chain: the promise is steps of the chord, not pitch.
 - **Reversed if:** a chain in play sounds like an exercise.
+
+### GD-050. The levels of world 1 stay as they are (2027-01-02)
+
+- **Question:** the plan has world 1 introduce movement and cooperation. Do its levels get springs, platforms,
+  plates or cracked blocks?
+- **Options:** rebuild parts of them; add optional corners; leave them.
+- **Choice:** leave them. What the heroes do, dash, rebound, bounce, slam and launch, works there already,
+  and no campaign level may need two heroes. Nobody has yet said that the new parts are fun.
+- **Evidence:** none for a change: it is a matter of taste, for who plays it.
+- **Reversed if:** the labs are liked. `docs/worlds.md` has each part, and the tests check any level with them.

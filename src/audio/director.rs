@@ -137,6 +137,10 @@ pub struct Director {
     jumps: usize,
     /// Stomps since the player last touched the ground.
     combo: u32,
+    /// The other player's, while one's events are played.
+    other_combo: u32,
+    /// It is the second player's turn: the other hero's notes.
+    second: bool,
     /// The camera's centre x and half width, in world pixels.
     view: Option<(f32, f32)>,
     /// The blend last asked of the band; `None` before the first.
@@ -162,6 +166,8 @@ impl Director {
             stinger: None,
             jumps: 0,
             combo: 0,
+            other_combo: 0,
+            second: false,
             view: None,
             blend: None,
             rung: 0,
@@ -200,7 +206,7 @@ impl Director {
         };
         if moving_on {
             self.stinger = None;
-            self.combo = 0;
+            (self.combo, self.other_combo) = (0, 0);
             if previous.is_some() {
                 out.push(Command::CutHeld);
             }
@@ -258,6 +264,11 @@ impl Director {
             }
             GameEvent::DashStarted { x, .. } => {
                 out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))
+            }
+            // Each player's stomps climb on their own.
+            GameEvent::SecondPlayer(acts) => {
+                std::mem::swap(&mut self.combo, &mut self.other_combo);
+                self.second = acts;
             }
             // Iron on stone: lower going down.
             GameEvent::GateMoved { x, open, .. } => {
@@ -395,7 +406,11 @@ impl Director {
 
     /// The notes `event` adds to the music.
     pub fn notes(&mut self, event: &GameEvent) -> Vec<Note> {
-        let own = match self.character {
+        let player = match self.second {
+            true => self.character.other(),
+            false => self.character,
+        };
+        let own = match player {
             Character::Nico => Cue::Pluck,
             Character::Lola => Cue::Chime,
         };

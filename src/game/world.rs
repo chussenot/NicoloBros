@@ -212,6 +212,14 @@ fn lola<'a>(player: &'a Player, partner: &'a Option<Partner>) -> Option<&'a Play
         .find(|hero| hero.character() == Character::Lola)
 }
 
+/// What was pushed since `from` is the second player's.
+fn mark_second(events: &mut Vec<GameEvent>, from: usize) {
+    if events.len() > from {
+        events.insert(from, GameEvent::SecondPlayer(true));
+        events.push(GameEvent::SecondPlayer(false));
+    }
+}
+
 /// The hurting part of a spike tile: its lower half, a little narrower.
 fn spike_box(cell: Cell) -> Aabb {
     Aabb::new(
@@ -574,9 +582,11 @@ impl World {
         let goes_on = self.status == WorldStatus::Playing && !self.player.is_dead();
         if goes_on && self.has_two_players() {
             // The second player's hero takes the first one's place meanwhile.
+            let from = events.len();
             self.swap_heroes();
             self.touch(&input.second.into(), events);
             self.swap_heroes();
+            mark_second(events, from);
         }
     }
 
@@ -697,9 +707,11 @@ impl World {
         };
         if partner.played {
             let input = input.second.into();
+            let from = events.len();
             partner
                 .hero
                 .update(&self.level, self.platform_clock, &input, events);
+            mark_second(events, from);
         } else if !partner.away {
             partner.step(&self.player, &self.level, self.platform_clock);
         }

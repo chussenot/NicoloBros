@@ -11,8 +11,8 @@
 use std::collections::VecDeque;
 
 use nicolo_bros::game::{
-    BossKind, Cell, Character, EnemyKind, EnemyState, GameEvent, Level, PlayerAnim, Tile, World,
-    TICK, TILE,
+    BossKind, Cell, Character, EnemyKind, EnemyState, GameEvent, Level, Player, PlayerAnim, Tile,
+    World, TICK, TILE,
 };
 use rapier2d::prelude::*;
 
@@ -188,8 +188,12 @@ impl Debris {
     /// Breaks things up for one frame's events. `world` is the world after
     /// the frame's steps.
     pub fn on_events(&mut self, events: &[GameEvent], world: &World) {
+        let mut hero = world.player();
         for event in events {
             match *event {
+                GameEvent::SecondPlayer(acts) => {
+                    hero = world.partner().filter(|_| acts).unwrap_or(world.player());
+                }
                 GameEvent::EnemyStomped { x, y } => self.break_enemy(world, x, y, 0.0),
                 GameEvent::BossHit { x, y } => {
                     self.blast(x, y, 160.0, 420.0);
@@ -200,7 +204,7 @@ impl Debris {
                     self.chip_boss(world, x, y, 3);
                 }
                 GameEvent::Landed { speed } if speed > HEAVY_LANDING => {
-                    let feet = world.player().feet();
+                    let feet = hero.feet();
                     self.blast(feet.x, feet.y, 84.0, 300.0);
                 }
                 GameEvent::CatStruck { x, y } => {
@@ -220,7 +224,11 @@ impl Debris {
                     }
                 }
                 GameEvent::BlockBroken { x, y } => self.blast(x, y, 84.0, 300.0),
-                GameEvent::PlayerDied => self.drop_scarf(world),
+                GameEvent::PlayerDied => {
+                    for hero in world.played() {
+                        self.drop_scarf(world, hero);
+                    }
+                }
                 _ => {}
             }
         }
@@ -233,10 +241,9 @@ impl Debris {
             let whole = world.level().is_solid(cell.x, cell.y);
             self.physics.colliders[*collider].set_enabled(whole);
         }
-        let player = world.player();
-        if player.anim() == PlayerAnim::Dash {
-            let (c, v) = (player.center(), player.velocity());
-            self.shove(c.x, c.y, v.x);
+        let dashes = |hero: &&Player| hero.anim() == PlayerAnim::Dash;
+        for hero in world.played().filter(dashes) {
+            self.shove(hero.center().x, hero.center().y, hero.velocity().x);
         }
         if let Some(cat) = world.familiar().filter(|cat| cat.is_pouncing()) {
             let c = cat.center();
@@ -391,8 +398,7 @@ impl Debris {
     }
 
     /// The scarf comes off: links hinged end to end, so it falls like cloth.
-    fn drop_scarf(&mut self, world: &World) {
-        let player = world.player();
+    fn drop_scarf(&mut self, world: &World, player: &Player) {
         let c = player.center();
         // From a pit it is flung back up into view.
         let bottom = world.level().height_px();
@@ -747,5 +753,76 @@ P.........
             );
             assert_eq!(kind.size(), size, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_second_players_heavy_landing_shakes_what_is_near_them_only() {
+        use nicolo_bros::game::{Pad, Party};
+        let mut game = Game::with_level(level(MAP));
+        game.set_party(Party::two_players(Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        let apart = |game: &Game| {
+            let world = game.world().unwrap();
+            world.partner().unwrap().feet().x - world.player().feet().x
+        };
+        while apart(&game) < 105.0 {
+            game.step(&Input {
+                second: Pad {
+                    right: true,
+                    ..Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        let world = game.world().unwrap();
+        let pieces = |second: bool| {
+            let mut debris = on(MAP);
+            // A scarf falls where the first player is.
+            debris.on_events(&[GameEvent::PlayerDied], world);
+            run(&mut debris, 0.1);
+            let landed = GameEvent::Landed { speed: 1e4 };
+            debris.on_events(&[GameEvent::SecondPlayer(second), landed], world);
+            run(&mut debris, 0.1);
+            debris.pieces().map(|p| (p.x, p.y)).collect::<Vec<_>>()
+        };
+        assert!(!pieces(true).is_empty());
+        assert_ne!(pieces(true), pieces(false));
+    }
+
+    #[test]
+    fn a_second_players_dash_pushes_what_lies_about() {
+        use nicolo_bros::game::{Pad, Party};
+        let end = |stirred: bool| {
+            let mut game = Game::with_level(level(MAP));
+            game.set_party(Party::two_players(Character::Nico));
+            game.step(&Input {
+                start_pressed: true,
+                ..Input::default()
+            });
+            let mut debris = on(MAP);
+            // Both lose their scarf, where both stand.
+            debris.on_events(&[GameEvent::PlayerDied], game.world().unwrap());
+            assert_eq!(debris.pieces().count(), 2 * SCARF_LINKS);
+            run(&mut debris, 0.5);
+            for _ in 0..10 {
+                game.step(&Input {
+                    second: Pad {
+                        right: true,
+                        dash_pressed: true,
+                        ..Pad::NONE
+                    },
+                    ..Input::default()
+                });
+                if stirred {
+                    debris.stir(game.world().unwrap());
+                }
+            }
+            run(&mut debris, 0.1);
+            debris.pieces().map(|p| p.x).sum::<f32>()
+        };
+        assert!(end(true) > end(false) + 8.0);
     }
 }

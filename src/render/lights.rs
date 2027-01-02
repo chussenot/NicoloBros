@@ -34,7 +34,7 @@ pub fn ambient(theme: Theme, mood: &Mood) -> [f32; 3] {
     [r * (1.0 - d * 0.5), g * (1.0 - d), b * (1.0 - d)]
 }
 
-/// Every light in view, the nearest to the hero first if there are too many.
+/// Every light in view, the nearest to a hero first if there are too many.
 /// `pulse` is 1 on the beat and falls to 0 before the next.
 pub fn gather(world: &World, view: &View, air: &Atmosphere, mood: &Mood, pulse: f32) -> Vec<Light> {
     // By day a light only tints what is near it.
@@ -43,7 +43,7 @@ pub fn gather(world: &World, view: &View, air: &Atmosphere, mood: &Mood, pulse: 
         Theme::Cave => 1.0,
         Theme::Glacier => 0.35,
     };
-    let hero = world.player().center();
+    let heroes: Vec<_> = world.played().map(|hero| hero.center()).collect();
     let (w, h) = view.world_size();
     let mut lights: Vec<(f32, Light)> = Vec::new();
     let mut add = |x: f32, y: f32, radius: f32, tint: [f32; 3], strength: f32| {
@@ -56,7 +56,10 @@ pub fn gather(world: &World, view: &View, air: &Atmosphere, mood: &Mood, pulse: 
         }
         let (sx, sy) = view.to_screen(x, y);
         lights.push((
-            (x - hero.x).hypot(y - hero.y),
+            heroes
+                .iter()
+                .map(|hero| (x - hero.x).hypot(y - hero.y))
+                .fold(f32::MAX, f32::min),
             Light {
                 x: sx,
                 y: sy,
@@ -66,16 +69,19 @@ pub fn gather(world: &World, view: &View, air: &Atmosphere, mood: &Mood, pulse: 
         ));
     };
 
-    // The hero's own light, wider and warmer on a streak. By day it would
+    // Each hero's own light, wider and warmer on a streak. By day it would
     // only draw a disc on the sky.
     let lamp = if power < 1.0 { 0.35 } else { 0.85 };
-    add(
-        hero.x,
-        hero.y,
-        200.0 + 70.0 * mood.flow + 12.0 * pulse,
-        [0.62, 0.55 - 0.05 * mood.flow, 0.4 - 0.15 * mood.flow],
-        lamp + 0.35 * mood.flow,
-    );
+    for hero in world.played() {
+        let c = hero.center();
+        add(
+            c.x,
+            c.y,
+            200.0 + 70.0 * mood.flow + 12.0 * pulse,
+            [0.62, 0.55 - 0.05 * mood.flow, 0.4 - 0.15 * mood.flow],
+            lamp + 0.35 * mood.flow,
+        );
+    }
     if let Some(cat) = world.familiar().filter(|cat| !cat.is_gone()) {
         let c = cat.center();
         add(c.x, c.y, 80.0, [0.35, 0.25, 0.6], 0.8);
@@ -176,5 +182,21 @@ mod tests {
             ..calm
         };
         assert!(ambient(Theme::Meadow, &danger)[2] < 1.0);
+    }
+
+    #[test]
+    fn each_player_has_a_light() {
+        use nicolo_bros::game::{Carry, Character, Party};
+        let map = "P......\n#######";
+        let lights = |party: Party| {
+            let level = std::sync::Arc::new(Level::parse(map).unwrap());
+            let world = World::enter(level, party, Carry::default());
+            gather(&world, &VIEW, &Atmosphere::new(), &Mood::default(), 0.0).len()
+        };
+        let lola = Character::Lola;
+        assert_eq!(
+            lights(Party::two_players(lola)),
+            lights(Party::both(lola)) + 1
+        );
     }
 }

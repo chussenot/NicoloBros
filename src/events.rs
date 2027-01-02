@@ -35,6 +35,9 @@ pub enum GameEvent {
     /// A hero came back, at (`x`, `y`), their centre: the one nobody plays beside the
     /// other; of two players, whoever fell, or was left behind.
     HelperJoined { x: f32, y: f32 },
+    /// The events from here on are the second player's (`true`), or the first one's
+    /// again. Only where there are any: events are the first player's by default.
+    SecondPlayer(bool),
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
     /// Nico's slam threw Lola up. (`x`, `y`) is where her feet were.

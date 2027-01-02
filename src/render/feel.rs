@@ -6,7 +6,7 @@
 //! simulation step does, only how soon the next one comes: [`Feel::pace`]
 //! scales the time the frame loop hands to the fixed steps.
 
-use nicolo_bros::game::{Character, Facing, GameEvent, PlayerAnim, World};
+use nicolo_bros::game::{Character, Facing, GameEvent, Player, PlayerAnim, World};
 use nicolo_bros::mood::Mood;
 
 use super::camera::View;
@@ -163,9 +163,16 @@ impl Feel {
 
     /// Reacts to one frame's events. `world` is the world after them.
     pub fn on_events(&mut self, events: &[GameEvent], world: &World) {
-        let feet = world.player().feet();
+        let mut feet = world.player().feet();
+        // The second player's hero is drawn without a stretch.
+        let mut aside = 0.0;
         for event in events {
             match *event {
+                GameEvent::SecondPlayer(acts) => {
+                    std::mem::swap(&mut aside, &mut self.stretch_speed);
+                    let other = world.partner().filter(|_| acts);
+                    feet = other.unwrap_or(world.player()).feet();
+                }
                 // The stretch is the other hero's.
                 GameEvent::HeroSwitched { .. } => (self.stretch, self.stretch_speed) = (0.0, 0.0),
                 GameEvent::Jumped | GameEvent::Rebounded { .. } => self.kick(3.6),
@@ -234,7 +241,15 @@ impl Feel {
     /// Leaves images behind a dash, or a run on a good streak. `dt` is the
     /// game's time.
     pub fn trail(&mut self, world: &World, mood: &Mood, dt: f32) {
-        let player = world.player();
+        // Of two players, whoever dashes, or else the faster.
+        let haste = |hero: &&Player| (hero.is_dashing(), hero.velocity().x.abs());
+        let player = world.played().fold(world.player(), |best, hero| {
+            if haste(&hero) > haste(&best) {
+                hero
+            } else {
+                best
+            }
+        });
         let dash = player.is_dashing();
         let streak = mood.flow > STREAK_GHOSTS && mood.pace > 0.55;
         if player.is_dead() || !(dash || streak) {
@@ -495,5 +510,85 @@ mod tests {
         assert_eq!(feel.hero_scale(), (1.0, 1.0));
         assert!(!feel.ghosts().is_empty());
         assert!(feel.ghosts().iter().all(|g| g.character == Character::Lola));
+    }
+
+    #[test]
+    fn a_second_players_jump_stretches_nobody_else() {
+        let mut feel = Feel::new();
+        let second = [
+            GameEvent::SecondPlayer(true),
+            GameEvent::Jumped,
+            GameEvent::SecondPlayer(false),
+        ];
+        feel.on_events(&second, &world());
+        feel.update(DT, DT);
+        assert_eq!(feel.hero_scale(), (1.0, 1.0));
+        feel.on_events(&[GameEvent::Jumped], &world());
+        feel.update(DT, DT);
+        assert!(feel.hero_scale().1 > 1.02);
+    }
+
+    /// Lola, the second player's, dashes away from Nico.
+    fn dashing() -> Game {
+        let level = format!(
+            "{}\n.P{}\n{}",
+            ".".repeat(60),
+            ".".repeat(58),
+            "#".repeat(60)
+        );
+        let mut game = Game::with_level(Level::parse(&level).unwrap());
+        game.set_party(Party::two_players(nicolo_bros::game::Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        for t in 0..70 {
+            game.step(&Input {
+                second: nicolo_bros::game::Pad {
+                    right: true,
+                    dash_pressed: t == 60,
+                    ..nicolo_bros::game::Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        assert!(game.world().unwrap().partner().unwrap().is_dashing());
+        game
+    }
+
+    #[test]
+    fn whoever_dashes_leaves_a_trail_and_lands_where_they_are() {
+        let game = dashing();
+        let world = game.world().unwrap();
+        let lola = world.partner().unwrap().feet().x;
+        let mut feel = Feel::new();
+        for _ in 0..8 {
+            feel.trail(world, &Mood::default(), DT);
+        }
+        assert!(!feel.ghosts.is_empty());
+        assert!(feel.ghosts.iter().all(|g| (g.x - lola).abs() < 40.0));
+
+        // On a streak: whoever runs, not who stands.
+        let mut game = game;
+        for _ in 0..60 {
+            game.step(&Input {
+                second: nicolo_bros::game::Pad {
+                    right: true,
+                    run: true,
+                    ..nicolo_bros::game::Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        let world = game.world().unwrap();
+        assert!(!world.partner().unwrap().is_dashing());
+        let streak = Mood {
+            flow: 1.0,
+            pace: 1.0,
+            ..Mood::default()
+        };
+        let mut feel = Feel::new();
+        feel.trail(world, &streak, DT);
+        assert_eq!(feel.ghosts[0].x, world.partner().unwrap().feet().x);
     }
 }

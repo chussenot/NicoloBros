@@ -33,8 +33,13 @@ const INSIDE_ALPHA: f32 = 0.3;
 /// A false wall opens up this far around the player, in tiles.
 const INSIDE_REACH: i32 = 9;
 
-/// The false wall the player is in, if any: their cell, as `draw` takes it.
-pub fn inside(level: &Level, player: &Player) -> Option<Cell> {
+/// The false walls somebody is in: a cell of each, as `draw` takes them.
+pub fn inside(world: &World) -> Vec<Cell> {
+    let within = |hero| hidden_around(world.level(), hero);
+    world.played().filter_map(within).collect()
+}
+
+fn hidden_around(level: &Level, player: &Player) -> Option<Cell> {
     let body = player.aabb();
     let (cols, rows) = (body.tile_cols(), body.tile_rows());
     (rows.0..=rows.1)
@@ -42,15 +47,15 @@ pub fn inside(level: &Level, player: &Player) -> Option<Cell> {
         .find(|c| level.tile(c.x, c.y) == Tile::Hidden)
 }
 
-/// Draws every tile the view can see. `inside` is the false wall to see
-/// through.
-pub fn draw(level: &Level, view: &View, sprites: &Sprites, inside: Option<Cell>) {
+/// Draws every tile the view can see. `inside` are the false walls to
+/// see through.
+pub fn draw(level: &Level, view: &View, sprites: &Sprites, inside: &[Cell]) {
     let (c0, c1, r0, r1) = view.visible_cells(TILE);
     for ty in r0.max(0)..=r1.min(level.height() - 1) {
         for tx in c0.max(0)..=c1.min(level.width() - 1) {
             let near =
-                |c: Cell| (c.x - tx).abs() <= INSIDE_REACH && (c.y - ty).abs() <= INSIDE_REACH;
-            let see_through = level.tile(tx, ty) == Tile::Hidden && inside.is_some_and(near);
+                |c: &Cell| (c.x - tx).abs() <= INSIDE_REACH && (c.y - ty).abs() <= INSIDE_REACH;
+            let see_through = level.tile(tx, ty) == Tile::Hidden && inside.iter().any(near);
             let alpha = if see_through { INSIDE_ALPHA } else { 1.0 };
             draw_tile(level, view, sprites, tx, ty, alpha);
         }
@@ -162,5 +167,28 @@ mod tests {
         let ones = (0..200).filter(|x| fill_variant(*x, 17) == 1).count();
         assert!(ones > 40 && ones < 160, "both variants appear: {ones}");
         assert!(fill_variant(-5, -3) <= 1, "negative cells are fine");
+    }
+
+    #[test]
+    fn a_false_wall_opens_around_whoever_is_in_it() {
+        use nicolo_bros::game::{Character, Game, Input, Pad, Party};
+        let map = "................\nP....%%%%.......\n################";
+        let mut game = Game::with_level(Level::parse(map).unwrap());
+        game.set_party(Party::two_players(Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        assert!(inside(game.world().unwrap()).is_empty());
+        for _ in 0..110 {
+            game.step(&Input {
+                second: Pad {
+                    right: true,
+                    ..Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        assert_eq!(inside(game.world().unwrap()).len(), 1);
     }
 }

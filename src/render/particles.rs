@@ -5,7 +5,7 @@
 
 use macroquad::prelude::draw_rectangle;
 use nicolo_bros::game::world::{BOSS_SCORE, CAT_SCORE, COIN_SCORE};
-use nicolo_bros::game::{Facing, GameEvent, PlayerAnim, World};
+use nicolo_bros::game::{Facing, GameEvent, Player, PlayerAnim, World};
 
 use super::camera::View;
 use super::palette::{self, faded, Rgba};
@@ -137,9 +137,9 @@ pub struct Feedback {
     /// Checkpoints being raised: (x of the base, seconds since reached).
     raises: Vec<(f32, f32)>,
     /// Seconds until the next puff of skid dust.
-    dust_timer: f32,
+    dust_timer: [f32; 2],
     /// Seconds until the next afterimage of a dash.
-    trail_timer: f32,
+    trail_timer: [f32; 2],
     rng: Rng,
 }
 
@@ -160,8 +160,8 @@ impl Feedback {
             shake_strength: 0.0,
             shake_offset: (0.0, 0.0),
             raises: Vec::new(),
-            dust_timer: 0.0,
-            trail_timer: 0.0,
+            dust_timer: [0.0; 2],
+            trail_timer: [0.0; 2],
             rng: Rng(0x9E37_79B9),
         }
     }
@@ -207,7 +207,7 @@ impl Feedback {
     /// steps (for the player's position); `stomp_points` is what the frame's
     /// stomps scored (see [`stomp_points`]).
     pub fn on_events(&mut self, events: &[GameEvent], world: Option<&World>, stomp_points: u32) {
-        let feet = world.map(|w| w.player().feet());
+        let mut feet = world.map(|w| w.player().feet());
         let last_stomp = events
             .iter()
             .rposition(|e| matches!(e, GameEvent::EnemyStomped { .. }));
@@ -227,6 +227,11 @@ impl Feedback {
                     // One at a time, however fast the key is hit.
                     self.popups.retain(|p| p.text != "?");
                     self.popup(x, y - 20.0, "?".to_owned(), palette::TEXT);
+                }
+                GameEvent::SecondPlayer(acts) => {
+                    let hero =
+                        world.and_then(|w| if acts { w.partner() } else { Some(w.player()) });
+                    feet = hero.map(|hero| hero.feet());
                 }
                 GameEvent::Jumped => {
                     if let Some(f) = feet {
@@ -321,35 +326,41 @@ impl Feedback {
 
     /// Dust while the player skids, read from the world every frame.
     pub fn ambient(&mut self, world: &World, dt: f32) {
-        let player = world.player();
+        for (i, hero) in world.played().enumerate() {
+            self.follow(i, hero, dt);
+        }
+    }
+
+    /// What the feet of player `i` raise.
+    fn follow(&mut self, i: usize, player: &Player, dt: f32) {
         if player.anim() == PlayerAnim::Skid && player.on_ground() {
-            self.dust_timer -= dt;
-            if self.dust_timer <= 0.0 {
-                self.dust_timer = 0.06;
+            self.dust_timer[i] -= dt;
+            if self.dust_timer[i] <= 0.0 {
+                self.dust_timer[i] = 0.06;
                 let f = player.feet();
                 let back = -player.velocity().x.signum() * 6.0;
                 self.dust(f.x + back, f.y, 1, 50.0);
             }
         } else if player.on_ground() && player.velocity().x.abs() > RUN_DUST {
             // A puff at each stride of a full run.
-            self.dust_timer -= dt;
-            if self.dust_timer <= 0.0 {
-                self.dust_timer = 0.15;
+            self.dust_timer[i] -= dt;
+            if self.dust_timer[i] <= 0.0 {
+                self.dust_timer[i] = 0.15;
                 let f = player.feet();
                 self.dust(f.x - player.velocity().x.signum() * 10.0, f.y, 2, 36.0);
             }
         } else {
-            self.dust_timer = 0.0;
+            self.dust_timer[i] = 0.0;
         }
         if player.is_dashing() {
-            self.trail_timer -= dt;
-            if self.trail_timer <= 0.0 {
-                self.trail_timer = TRAIL_EVERY;
+            self.trail_timer[i] -= dt;
+            if self.trail_timer[i] <= 0.0 {
+                self.trail_timer[i] = TRAIL_EVERY;
                 let c = player.center();
                 self.dash_trail(c.x, c.y, player.facing() == Facing::Right);
             }
         } else {
-            self.trail_timer = 0.0;
+            self.trail_timer[i] = 0.0;
         }
     }
 
@@ -652,7 +663,7 @@ pub fn draw(feedback: &Feedback, view: &View, font: &PixelFont, flashes: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nicolo_bros::game::{Game, Input};
+    use nicolo_bros::game::{Character, Game, Input, Pad, Party};
 
     fn playing_world() -> Game {
         let mut game = Game::new();
@@ -906,5 +917,74 @@ mod tests {
         fx.update(f32::NAN);
         fx.update(-1.0);
         assert_eq!(fx.particles(), before.particles());
+    }
+
+    #[test]
+    fn a_jump_raises_dust_where_its_player_is() {
+        let mut game = Game::new();
+        game.set_party(Party::two_players(Character::Nico));
+        let start = Input {
+            start_pressed: true,
+            ..Input::default()
+        };
+        game.step(&start);
+        let right = Pad {
+            right: true,
+            ..Pad::NONE
+        };
+        for _ in 0..120 {
+            game.step(&Input {
+                second: right,
+                ..Input::default()
+            });
+        }
+        game.drain_events();
+        let jump = Pad {
+            jump: true,
+            jump_pressed: true,
+            ..right
+        };
+        game.step(&Input {
+            second: jump,
+            ..Input::default()
+        });
+        let events = game.drain_events();
+        assert!(events.contains(&GameEvent::Jumped));
+        let world = game.world().unwrap();
+        let (one, two) = (world.player().feet(), world.partner().unwrap().feet());
+        assert!(two.x - one.x > 100.0);
+        let mut fx = Feedback::new();
+        fx.on_events(&events, Some(world), 0);
+        assert!(!fx.particles().is_empty());
+        assert!(fx.particles().iter().all(|p| (p.x - two.x).abs() < 32.0));
+    }
+
+    #[test]
+    fn a_second_players_run_raises_dust() {
+        let level = format!(
+            "{}\nP{}\n{}",
+            ".".repeat(60),
+            ".".repeat(59),
+            "#".repeat(60)
+        );
+        let mut game = Game::with_level(nicolo_bros::game::Level::parse(&level).unwrap());
+        game.set_party(Party::two_players(Character::Nico));
+        game.step(&Input {
+            start_pressed: true,
+            ..Input::default()
+        });
+        for _ in 0..120 {
+            game.step(&Input {
+                second: Pad {
+                    right: true,
+                    run: true,
+                    ..Pad::NONE
+                },
+                ..Input::default()
+            });
+        }
+        let mut fx = Feedback::new();
+        fx.ambient(game.world().unwrap(), 1.0 / 60.0);
+        assert!(!fx.particles().is_empty());
     }
 }

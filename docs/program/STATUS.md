@@ -2,10 +2,15 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** 2, two heroes (`openspec/changes/phase-2-two-heroes`). Phases 0 and 1 are done.
-- **Last result:** light, dust, debris, notes and mood follow both players.
-- **Next bead:** `nb-2iz.7`, gate 2.
+- **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
+- **Last result:** gate 2 passes.
+- **Next bead:** `nb-qq1.1`, seeded streams.
 - **Parked:** nothing.
+
+| Gate | Result | Proof |
+|---|---|---|
+| 1 | passed | `src/game/tests/labs.rs`, `replay.rs`, `dash.rs`, `reach.rs` |
+| 2 | passed | `src/game/tests/gates.rs` (the duo room needs both heroes), the bot on every level with each hero, `docs/research/search-cost.md` (suite: about 10 s, limit 5 min) |
 
 ## Starting a session with an empty Beads database
 

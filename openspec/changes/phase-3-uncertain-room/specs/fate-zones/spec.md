@@ -1,0 +1,55 @@
+## ADDED Requirements
+
+### Requirement: A level declares its zones
+A level SHALL mark the cells of a zone with a digit and give each digit a table of tiles and
+weights under the map. A digit without a table, a table without cells, a tile a zone
+cannot become or a weight outside 1 to 1000 SHALL be refused with a reason.
+
+#### Scenario: A table is missing
+- **WHEN** a map uses a digit that has no table
+- **THEN** the level is refused, and the error names the digit
+
+### Requirement: A zone is unobserved, observed or anchored
+An unobserved zone SHALL be air. Observed, its cells SHALL hold one outcome of its table.
+An anchored zone SHALL never change again during the run, a lost life included.
+
+#### Scenario: Anchored
+- **WHEN** the party shakes any number of times after a zone was anchored
+- **THEN** that zone keeps its tiles
+
+### Requirement: A zone resolves before it can be touched
+A zone SHALL resolve when a hero comes within their sight, which is longer for Lola than for
+Nico and, for both, longer than any hero can run or dash in the time it takes to react.
+No outcome SHALL appear upon a hero or a monster: the zone waits until they are out.
+
+#### Scenario: At full speed
+- **WHEN** a hero arrives at the highest speed the movement lab has measured
+- **THEN** the zone is observed at least half a second before they reach it
+
+#### Scenario: Lola looks first
+- **WHEN** Lola and Nico walk towards a zone side by side
+- **THEN** it resolves at Lola's distance
+
+### Requirement: Nico anchors
+Nico's slam landing on or beside an observed zone SHALL anchor it.
+
+#### Scenario: Slam beside it
+- **WHEN** Nico's slam lands within reach of an observed zone
+- **THEN** it is anchored, at no cost
+
+### Requirement: A shake is paid for and refused when unsafe
+A shake SHALL draw every observed zone that is not anchored again, from the same table, for a
+price in coins that rises with each shake of the run and is always on the screen. Without the
+coins, with nothing to draw, or with a hero on or in one of those zones or a monster in
+one, nothing SHALL happen and nothing SHALL be paid.
+
+#### Scenario: Somebody stands on it
+- **WHEN** a shake is asked for while a hero stands on an observed zone that is not anchored
+- **THEN** nothing changes, no coin is spent, and the refusal is heard
+
+### Requirement: The odds shown are the odds used
+What the screen shows for a zone SHALL be computed from the table the draw uses.
+
+#### Scenario: Displayed odds
+- **WHEN** the odds of a zone are displayed
+- **THEN** they are its weights, as shares of 100, and add up to 100

@@ -14,6 +14,8 @@ use super::TICK;
 
 /// Seconds under attack for a habit to lose most (63 %) of its weight.
 const MEMORY_SECS: f32 = 2.5;
+/// What one attack weighs in the habit of dashing early: six leave a quarter of it.
+const READY_SHARE: f32 = 0.2;
 pub const MIN_WEIGHT: u32 = 1;
 pub const MAX_WEIGHT: u32 = 6;
 /// What a habit at its strongest adds to a weight, and its opposite takes away.
@@ -24,7 +26,7 @@ const PULL: f32 = 3.0;
 pub struct Habits {
     /// In the air.
     pub air: f32,
-    /// Dashing, as often as it can be done. No jelly minds: it is for the king to come.
+    /// Having dashed, or dashing, by the time a boss looks ready to attack.
     pub dash: f32,
     /// Close to an opponent rather than away.
     pub near: f32,
@@ -47,18 +49,23 @@ impl Habits {
         near: 0.5,
     };
 
-    /// One step under attack, as seen: of two heroes, the mean.
+    /// One step under attack, as seen.
     pub(crate) fn note(&mut self, seen: &[Seen]) {
-        if seen.is_empty() {
-            return;
-        }
-        let toward = |habit: &mut f32, is: fn(&Seen) -> bool| {
-            let now = seen.iter().filter(|hero| is(hero)).count() as f32 / seen.len() as f32;
-            *habit += (now - *habit) * TICK / MEMORY_SECS;
-        };
-        toward(&mut self.air, |hero| hero.air);
-        toward(&mut self.dash, |hero| hero.dash);
-        toward(&mut self.near, |hero| hero.near);
+        toward(&mut self.air, seen, |hero| hero.air, TICK / MEMORY_SECS);
+        toward(&mut self.near, seen, |hero| hero.near, TICK / MEMORY_SECS);
+    }
+
+    /// The step a boss looks ready on, as seen: once for each attack.
+    pub(crate) fn note_ready(&mut self, seen: &[Seen]) {
+        toward(&mut self.dash, seen, |hero| hero.dash, READY_SHARE);
+    }
+}
+
+/// Moves `habit` by a `part` of the way to what is `seen`: of two heroes, the mean.
+fn toward(habit: &mut f32, seen: &[Seen], is: fn(&Seen) -> bool, part: f32) {
+    if !seen.is_empty() {
+        let now = seen.iter().filter(|hero| is(hero)).count() as f32 / seen.len() as f32;
+        *habit += (now - *habit) * part;
     }
 }
 
@@ -79,6 +86,17 @@ pub enum Hop {
     High,
 }
 
+/// What the beetle king does with an attack. All start with a whole wind-up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Plan {
+    #[default]
+    Charge,
+    /// A short rush, and a second wind-up before the real one: for who jumps at once.
+    Feint,
+    /// A longer wind-up: for who dashes away before he moves.
+    Hold,
+}
+
 /// The hops of monster number `id`, in reading order of the map: an even number makes a
 /// jelly eager, an odd one wary, for its whole life.
 pub fn hops(id: u32, habits: &Habits) -> Table<Hop> {
@@ -87,6 +105,15 @@ pub fn hops(id: u32, habits: &Habits) -> Table<Hop> {
         (Hop::Pounce, 3),
         (Hop::Long, weigh(long, 1.0 - habits.near)),
         (Hop::High, weigh(high, habits.air)),
+    ])
+}
+
+/// The plans of the beetle king.
+pub fn plans(habits: &Habits) -> Table<Plan> {
+    table(vec![
+        (Plan::Charge, 3),
+        (Plan::Feint, weigh(3, habits.air)),
+        (Plan::Hold, weigh(2, habits.dash)),
     ])
 }
 
@@ -138,6 +165,7 @@ mod tests {
             for id in 0..2 {
                 assert!(hops(id, &habits).weights().all(|w| bounds.contains(&w)));
             }
+            assert!(plans(&habits).weights().all(|w| bounds.contains(&w)));
         }
     }
 

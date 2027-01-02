@@ -16,6 +16,7 @@
 //! The arena is the level floor around the spawn, up to the first wall or edge
 //! on each side. A boss sleeps until the player steps into it and never leaves.
 
+use super::habits::Plan;
 use super::level::{BossSpawn, Cell, Level, Tile, TILE};
 use super::physics::{Aabb, Facing, Vec2};
 use super::TICK;
@@ -33,6 +34,10 @@ pub const ARENA_REACH: i32 = 16;
 pub const DEFEAT_TICKS: u32 = 120;
 /// The telegraph before an attack (0.45 s).
 pub const WINDUP_TICKS: u32 = 54;
+/// What holding an attack back adds to it (0.35 s).
+pub const HOLD_TICKS: u32 = 42;
+/// How far a feint rushes, px.
+pub const FEINT_REACH: f32 = 3.0 * TILE;
 /// Height the bat queen hovers at, above the floor.
 const HOVER: f32 = 4.4 * TILE;
 const HOVER_WAVE: f32 = 12.0;
@@ -134,6 +139,10 @@ pub struct Boss {
     floor: f32,
     /// Steps since it woke, for the hover's wave.
     age: u32,
+    /// What it does with this attack.
+    plan: Plan,
+    /// Where the attack left from, px.
+    rush_from: f32,
 }
 
 impl Boss {
@@ -171,6 +180,64 @@ impl Boss {
             ),
             floor: feet.y,
             age: 0,
+            plan: Plan::default(),
+            rush_from: 0.0,
+        }
+    }
+
+    /// What it does with this attack. Nothing shows it: that is the point of a feint.
+    pub fn plan(&self) -> Plan {
+        self.plan
+    }
+
+    #[cfg(test)]
+    pub(crate) fn state_for_test(&mut self, state: BossState) {
+        self.state = state;
+    }
+
+    /// What somebody who cannot know its plan would expect from what it shows.
+    #[cfg(test)]
+    pub(crate) fn as_it_looks(&mut self) {
+        if let BossState::WindingUp { ticks } = self.state {
+            // Held back, it looks ready to go at any moment.
+            let gone = (WINDUP_TICKS + self.held() - ticks).min(WINDUP_TICKS - 1);
+            self.state = BossState::WindingUp {
+                ticks: WINDUP_TICKS - gone,
+            };
+        }
+        self.plan = Plan::Charge;
+    }
+
+    /// An attack starts on this step: the time to choose what to do with it.
+    pub(crate) fn is_choosing(&self, before: BossState) -> bool {
+        self.kind == BossKind::Beetle
+            && matches!(before, BossState::Roaming { .. })
+            && matches!(self.state, BossState::WindingUp { .. })
+    }
+
+    /// What its plan adds to the wind-up.
+    fn held(&self) -> u32 {
+        match self.plan {
+            Plan::Hold => HOLD_TICKS,
+            Plan::Charge | Plan::Feint => 0,
+        }
+    }
+
+    /// On this step its wind-up is complete, whether or not it goes now.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.state
+            == BossState::WindingUp {
+                ticks: 1 + self.held(),
+            }
+    }
+
+    /// Goes about this attack by `plan`.
+    pub(crate) fn set_plan(&mut self, plan: Plan) {
+        self.plan = plan;
+        if plan == Plan::Hold {
+            self.state = BossState::WindingUp {
+                ticks: WINDUP_TICKS + HOLD_TICKS,
+            };
         }
     }
 
@@ -219,15 +286,14 @@ impl Boss {
         self.arena
     }
 
-    #[cfg(test)]
-    pub(crate) fn state_for_test(&mut self, state: BossState) {
-        self.state = state;
-    }
-
-    /// How far through the telegraph, 0 to 1; `None` outside it.
+    /// How far through the telegraph, 0 to 1; `None` outside it. One that is held back
+    /// stays at 1: it looks ready, and waits.
     pub fn windup_progress(&self) -> Option<f32> {
         match self.state {
-            BossState::WindingUp { ticks } => Some(1.0 - ticks as f32 / WINDUP_TICKS as f32),
+            BossState::WindingUp { ticks } => {
+                let gone = (WINDUP_TICKS + self.held()).saturating_sub(ticks);
+                Some((gone as f32 / WINDUP_TICKS as f32).min(1.0))
+            }
             _ => None,
         }
     }
@@ -317,6 +383,7 @@ impl Boss {
                     BossState::WindingUp { ticks: ticks - 1 }
                 } else {
                     let half = self.body.w * 0.5;
+                    self.rush_from = self.body.center_x();
                     BossState::Attacking {
                         to: Vec2::new(
                             target.x.clamp(self.arena.0 + half, self.arena.1 - half),
@@ -364,7 +431,18 @@ impl Boss {
             }
             return;
         }
-        if self.glide(speed) {
+        let at_the_end = self.glide(speed);
+        let gone = self.body.center_x() - self.rush_from;
+        if self.plan == Plan::Feint && gone.abs() >= FEINT_REACH {
+            // It stops short, and means the next one. Too near the wall for that, it was a
+            // charge, and pays for it.
+            self.plan = Plan::Charge;
+            self.state = BossState::WindingUp {
+                ticks: WINDUP_TICKS,
+            };
+            return;
+        }
+        if at_the_end {
             if bounces > 0 {
                 self.facing = self.facing.flipped();
                 self.state = BossState::Attacking {

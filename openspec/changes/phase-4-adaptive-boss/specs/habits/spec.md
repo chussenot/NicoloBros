@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
 ### Requirement: Only what an opponent uses is noted
-While an opponent attacks, the world SHALL note how much the party is in the air, how often it
-dashes and how close it stays. Each SHALL be a share between 0 and 1, and each SHALL weigh in some opponent's choice.
+While an opponent attacks, the world SHALL note how much the party is in the air and how close it
+stays, and, as a boss looks ready to attack, whether it has dashed already. Each SHALL be a share between 0 and 1, and each SHALL weigh in some opponent's choice.
 
 #### Scenario: Somebody nobody has seen
 - **WHEN** a level starts

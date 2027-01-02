@@ -9,11 +9,12 @@ stream. Whatever the habits, every weight SHALL stay from `MIN_WEIGHT` to `MAX_W
 - **THEN** every move keeps a weight within the bounds
 
 ### Requirement: Opposite players meet different fights
-Against a player who jumps once at each attack and one who dashes away once from each, the beetle king SHALL choose his
+Against a player who jumps once at each rush and one who dashes away at each wind-up, the beetle king SHALL choose his
 plans with measurably different frequencies. So SHALL a jelly its hops.
 
 #### Scenario: Two scripted players
-- **WHEN** a player who jumps at each charge and one who dashes away fight the king
+- **WHEN** a player who jumps at each rush and one who dashes at each wind-up fight the king, both
+  up to 0.3 s late
 - **THEN** he feints more at the first, and holds more against the second
 
 ### Requirement: Personalities are stable
@@ -26,7 +27,7 @@ among the monsters of the map SHALL decide which.
 
 ### Requirement: Every attack is announced in full
 Every plan SHALL show a whole wind-up of `WINDUP_TICKS` or more before each rush that goes on
-across the arena. A feint SHALL be followed by a second whole wind-up. An attack held back SHALL look
+across the arena. A feint SHALL be followed by a second whole wind-up, unless it reaches the wall: it is then a charge. An attack held back SHALL look
 ready while it waits. A jelly's crouch SHALL show which hop comes.
 
 #### Scenario: A hop

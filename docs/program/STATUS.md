@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
-- **Last result:** gate 2 passes.
-- **Next bead:** `nb-qq1.1`, seeded streams.
+- **Last result:** seeded streams and tables of weighted outcomes; nothing uses them yet.
+- **Next bead:** `nb-qq1.2`, zones.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

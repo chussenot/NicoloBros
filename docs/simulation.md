@@ -59,6 +59,18 @@ never feeds back into the simulation.
 press is seen twice (a doubled `pause_pressed` would pause and unpause). `Controls::stepped` (`src/render/input.rs`) spends them after the first step
 of a frame.
 
+## Chance
+
+`src/game/chance.rs`. A seed makes four streams of random numbers: world, encounter, enemy and
+fate. Each use draws from its own, so one more draw for a monster does not change what fate has in
+store.
+
+A `Table` is a list of outcomes with weights. What the screen shows (`shares`) and what
+happens (`draw`) read the same table: the odds shown are the odds used. Shares are whole
+percents that add up to 100. An outcome under 1 % is refused: it would be shown as 0.
+
+No campaign level draws a number, and no step may ask for one from anywhere else.
+
 ## Replays
 
 `src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per

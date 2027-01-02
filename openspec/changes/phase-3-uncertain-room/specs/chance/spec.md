@@ -21,7 +21,8 @@ fate. Drawing from one SHALL leave the others as they were.
 - **THEN** the next numbers of the three others are those of a fresh run
 
 ### Requirement: Draws follow their weights
-An outcome SHALL be drawn with the probability its weight gives it in its table.
+An outcome SHALL be drawn with the probability its weight gives it in its table. A table
+SHALL be refused when an outcome has less than one chance in a hundred.
 
 #### Scenario: Ten thousand draws
 - **WHEN** a table is drawn 10,000 times or more from a fixed seed

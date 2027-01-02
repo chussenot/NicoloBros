@@ -39,7 +39,7 @@ skip than to play.
 - **Nico, the Anchor.** Heavy. Slams down, breaks cracked blocks, presses heavy
   plates, throws Lola up, and later fixes fate.
 - **Lola, the Spark.** Dash, rebound, more control in the air, and later sees
-  fate from afar. Her cat hunts, fetches, then scouts.
+  fate from afar. Her cat hunts and fetches.
 - Party: one hero, both (switch at once; the other follows and can never block
   or die), or two players on one keyboard.
 - The campaign asks for one hero only, whichever. Rooms that need both live

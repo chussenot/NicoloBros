@@ -206,6 +206,8 @@ pub struct Game {
     ticks: u64,
     high_score: u32,
     party: Party,
+    /// The chance of the next level entered; one more after each.
+    seed: u64,
     /// Directions held at the last step (in [`Direction::ALL`]'s order), to
     /// turn them into edges in menus and on the map.
     prev_dirs: [bool; 4],
@@ -250,6 +252,7 @@ impl Game {
             ticks: 0,
             high_score: 0,
             party: Party::default(),
+            seed: 0,
             prev_dirs: [false; 4],
         }
     }
@@ -266,14 +269,16 @@ impl Game {
     }
 
     fn enter_level(&mut self) {
-        self.world = Some(match &mut self.mode {
+        let world = match &mut self.mode {
             Mode::Single(level) => World::enter(Arc::clone(level), self.party, Carry::default()),
             Mode::Campaign(journey) => World::enter(
                 Arc::clone(&journey.level().level),
                 self.party,
                 journey.progress().carry(),
             ),
-        });
+        };
+        self.world = Some(world.with_seed(self.seed));
+        self.seed = self.seed.wrapping_add(1);
         self.screen = Screen::Playing;
     }
 
@@ -410,6 +415,12 @@ impl Game {
     /// Who comes along on the next run.
     pub fn party(&self) -> Party {
         self.party
+    }
+
+    /// Sets what chance has in store from the next level on. 0 until then: whoever
+    /// wants a new game each time brings a number of their own.
+    pub fn set_seed(&mut self, seed: u64) {
+        self.seed = seed;
     }
 
     /// Picks the heroes for the next run (what the title screen does).

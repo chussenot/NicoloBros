@@ -30,7 +30,7 @@ use super::save::{self, Saver};
 use super::screens::{self, TitleInfo};
 use super::stage::Look;
 use super::timestep::FixedStep;
-use super::{entities, overworld, tiles, Graphics};
+use super::{entities, fate, overworld, tiles, Graphics};
 
 /// How much one press of `-` or `=` changes the volume.
 pub const VOLUME_STEP: f32 = 0.1;
@@ -103,6 +103,7 @@ impl App {
             Some(level) => Game::with_level(level),
             None => Game::campaign(campaign, progress),
         };
+        game.set_seed(options.seed.unwrap_or_else(|| fresh_seed(options)));
         if let Some(character) = options.character {
             game.set_character(character);
         }
@@ -473,6 +474,7 @@ impl App {
         );
         atmosphere::draw(&self.air, &view);
         gfx.stage.show(&self.look(world, &view), screen_w, screen_h);
+        fate::draw(world, &view, &gfx.font);
         particles::draw(&self.feedback, &view, &gfx.font, !self.calm);
 
         let sound = SoundStatus {
@@ -583,6 +585,16 @@ fn tune(world: &World) -> Tune {
         Theme::Cave => Tune::Cave,
         Theme::Glacier => Tune::Glacier,
     }
+}
+
+/// Another seed every time the program starts, from the clock: the simulation has none.
+/// Not with `--frames`, whose runs can be compared.
+fn fresh_seed(options: &Options) -> u64 {
+    if options.frames.is_some() {
+        return 0;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |since| since.as_nanos() as u64)
 }
 
 /// What the camera looks at.

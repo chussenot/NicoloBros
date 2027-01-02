@@ -14,3 +14,4 @@ judge.
 | phase 2 | `cargo run --release -- --both --lab duo` | Slam through the cracked floor, stand on the plate, E to wait there, Q, and go through the gate | Is it clear without being told what the plate does and who can press it? |
 | phase 2 | `cargo run --release -- --both --level 1-2` | Slam beside Lola (jump, then Down), then Q, and steer her from up there | Is the launch fun to aim? Is a helper who flies up at every slam a nuisance? |
 | phase 2 | `cargo run --release -- --two-players --level 1-2` | Play through with somebody, one keyboard | Do four hands fit on it? Does the camera leave both enough to see? Is being brought back from 16 tiles a help or a jolt? |
+| phase 3 | `cargo run --release -- --lab fate`, as each hero | Take the upper way: look, slam beside a zone, shake with R | Are the odds read in time? Does anchoring or shaking feel like a decision? Is it clear why a shake is refused? |

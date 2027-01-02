@@ -69,7 +69,9 @@ A `Table` is a list of outcomes with weights. What the screen shows (`shares`) a
 happens (`draw`) read the same table: the odds shown are the odds used. Shares are whole
 percents that add up to 100. An outcome under 1 % is refused: it would be shown as 0.
 
-No campaign level draws a number, and no step may ask for one from anywhere else.
+No campaign level draws a number, and no step may ask for one from anywhere else. The seed comes
+from outside: the program takes one from the clock when it starts, or from `--seed N`, and each level
+entered gets the next one.
 
 ## Replays
 

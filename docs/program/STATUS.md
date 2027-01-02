@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
-- **Last result:** zones can be anchored by a slam and shaken for coins. No level has one yet, and nothing draws them.
-- **Next bead:** `nb-qq1.4`, draw zones, the fate lab, a seed for the real game.
+- **Last result:** zones are drawn with their odds, and `--lab fate` is a room of three.
+- **Next bead:** `nb-qq1.5`, Dice and three bets.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

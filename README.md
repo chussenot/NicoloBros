@@ -120,6 +120,7 @@ Pick on the title screen with Left / Right (or A / D), then press Enter.
 | Send the cat (Lola only) | V |
 | Play the other hero (both heroes) | Q or Tab |
 | Other hero: wait there, or come (both heroes) | E |
+| Shake: draw the zones of chance again, for coins | R |
 | Choose character (title) | Left / Right arrows, or A / D |
 | One hero, both, or two players (title) | Down / Up arrows, or S / W |
 | Start / confirm | Enter (or keypad Enter) |

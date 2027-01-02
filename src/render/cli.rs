@@ -12,6 +12,8 @@ pub struct Options {
     /// Quit after this many rendered frames. Each such frame advances the
     /// game by exactly 1/60 s, so a run is the same on any machine.
     pub frames: Option<u64>,
+    /// What chance has in store; another every time when left out.
+    pub seed: Option<u64>,
     /// With `frames`: save the last frame here as a PNG.
     pub screenshot: Option<PathBuf>,
     /// With `frames`: save every frame and the sound in this folder.
@@ -54,6 +56,7 @@ pub enum CliError {
     Unknown(String),
     MissingValue(&'static str),
     BadFrames(String),
+    BadSeed(String),
     ScreenshotNeedsFrames,
     RecordNeedsFrames,
     BadCharacter(String),
@@ -72,6 +75,7 @@ impl std::fmt::Display for CliError {
                     "--frames wants a whole number of at least 1, not {value:?}"
                 )
             }
+            CliError::BadSeed(value) => write!(f, "--seed wants a whole number, not {value:?}"),
             CliError::BadCharacter(value) => {
                 write!(f, "--character wants nico or lola, not {value:?}")
             }
@@ -106,7 +110,8 @@ OPTIONS:
     --mute               Never open an audio device (no sound at all)
     --start              Begin on the first level instead of the title
     --level W-L          Begin in this level: 1-2, 3-star... (implies --start)
-    --lab NAME           Begin in a room outside the campaign: momentum, duo
+    --lab NAME           Begin in a room outside the campaign: momentum, duo, fate
+    --seed N             The same chance every time (fate lab)
     --map                Begin on the world map
     --autoplay           A built-in bot plays the level (implies --start)
     --new-game           Forget the save and start over
@@ -208,6 +213,13 @@ where
                     .filter(|n| *n >= 1)
                     .ok_or(CliError::BadFrames(value))?;
                 options.frames = Some(frames);
+            }
+            "--seed" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--seed"))?;
+                let seed = value.parse().map_err(|_| CliError::BadSeed(value))?;
+                options.seed = Some(seed);
             }
             "--record" => {
                 let value = inline
@@ -485,6 +497,19 @@ mod tests {
         let text = CliError::ScreenshotNeedsFrames.to_string();
         assert!(text.contains("--frames"));
         assert!(USAGE.contains("--screenshot"));
+    }
+
+    #[test]
+    fn a_seed_is_any_whole_number() {
+        let expected = Options {
+            seed: Some(7),
+            ..Options::default()
+        };
+        assert_eq!(parse(args(&["--seed", "7"])), Ok(Command::Run(expected)));
+        assert_eq!(
+            parse(args(&["--seed=-1"])),
+            Err(CliError::BadSeed("-1".into()))
+        );
     }
 
     #[test]

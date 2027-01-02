@@ -178,6 +178,11 @@ pub fn draw(
         x += heart.w * life_px + 4.0 * u;
     }
 
+    if let Some((hint, colour)) = super::fate::shake_hint(world) {
+        let (small, y) = ((2.0 * u).round().max(1.0), bar_h + 14.0 * u);
+        font.draw_shadowed(&hint, 20.0 * u, y, small, colour, 1.0);
+    }
+
     let hint_x = x + 24.0 * u;
 
     // Sound, at the right edge.

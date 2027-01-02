@@ -5,9 +5,10 @@
 use super::level::Level;
 
 /// Every lab: its name on the command line, and its map.
-const LABS: [(&str, &str); 2] = [
+const LABS: [(&str, &str); 3] = [
     ("momentum", include_str!("../../labs/momentum.txt")),
     ("duo", include_str!("../../labs/duo.txt")),
+    ("fate", include_str!("../../labs/fate.txt")),
 ];
 
 /// The labs' names.

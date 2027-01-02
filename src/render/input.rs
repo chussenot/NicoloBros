@@ -9,7 +9,7 @@
 //! macroquad; everything else is pure and tested.
 
 use macroquad::input::{is_key_down, is_key_pressed, KeyCode};
-use nicolo_bros::game::{Input, Screen};
+use nicolo_bros::game::{Input, Pad, Screen};
 
 /// Keys held this frame (levels).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -201,6 +201,7 @@ impl Controls {
             up: self.held.up,
             down: self.held.down,
             back_pressed: self.pending.back,
+            second: Pad::NONE,
         }
     }
 

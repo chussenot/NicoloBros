@@ -17,15 +17,32 @@ pub struct Party {
     pub lead: Character,
     /// The other hero comes along.
     pub both: bool,
+    /// A second player plays the other hero. Means nothing without `both`.
+    pub two_players: bool,
 }
 
 impl Party {
     pub fn alone(lead: Character) -> Party {
-        Party { lead, both: false }
+        Party {
+            lead,
+            both: false,
+            two_players: false,
+        }
     }
 
     pub fn both(lead: Character) -> Party {
-        Party { lead, both: true }
+        Party {
+            both: true,
+            ..Party::alone(lead)
+        }
+    }
+
+    /// The first player plays `lead`, the second one the other hero.
+    pub fn two_players(lead: Character) -> Party {
+        Party {
+            two_players: true,
+            ..Party::both(lead)
+        }
     }
 }
 
@@ -61,10 +78,14 @@ const AHEAD: f32 = 10.0;
 /// A drop of this many tiles or less is walked into, not jumped over.
 const STEP_DOWN: i32 = 4;
 
-/// The hero who is not played.
+/// The hero who is not played, or whom the second player plays.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Partner {
     pub(crate) hero: Player,
+    /// The second player plays them.
+    pub(crate) played: bool,
+    /// The second player's stomps in a row.
+    pub(crate) stomp_chain: u32,
     /// Told to stay put.
     pub(crate) wait: bool,
     /// Ticks in a row out of reach.
@@ -75,11 +96,13 @@ pub(crate) struct Partner {
 
 impl Partner {
     /// Standing where `beside` stands.
-    pub(crate) fn join(character: Character, beside: &Player) -> Partner {
+    pub(crate) fn join(character: Character, played: bool, beside: &Player) -> Partner {
         let mut hero = Player::spawn_as(beside.feet(), character);
         hero.facing = beside.facing();
         Partner {
             hero,
+            played,
+            stomp_chain: 0,
             wait: false,
             lost: 0,
             away: false,

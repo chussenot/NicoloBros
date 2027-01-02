@@ -1,0 +1,395 @@
+//! Two players, a hero each (`openspec`: party, two players).
+
+use super::*;
+use crate::game::player::DEATH_TICKS;
+use crate::game::replay::{first_difference, Recording};
+use crate::game::world::{MAX_HEARTS, START_LIVES};
+
+const NOTHING: Input = Input {
+    right: false,
+    ..RIGHT
+};
+const ALL_KEYS: Pad = Pad {
+    left: false,
+    right: true,
+    jump: true,
+    jump_pressed: true,
+    run: true,
+    dash_pressed: true,
+    familiar_pressed: true,
+    slam_pressed: true,
+};
+
+const FLAT: &str = "\
+........................................
+........................................
+........................................
+........................................
+....P..C.............................G..
+########################################";
+/// The height of its floor.
+const FLOOR: f32 = 5.0 * TILE;
+
+fn two(map: &str, lead: Character) -> World {
+    let level = Arc::new(Level::parse(map).unwrap());
+    World::enter(level, Party::two_players(lead), Carry::default())
+}
+
+fn second(pad: Pad) -> Input {
+    Input {
+        second: pad,
+        ..NOTHING
+    }
+}
+
+fn step(world: &mut World, input: Input) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    world.step(&input, &mut events);
+    events
+}
+
+fn steps(world: &mut World, input: Input, n: u32) -> Vec<GameEvent> {
+    (0..n).flat_map(|_| step(world, input)).collect()
+}
+
+/// Puts the second player's hero at (`x`, `y`), in the air if `falling`.
+fn place(world: &mut World, x: f32, y: f32, falling: bool) {
+    let hero = &mut world.partner.as_mut().unwrap().hero;
+    *hero = Player::spawn_as(Vec2::new(x, y), hero.character());
+    if falling {
+        (hero.on_ground, hero.vel.y) = (false, 300.0);
+    }
+}
+
+#[test]
+fn without_a_second_player_their_keys_do_nothing() {
+    let level = Arc::new(Level::parse(FLAT).unwrap());
+    for party in [Party::alone(Character::Lola), Party::both(Character::Nico)] {
+        let run = |pad: Pad| {
+            let mut run = Recording::new(Arc::clone(&level), party, Carry::default());
+            run.inputs = vec![
+                Input {
+                    second: pad,
+                    ..RIGHT
+                };
+                200
+            ];
+            run.hashes()
+        };
+        assert_eq!(first_difference(&run(ALL_KEYS), &run(Pad::NONE)), None);
+    }
+}
+
+#[test]
+fn each_player_moves_their_own_hero() {
+    let mut world = two(FLAT, Character::Nico);
+    let start = world.player().feet().x;
+    let left = Pad {
+        left: true,
+        ..Pad::NONE
+    };
+    steps(
+        &mut world,
+        Input {
+            second: left,
+            ..RIGHT
+        },
+        30,
+    );
+    assert_eq!(world.player().character(), Character::Nico);
+    assert!(world.player().feet().x > start + 10.0);
+    assert!(world.partner().unwrap().feet().x < start - 10.0);
+
+    // And nobody moves for the one who lets go.
+    steps(&mut world, NOTHING, 300);
+    assert!(world.partner().unwrap().feet().x < start - 10.0);
+}
+
+#[test]
+fn switch_and_wait_are_for_one_player() {
+    let mut world = two(FLAT, Character::Nico);
+    let keys = Input {
+        switch_pressed: true,
+        wait_pressed: true,
+        ..NOTHING
+    };
+    assert!(!world.can_switch());
+    assert!(steps(&mut world, keys, 5).is_empty());
+    assert_eq!(world.player().character(), Character::Nico);
+    assert!(!world.partner_waits());
+}
+
+#[test]
+fn the_second_player_collects_stomps_and_finishes() {
+    let map = FLAT.replace("....P..C......", "....P..C..o..w");
+    let mut world = two(&map, Character::Nico);
+    place(&mut world, 10.5 * TILE, FLOOR, false);
+    step(&mut world, NOTHING);
+    assert_eq!(world.coin_count(), 1);
+
+    place(&mut world, 7.5 * TILE, FLOOR, false);
+    step(&mut world, NOTHING);
+    assert!(world.checkpoints()[0].activated());
+
+    let prey = world.enemies()[0].aabb();
+    place(&mut world, prey.center_x(), prey.top() - 4.0, true);
+    let events = steps(&mut world, NOTHING, 4);
+    let stomped = |e: &GameEvent| matches!(e, GameEvent::EnemyStomped { .. });
+    assert!(events.iter().any(stomped));
+    let partner = world.partner().unwrap();
+    assert!(partner.velocity().y < 0.0, "up off it");
+    assert_eq!(world.hearts(), MAX_HEARTS);
+
+    world.player = Player::spawn(Vec2::new(30.0 * TILE, FLOOR));
+    place(&mut world, 37.5 * TILE, FLOOR, false);
+    step(&mut world, NOTHING);
+    assert_eq!(world.status(), WorldStatus::Complete);
+    assert_eq!(
+        world.player().character(),
+        Character::Nico,
+        "in their place"
+    );
+}
+
+#[test]
+fn each_players_stomps_in_a_row_are_their_own() {
+    let map = FLAT.replace("C......", "C...w.w");
+    let mut world = two(&map, Character::Nico);
+    let score = |world: &mut World, i: usize| {
+        let before = world.score();
+        let prey = world.enemies()[i].aabb();
+        let partner = world.partner.as_mut().unwrap();
+        partner.hero.body.x = prey.center_x() - partner.hero.body.w * 0.5;
+        partner.hero.body.y = prey.top() - 4.0 - partner.hero.body.h;
+        (partner.hero.vel.y, partner.hero.on_ground) = (300.0, false);
+        while world.score() == before {
+            step(world, NOTHING);
+        }
+        world.score() - before
+    };
+    let first = score(&mut world, 0);
+    assert!(world.player().on_ground(), "who stands breaks no chain");
+    assert_eq!(score(&mut world, 1), 2 * first);
+}
+
+/// A pit from column 12 on.
+const PIT: &str = "\
+........................................
+........................................
+........................................
+........................................
+....P..C.............................G..
+############.....#######################";
+
+#[test]
+fn the_last_heart_is_everybodys() {
+    for first_hurt in [true, false] {
+        let mut world = two(PIT, Character::Lola);
+        world.hearts = 1;
+        place(&mut world, 9.0 * TILE, FLOOR, false);
+        step(&mut world, NOTHING);
+        if first_hurt {
+            world.player.body.y = 7.0 * TILE;
+        } else {
+            place(&mut world, 9.0 * TILE, 8.0 * TILE, true);
+        }
+        let events = step(&mut world, NOTHING);
+        let deaths = events.iter().filter(|e| **e == GameEvent::PlayerDied);
+        assert_eq!(deaths.count(), 1);
+        assert_eq!(world.lives(), START_LIVES - 1);
+        assert!(world.player().is_dead() && world.partner().unwrap().is_dead());
+        steps(&mut world, second(ALL_KEYS), DEATH_TICKS + 1);
+        assert_eq!(world.hearts(), MAX_HEARTS);
+        assert_eq!(world.lives(), START_LIVES - 1, "one life, not two");
+        assert!(world.has_two_players());
+        assert_eq!(world.player().character(), Character::Lola);
+        let heroes = [world.player(), world.partner().unwrap()];
+        assert!(heroes.iter().all(|h| !h.is_dead()));
+    }
+}
+
+#[test]
+fn one_touch_costs_two_heroes_one_heart() {
+    let map = FLAT.replace("....P..C......", "....P..C...w..");
+    let mut world = two(&map, Character::Nico);
+    let mut events = Vec::new();
+    while !events.contains(&GameEvent::PlayerHurt) {
+        events = step(&mut world, NOTHING);
+    }
+    assert_eq!(world.hearts(), MAX_HEARTS - 1);
+    steps(&mut world, NOTHING, 20);
+    assert_eq!(world.hearts(), MAX_HEARTS - 1);
+}
+
+#[test]
+fn a_jelly_faces_the_nearest_hero_and_the_first_on_a_tie() {
+    let map = FLAT.replace("C...............", "C...........h...");
+    let faces = |one: f32, two_: f32| {
+        let mut world = two(&map, Character::Nico);
+        let x = world.enemies()[0].aabb().center_x();
+        world.player = Player::spawn(Vec2::new(x + one * TILE, FLOOR));
+        place(&mut world, x + two_ * TILE, FLOOR, false);
+        steps(&mut world, NOTHING, 3);
+        world.enemies()[0].facing()
+    };
+    assert_eq!(faces(4.0, -3.0), Facing::Left);
+    assert_eq!(faces(3.0, -4.0), Facing::Right);
+    assert_eq!(faces(3.0, -3.0), Facing::Right, "a tie");
+    assert_eq!(faces(-3.0, 3.0), Facing::Left, "a tie");
+}
+
+#[test]
+fn a_boss_leaves_who_stands_out_of_its_reach() {
+    let map = FLAT.replace(
+        "C.............................G",
+        "C.....#..K.....#..............G",
+    );
+    for first_outside in [true, false] {
+        let mut world = two(&map, Character::Nico);
+        let boss = world.boss().unwrap().aabb().center();
+        // Behind a wall, and the nearest.
+        let (outside, inside) = (boss.x - 4.2 * TILE, boss.x + 4.8 * TILE);
+        let (first, second) = if first_outside {
+            (outside, inside)
+        } else {
+            (inside, outside)
+        };
+        world.player = Player::spawn(Vec2::new(first, FLOOR));
+        place(&mut world, second, FLOOR, false);
+        let events = steps(&mut world, NOTHING, 5);
+        let woke = |e: &GameEvent| matches!(e, GameEvent::BossWoke { .. });
+        assert!(events.iter().any(woke), "{first_outside}");
+        assert_eq!(world.boss().unwrap().facing(), Facing::Right);
+    }
+}
+
+#[test]
+fn a_second_player_rises_off_a_stomp_by_their_own_key() {
+    let map = FLAT.replace("C......", "C...w..");
+    let speed = |input: Input| {
+        let mut world = two(&map, Character::Nico);
+        let prey = world.enemies()[0].aabb();
+        place(&mut world, prey.center_x(), prey.top() - 4.0, true);
+        loop {
+            let events = step(&mut world, input);
+            let stomped = |e: &GameEvent| matches!(e, GameEvent::EnemyStomped { .. });
+            if events.iter().any(stomped) {
+                return world.partner().unwrap().velocity().y;
+            }
+        }
+    };
+    let held = Pad {
+        jump: true,
+        ..Pad::NONE
+    };
+    let first_holds = Input {
+        jump: true,
+        ..NOTHING
+    };
+    assert!(speed(second(held)) < speed(NOTHING));
+    assert_eq!(speed(first_holds), speed(NOTHING));
+}
+
+#[test]
+fn once_the_first_player_is_out_the_second_takes_nothing() {
+    let map = FLAT.replace("......G..", "..o...G..");
+    let coin = 33.5 * TILE;
+    for (first, coins) in [(20.5 * TILE, 1), (37.5 * TILE, 0)] {
+        let mut world = two(&map, Character::Nico);
+        world.player = Player::spawn(Vec2::new(first, FLOOR));
+        place(&mut world, coin, FLOOR, false);
+        step(&mut world, NOTHING);
+        let over = world.status() == WorldStatus::Complete;
+        assert_eq!((over, world.coin_count()), (coins == 0, coins));
+    }
+}
+
+#[test]
+fn a_boss_wakes_for_either_and_goes_for_the_nearest() {
+    // The pit keeps the first player out of the arena.
+    let map = PIT.replace(".............G", "K............G");
+    let mut world = two(&map, Character::Nico);
+    world.player = Player::spawn(Vec2::new(11.0 * TILE, FLOOR));
+    let boss = world.boss().unwrap().aabb().center();
+    steps(&mut world, NOTHING, 10);
+    assert!(!world.boss().unwrap().is_fighting());
+    world.partner.as_mut().unwrap().hero.invuln = 10_000;
+    place(&mut world, boss.x - 3.0 * TILE, FLOOR, false);
+    let events = steps(&mut world, NOTHING, 10);
+    let woke = |e: &GameEvent| matches!(e, GameEvent::BossWoke { .. });
+    assert!(events.iter().any(woke));
+
+    // It turns to whoever is nearest: the second player, then the first.
+    let boss = world.boss().unwrap().aabb().center();
+    place(&mut world, boss.x + 2.0 * TILE, FLOOR, false);
+    step(&mut world, NOTHING);
+    assert_eq!(world.boss().unwrap().facing(), Facing::Right);
+    world.player = Player::spawn(Vec2::new(boss.x - 2.0 * TILE, FLOOR));
+    place(&mut world, boss.x + 5.0 * TILE, FLOOR, false);
+    step(&mut world, NOTHING);
+    assert_eq!(world.boss().unwrap().facing(), Facing::Left);
+}
+
+#[test]
+fn the_cat_obeys_whoever_plays_lola() {
+    let call = Pad {
+        familiar_pressed: true,
+        ..Pad::NONE
+    };
+    for lead in Character::ALL {
+        let mut world = two(&FLAT.replace("P..C.", "P.oC."), lead);
+        let others = match lead {
+            Character::Nico => Input {
+                familiar_pressed: true,
+                ..NOTHING
+            },
+            Character::Lola => second(call),
+        };
+        let lolas = match lead {
+            Character::Nico => second(call),
+            Character::Lola => Input {
+                familiar_pressed: true,
+                ..NOTHING
+            },
+        };
+        let sent = |events: &[GameEvent]| {
+            let is = |e: &GameEvent| matches!(e, GameEvent::CatSent { .. });
+            events.iter().any(is)
+        };
+        assert!(!sent(&step(&mut world, others)), "{lead:?}");
+        assert!(sent(&step(&mut world, lolas)), "{lead:?}");
+    }
+}
+
+#[test]
+fn a_run_of_two_players_replays() {
+    let level = Arc::new(Level::parse(PIT).unwrap());
+    let party = Party::two_players(Character::Nico);
+    let mut run = Recording::new(level, party, Carry::default());
+    let mut t = 0;
+    let world = run.record(900, |_| {
+        t += 1;
+        let pad = Pad {
+            right: t % 200 < 150,
+            left: t % 200 >= 170,
+            jump: t % 90 < 30,
+            jump_pressed: t % 90 == 0,
+            dash_pressed: t % 70 == 0,
+            ..Pad::NONE
+        };
+        Some(Input {
+            right: t % 150 < 100,
+            slam_pressed: t % 60 == 0,
+            jump: t % 75 < 20,
+            jump_pressed: t % 75 == 0,
+            second: pad,
+            ..NOTHING
+        })
+    });
+    let hashes = run.hashes();
+    assert_eq!(hashes.last(), Some(&world.state_hash()));
+    assert_eq!(first_difference(&hashes, &run.hashes()), None);
+    // Nothing of what the second player pressed is left out.
+    run.inputs[400].second = ALL_KEYS;
+    assert!(first_difference(&hashes, &run.hashes()).is_some());
+}

@@ -38,6 +38,7 @@ const NONE: Input = Input {
     up: false,
     down: false,
     back_pressed: false,
+    second: Pad::NONE,
     left: false,
     right: false,
     jump: false,

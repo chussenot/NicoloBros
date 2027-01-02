@@ -141,8 +141,8 @@ of it: it is drawn, and that is all.
 
 ## Both heroes
 
-A run is played by a `Party` (`src/game/party.rs`): one hero alone, or both with one
-player. Alone, nothing here exists. Down on the title
+A run is played by a `Party` (`src/game/party.rs`): one hero alone, both with one
+player, or both with a player each. Alone, nothing here exists. Down on the title
 screen, or `--both`, takes the other hero along; the save keeps the choice.
 
 - **Switch** hands control over on the same tick. Hearts, lives, score and time belong
@@ -157,3 +157,12 @@ screen, or `--both`, takes the other hero along; the save keeps the choice.
 - **Wait** keeps the helper where they are, however far the other goes, until the next
   press or a lost life.
 - **The cat** stays with Lola, and only answers whoever plays her.
+
+### Two players
+
+Each hero stomps, collects, takes checkpoints and exits. Hearts, lives, score and time are
+shared, and a fall costs the life.
+
+- **A hit** costs one heart and spares both heroes for the time after it.
+- **Opponents** go for the nearest hero, the first player's on a tie; a boss for one in its arena.
+- On one and the same tick, what the first player's hero meets counts first.

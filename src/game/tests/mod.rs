@@ -6,6 +6,7 @@ mod characters;
 mod dash;
 mod determinism;
 mod familiar;
+mod gates;
 mod journey;
 mod labs;
 mod momentum;

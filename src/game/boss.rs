@@ -141,9 +141,9 @@ impl Boss {
         let (w, h) = spawn.kind.size();
         let (x, y) = (spawn.cell.x, spawn.cell.y);
         let open = |tx: i32| {
-            // A floor that can break is no floor to fight on.
+            // A floor that can break or open is no floor to fight on.
             level.supports(tx, y + 1)
-                && level.tile(tx, y + 1) != Tile::Cracked
+                && !matches!(level.tile(tx, y + 1), Tile::Cracked | Tile::Gate)
                 && !level.is_solid(tx, y)
                 && !level.is_solid(tx, y - 1)
         };

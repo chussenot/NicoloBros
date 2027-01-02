@@ -23,6 +23,8 @@
 //! | `i`  | ice (solid, slippery) |
 //! | `~`  | spring (solid): throws up whoever touches its top |
 //! | `X`  | cracked block (solid, until Nico slams down on it) |
+//! | `_`  | plate: opens every gate while Nico stands on it; needs a floor under it |
+//! | `H`  | gate (solid while closed): cells above one another are one gate |
 //! | `-`  | moving platform, one per run: glides along its row ([`super::platform`]) |
 //! | `|`  | moving platform, one per run: glides up and down |
 //! | `%`  | false wall: looks like ground, but anyone can walk through it |
@@ -42,7 +44,7 @@ use std::fmt;
 
 use super::boss::BossKind;
 use super::enemy::EnemyKind;
-use super::physics::Vec2;
+use super::physics::{Aabb, Vec2};
 use super::platform::{Axis, Platform, PLATFORM_REACH};
 
 /// The side of a square tile, in pixels.
@@ -70,6 +72,12 @@ pub enum Tile {
     Spring,
     /// Solid until a slam comes down on it.
     Cracked,
+    /// Opens the gates while Nico stands on it. Not solid.
+    Plate,
+    /// Solid.
+    Gate,
+    /// A gate while it is open.
+    GateOpen,
     /// A false wall: draw it as ground, but it stops nobody.
     Hidden,
 }
@@ -79,7 +87,7 @@ impl Tile {
     pub fn is_solid(self) -> bool {
         matches!(
             self,
-            Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked
+            Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked | Tile::Gate
         )
     }
 
@@ -224,6 +232,22 @@ impl fmt::Display for LevelError {
 
 impl std::error::Error for LevelError {}
 
+/// Cells above one another that open and close together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gate {
+    /// The highest cell.
+    pub top: Cell,
+    /// Cells high.
+    pub height: i32,
+}
+
+impl Gate {
+    pub fn aabb(&self) -> Aabb {
+        let (x, y) = (self.top.x as f32 * TILE, self.top.y as f32 * TILE);
+        Aabb::new(x, y, TILE, self.height as f32 * TILE)
+    }
+}
+
 /// A parsed level: the tiles plus where everything starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Level {
@@ -238,6 +262,7 @@ pub struct Level {
     enemies: Vec<EnemySpawn>,
     boss: Option<BossSpawn>,
     platforms: Vec<Platform>,
+    gates: Vec<Gate>,
     rules: Rules,
 }
 
@@ -273,6 +298,7 @@ impl Level {
         let mut boss = None;
         let mut enemies = Vec::new();
         let mut platforms: Vec<Platform> = Vec::new();
+        let mut gates: Vec<Gate> = Vec::new();
 
         for (ty, row) in rows.iter().enumerate() {
             let found = row.chars().count();
@@ -295,6 +321,19 @@ impl Level {
                     '~' => Tile::Spring,
                     'X' => Tile::Cracked,
                     '%' => Tile::Hidden,
+                    '_' => Tile::Plate,
+                    'H' => {
+                        let above =
+                            |g: &&mut Gate| g.top.x == cell.x && g.top.y + g.height == cell.y;
+                        match gates.iter_mut().find(above) {
+                            Some(gate) => gate.height += 1,
+                            None => gates.push(Gate {
+                                top: cell,
+                                height: 1,
+                            }),
+                        }
+                        Tile::Gate
+                    }
                     'o' => {
                         coins.push(cell);
                         Tile::Air
@@ -392,6 +431,7 @@ impl Level {
             enemies,
             boss,
             platforms: Vec::new(),
+            gates,
             rules: Rules::default(),
         };
         for p in &mut platforms {
@@ -429,7 +469,9 @@ impl Level {
             return Err(LevelError::NoCheckpoint);
         }
         let standing = |what: &'static str, cell: Cell| {
-            if self.supports(cell.x, cell.y + 1) {
+            // A gate is no floor: it opens.
+            let floor = self.tile(cell.x, cell.y + 1);
+            if floor.supports() && floor != Tile::Gate {
                 Ok(())
             } else {
                 Err(LevelError::Unsupported { what, cell })
@@ -443,13 +485,24 @@ impl Level {
         if let Some(secret) = self.secret {
             standing("the secret exit", secret)?;
         }
+        let cells = (0..self.height).flat_map(|y| (0..self.width).map(move |x| Cell::new(x, y)));
+        for plate in cells.filter(|c| self.tile(c.x, c.y) == Tile::Plate) {
+            standing("a plate", plate)?;
+            // Nobody stands still on a spring.
+            if self.tile(plate.x, plate.y + 1) == Tile::Spring {
+                return Err(LevelError::Unsupported {
+                    what: "a plate",
+                    cell: plate,
+                });
+            }
+        }
         if let Some(boss) = self.boss {
             standing("the boss", boss.cell)?;
         }
         for e in self.enemies.iter().filter(|e| e.kind != EnemyKind::Bat) {
             let below = (e.cell.y + 1..self.height)
                 .map(|ty| self.tile(e.cell.x, ty))
-                .find(|t| *t != Tile::Air);
+                .find(|t| !matches!(t, Tile::Air | Tile::Plate));
             if !below.is_some_and(Tile::supports) {
                 return Err(LevelError::Unsupported {
                     what: "an enemy",
@@ -469,6 +522,21 @@ impl Level {
     /// Puts back a block that [`Level::break_block`] took away.
     pub(crate) fn restore_block(&mut self, cell: Cell) {
         self.tiles[(cell.y * self.width + cell.x) as usize] = Tile::Cracked;
+    }
+
+    /// The gates, in reading order of their tops.
+    pub fn gates(&self) -> &[Gate] {
+        &self.gates
+    }
+
+    /// Opens or closes every gate.
+    pub(crate) fn set_gates(&mut self, open: bool) {
+        let tile = if open { Tile::GateOpen } else { Tile::Gate };
+        for Gate { top, height } in &self.gates {
+            for y in top.y..top.y + height {
+                self.tiles[(y * self.width + top.x) as usize] = tile;
+            }
+        }
     }
 
     /// Width in tiles.

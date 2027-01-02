@@ -7,7 +7,7 @@ use super::boss::{Boss, BossState};
 use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
-use super::level::{Cell, Level, Tile, TILE};
+use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{Partner, Party};
 use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
@@ -161,10 +161,12 @@ pub enum WorldStatus {
 /// One play session in one level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
-    /// Shared by every clone until one of them breaks a block.
+    /// Shared by every clone until one of them breaks a block or moves a gate.
     level: Arc<Level>,
     /// The cracked blocks gone from `level` in this life, in the order they broke.
     broken: Vec<Cell>,
+    /// The gates of `level` are open.
+    gates_open: bool,
     /// The hero who is played.
     pub(crate) player: Player,
     /// The other one, when both came.
@@ -244,6 +246,7 @@ impl World {
             .then(|| Partner::join(party.lead.other(), &player));
         World {
             familiar: lola(&player, &partner).map(|lola| Familiar::beside(lola, &level)),
+            gates_open: false,
             player,
             partner,
             enemies: spawn_enemies(&level),
@@ -409,6 +412,10 @@ impl World {
         self.broken.len()
     }
 
+    pub fn gates_open(&self) -> bool {
+        self.gates_open
+    }
+
     pub fn status(&self) -> WorldStatus {
         self.status
     }
@@ -425,9 +432,10 @@ impl World {
         use std::fmt::Write;
         // Every field by name: a new one does not compile until it is here.
         let World {
-            // What a step changes in it is in `broken`.
+            // What a step changes in it is in `broken` and `gates_open`.
             level: _,
             broken,
+            gates_open,
             player,
             partner,
             enemies,
@@ -452,7 +460,16 @@ impl World {
         } = self;
         let mut hasher = super::replay::Hasher::new();
         let actors = (player, partner, enemies, boss, familiar);
-        let places = (broken, coins, checkpoints, goal, secret, exit, respawn);
+        let places = (
+            broken,
+            gates_open,
+            coins,
+            checkpoints,
+            goal,
+            secret,
+            exit,
+            respawn,
+        );
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
         let clocks = (time_left_ticks, tick, platform_clock, status);
         write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}")
@@ -499,6 +516,7 @@ impl World {
         self.move_partner(events);
         self.platform_clock += 1;
         self.break_blocks(events);
+        self.move_gates(events);
         if self.player.on_ground() {
             self.stomp_chain = 0;
         }
@@ -640,6 +658,61 @@ impl World {
                 events.push(GameEvent::BlockBroken { x, y });
             }
         }
+    }
+
+    /// Nico's weight on a plate opens the gates. They wait to close until nobody is
+    /// in one, and close together: nobody is shut in between two cells of a wide one.
+    fn move_gates(&mut self, events: &mut Vec<GameEvent>) {
+        if self.level.gates().is_empty() {
+            return;
+        }
+        let pressed = self.heroes().any(|hero| self.plate_under(hero).is_some());
+        let held = || {
+            self.level.gates().iter().map(Gate::aabb).any(|gate| {
+                self.heroes().any(|hero| gate.overlaps(&hero.aabb()))
+                    || self.enemies.iter().any(|e| gate.overlaps(&e.aabb()))
+            })
+        };
+        let open = pressed || self.gates_open && held();
+        if open != self.gates_open {
+            self.set_gates(open);
+            for gate in self.level.gates() {
+                let Vec2 { x, y } = gate.aabb().center();
+                events.push(GameEvent::GateMoved { x, y, open });
+            }
+        }
+    }
+
+    fn set_gates(&mut self, open: bool) {
+        if open != self.gates_open {
+            self.gates_open = open;
+            Arc::make_mut(&mut self.level).set_gates(open);
+        }
+    }
+
+    /// Every hero in the level, the played one first.
+    fn heroes(&self) -> impl Iterator<Item = &Player> {
+        let partner = self.partner.as_ref().filter(|p| !p.away);
+        std::iter::once(&self.player).chain(partner.map(|p| &p.hero))
+    }
+
+    /// Somebody heavy enough stands on the plate at `cell`.
+    pub fn is_pressed(&self, cell: Cell) -> bool {
+        let on = |hero| self.plate_under(hero).is_some_and(|plate| plate == cell);
+        self.heroes().any(on)
+    }
+
+    /// The plate Nico stands on, the first from the left: Lola is too light for one.
+    pub(crate) fn plate_under(&self, hero: &Player) -> Option<Cell> {
+        if hero.character() != Character::Nico || !hero.on_ground() || hero.is_dead() {
+            return None;
+        }
+        let body = hero.aabb();
+        let (c0, c1) = body.tile_cols();
+        let row = tile_coord(body.bottom() - 1.0);
+        (c0..=c1)
+            .map(|col| Cell::new(col, row))
+            .find(|c| self.level.tile(c.x, c.y) == Tile::Plate)
     }
 
     fn collect_coins(&mut self, events: &mut Vec<GameEvent>) {
@@ -874,6 +947,8 @@ impl World {
         for cell in std::mem::take(&mut self.broken) {
             Arc::make_mut(&mut self.level).restore_block(cell);
         }
+        // Before the boss: its arena ends at a closed gate.
+        self.set_gates(false);
         self.hearts = MAX_HEARTS;
         self.time_left_ticks = self.level.rules().time_secs * TICKS_PER_SEC;
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));

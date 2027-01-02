@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 2, two heroes (`openspec/changes/phase-2-two-heroes`). Phases 0 and 1 are done.
-- **Last result:** a player can take both heroes along, switch and make one wait.
-- **Next bead:** `nb-2iz.4`, plates and gates.
+- **Last result:** plates and gates work, and the `duo` room needs both heroes.
+- **Next bead:** `nb-2iz.5`, Nico launches Lola.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

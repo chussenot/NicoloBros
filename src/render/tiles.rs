@@ -118,6 +118,7 @@ fn draw_tile(level: &Level, view: &View, sprites: &Sprites, tx: i32, ty: i32, al
         Tile::Ice => &sprites.ice,
         Tile::Spring => &sprites.spring,
         Tile::Cracked => &sprites.cracked,
+        Tile::Bet => &sprites.bet,
         Tile::Gate => &sprites.gate,
         // Drawn up into the wall: its foot still shows.
         Tile::GateOpen if level.tile(tx, ty - 1) != Tile::GateOpen => &sprites.gate_open,

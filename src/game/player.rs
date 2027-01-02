@@ -162,6 +162,8 @@ pub struct Player {
     pub(crate) slamming: bool,
     /// Where the slam came down on something on this step.
     pub(crate) slam_hit: Option<Aabb>,
+    /// The head met something on this step.
+    pub(crate) bumped: bool,
     /// Where the feet last stood on the level itself, not on a moving platform.
     pub(crate) stood: Vec2,
 }
@@ -210,6 +212,7 @@ impl Player {
             heavy_landing: false,
             slamming: false,
             slam_hit: None,
+            bumped: false,
             stood: feet,
         }
     }
@@ -518,6 +521,7 @@ impl Player {
         let speed = self.vel.x.abs();
         let mut hit = move_body(level, &mut self.body, &mut self.vel, TICK);
         hit.down |= self.meet_platforms(level, clock, hit.down);
+        self.bumped = hit.up;
         if hit.up {
             self.jump_rising = false;
         }

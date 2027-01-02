@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::boss::{Boss, BossState};
 use super::character::Character;
+use super::dice::RUNNING_BY;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::fate::{way_of, Fate, CLEARANCE};
@@ -618,6 +619,7 @@ impl World {
         if self.player.on_ground() {
             self.stomp_chain = 0;
         }
+        self.touch_bets(events);
         self.collect_coins(events);
         self.touch_checkpoints(events);
         if self.touch_goal(events) {
@@ -923,6 +925,22 @@ impl World {
         (c0..=c1)
             .map(|col| Cell::new(col, row))
             .find(|c| self.level.tile(c.x, c.y) == Tile::Plate)
+    }
+
+    /// The bet whose block the head met; of two, the one more of it met.
+    fn touch_bets(&mut self, events: &mut Vec<GameEvent>) {
+        // Money is never staked by accident.
+        if !self.player.bumped || self.player.velocity().x.abs() > RUNNING_BY {
+            return;
+        }
+        let head = self.player.aabb();
+        let row = tile_coord(head.top() - 1.0);
+        let (left, right) = head.tile_cols();
+        let mut bets = self.level.bet_cells().iter().enumerate();
+        let bet = bets.find(|(_, cell)| cell.y == row && (left..=right).contains(&cell.x));
+        if let Some((i, cell)) = bet {
+            self.coin_count = self.fate.bet(i, self.coin_count, cell.center(), events);
+        }
     }
 
     fn collect_coins(&mut self, events: &mut Vec<GameEvent>) {

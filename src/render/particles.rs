@@ -244,6 +244,18 @@ impl Feedback {
                 GameEvent::HeroSwitched { x, y } => {
                     self.burst(x, y, 8, 160.0, &[palette::TEXT, palette::TEXT_GOLD])
                 }
+                GameEvent::BetPlayed { x, y, won, coins } => {
+                    let (sign, colour) = if won {
+                        ('+', palette::TEXT_GOLD)
+                    } else {
+                        ('-', palette::TEXT_WARN)
+                    };
+                    self.popup(x, y - 40.0, format!("{sign}{coins}"), colour);
+                    self.dust(x, y, 8, 120.0);
+                }
+                GameEvent::BetRefused { x, y } => {
+                    self.popup(x, y - 40.0, "NOT ENOUGH".to_owned(), palette::TEXT_DIM)
+                }
                 // Heard; what it changes shows by itself.
                 GameEvent::Shaken | GameEvent::ShakeRefused => {}
                 GameEvent::GateMoved { x, y, .. }

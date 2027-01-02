@@ -61,6 +61,7 @@ rows; higher levels scroll.
 | `P` `C` `G` | start, checkpoint, goal (one `P`, one `G`, at least one `C`) |
 | `S` | secret exit, at most one; the map then needs a `:` path from the level |
 | `0`-`9` | the cells of a zone, decided during the run: see [Zones](#zones) |
+| `D` `$` | Dice, at most one, on a floor; and the blocks of the bets, three of them in reading order: Safe, Risk, Double or Nothing. Solid. See [Dice](#dice) |
 | `w` `h` `b` `s` | monsters, below |
 | `K` `V` `Z` | bosses, below; at most one. The goal stays shut until it is beaten |
 
@@ -170,13 +171,28 @@ exit `>` on its map: the third one, now the last, has none yet. A new monster, b
 is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
 `src/game/level.rs`; the compiler then points at each place to complete.
 
+## Dice
+
+Dice stands at `D` and offers three bets, one for each `$`. To bet, stand under a block and jump
+straight up. Running into one is not a bet.
+
+| Bet | Stake | Prize | Odds |
+|---|---|---|---|
+| Safe | 2 coins | 3 | 83 % |
+| Risk | 3 | 10 | 33 % |
+| Double or Nothing | all of them, 1 at least | twice as many | 50 % |
+
+Each is good once in a run, a lost life included. What a block shows and what Dice says are read
+from the table that decides. Put the blocks over a flat floor, away from pits: nobody should have to
+jump there. No room may need a bet.
+
 ## Labs
 
 `labs/NAME.txt` is a room to try one idea in: the same format, no map, no save.
 Add it to `LABS` in `src/game/lab.rs` and start it with `--lab NAME`. What the
 momentum room measures is in [movement-lab.md](research/movement-lab.md). The `duo`
-room needs both heroes: start it with `--both`. The `fate` room has three zones on its upper way and
-none below.
+room needs both heroes: start it with `--both`. The `fate` room has Dice, three zones on its
+upper way and none below.
 
 Rules for a room with gates:
 

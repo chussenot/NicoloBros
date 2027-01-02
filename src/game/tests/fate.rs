@@ -632,6 +632,7 @@ fn the_campaign_plays_the_same_whatever_the_seed() {
     };
     let campaign = Campaign::shipped();
     for def in campaign.worlds.iter().flat_map(|w| &w.levels) {
+        assert!(def.level.zones().is_empty() && def.level.dice_cell().is_none());
         let enter = |seed| {
             let world = World::enter(Arc::clone(&def.level), Character::Nico, Carry::default());
             world.with_seed(seed)

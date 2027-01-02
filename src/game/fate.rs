@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::chance::Streams;
 use super::character::Character;
+use super::dice::{Bet, BetState};
 use super::level::{Level, Tile, Zone, TILE};
 use super::physics::{Aabb, Vec2};
 use super::player::{Player, GRAVITY, GRAVITY_JUMP_HELD, MAX_FALL_SPEED};
@@ -44,6 +45,8 @@ pub struct Fate {
     pub(super) zones: Vec<ZoneState>,
     /// Shakes paid for so far.
     shakes: u32,
+    /// In the order of [`Bet::ALL`].
+    bets: [BetState; 3],
 }
 
 impl Fate {
@@ -52,6 +55,7 @@ impl Fate {
             streams: Streams::new(seed),
             zones: vec![ZoneState::Unobserved; level.zones().len()],
             shakes: 0,
+            bets: [BetState::Open; 3],
         }
     }
 
@@ -63,6 +67,48 @@ impl Fate {
     /// What the next shake costs.
     pub fn price(&self) -> u32 {
         SHAKE_PRICE * (self.shakes + 1)
+    }
+
+    /// How the bets went, in the order of [`Bet::ALL`].
+    pub fn bets(&self) -> &[BetState; 3] {
+        &self.bets
+    }
+
+    /// A hero's head met the block of bet `i`. Returns the party's coins after it. A bet
+    /// that was made already is a block like any other.
+    pub(crate) fn bet(
+        &mut self,
+        i: usize,
+        coins: u32,
+        at: Vec2,
+        events: &mut Vec<GameEvent>,
+    ) -> u32 {
+        let Vec2 { x, y } = at;
+        if self.bets[i] != BetState::Open {
+            return coins;
+        }
+        let Some((stake, prize)) = Bet::ALL[i].terms(coins) else {
+            events.push(GameEvent::BetRefused { x, y });
+            return coins;
+        };
+        let won = Bet::ALL[i].draw(&mut self.streams.fate);
+        let (state, coins, moved) = if won {
+            (
+                BetState::Won,
+                (coins - stake).saturating_add(prize),
+                prize - stake,
+            )
+        } else {
+            (BetState::Lost, coins - stake, stake)
+        };
+        self.bets[i] = state;
+        events.push(GameEvent::BetPlayed {
+            x,
+            y,
+            won,
+            coins: moved,
+        });
+        coins
     }
 
     /// A shake would change something: a zone is observed and not anchored.

@@ -32,6 +32,12 @@ pub enum GameEvent {
     GateMoved { x: f32, y: f32, open: bool },
     /// A zone that could have been several things is one of them now.
     ZoneObserved { x: f32, y: f32 },
+    /// Nico's slam fixed a zone for good.
+    ZoneAnchored { x: f32, y: f32 },
+    /// A shake was paid for; a `ZoneObserved` follows for each zone drawn again.
+    Shaken,
+    /// A shake was refused, and nothing paid.
+    ShakeRefused,
     /// The player took the other hero over, at (`x`, `y`), their centre.
     HeroSwitched { x: f32, y: f32 },
     /// A hero came back, at (`x`, `y`), their centre: the one nobody plays beside the

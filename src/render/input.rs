@@ -35,6 +35,8 @@ pub struct Pressed {
     pub switch: bool,
     /// E (the other hero waits there, or comes again).
     pub wait: bool,
+    /// R (draw the zones of chance again).
+    pub shake: bool,
     /// V (sends Lola's cat).
     pub familiar: bool,
     /// Enter.
@@ -70,6 +72,7 @@ const DASH: [KeyCode; 1] = [KeyCode::C];
 const FAMILIAR: [KeyCode; 1] = [KeyCode::V];
 const SWITCH: [KeyCode; 2] = [KeyCode::Q, KeyCode::Tab];
 const WAIT: [KeyCode; 1] = [KeyCode::E];
+const SHAKE: [KeyCode; 1] = [KeyCode::R];
 const RUN: [KeyCode; 3] = [KeyCode::LeftShift, KeyCode::RightShift, KeyCode::X];
 const START: [KeyCode; 2] = [KeyCode::Enter, KeyCode::KpEnter];
 const PAUSE: [KeyCode; 2] = [KeyCode::Escape, KeyCode::P];
@@ -143,6 +146,7 @@ fn read(down: impl Fn(KeyCode) -> bool, hit: impl Fn(KeyCode) -> bool) -> (Held,
         volume_down: any_hit(&VOLUME_DOWN),
         volume_up: any_hit(&VOLUME_UP),
         pads: [pad(FIRST.map(own)), pad(SECOND.map(<[KeyCode]>::to_vec))],
+        shake: any_hit(&SHAKE),
     };
     (held, pressed)
 }
@@ -155,6 +159,7 @@ struct Pending {
     slam: bool,
     switch: bool,
     wait: bool,
+    shake: bool,
     familiar: bool,
     start: bool,
     pause: bool,
@@ -205,6 +210,7 @@ impl Controls {
         self.pending.slam |= pressed.slam;
         self.pending.switch |= pressed.switch;
         self.pending.wait |= pressed.wait;
+        self.pending.shake |= pressed.shake;
         self.pending.familiar |= pressed.familiar;
         match screen {
             Screen::Title => {
@@ -243,6 +249,7 @@ impl Controls {
             dash_pressed: self.pending.dash,
             switch_pressed: self.pending.switch,
             wait_pressed: self.pending.wait,
+            shake_pressed: self.pending.shake,
             slam_pressed: self.pending.slam,
             familiar_pressed: self.pending.familiar,
             up: self.held.up,
@@ -466,13 +473,16 @@ mod tests {
         let pressed = Pressed {
             switch: true,
             wait: true,
+            shake: true,
             ..Pressed::default()
         };
         c.frame(Screen::Playing, Held::default(), pressed);
         c.frame(Screen::Playing, Held::default(), Pressed::default());
         assert!(c.input().switch_pressed && c.input().wait_pressed);
+        assert!(c.input().shake_pressed);
         c.stepped(Screen::Playing, Screen::Playing);
         assert!(!c.input().switch_pressed && !c.input().wait_pressed);
+        assert!(!c.input().shake_pressed);
     }
 
     #[test]

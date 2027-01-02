@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use super::chance::Streams;
 use super::character::Character;
-use super::level::{Level, Tile, TILE};
+use super::level::{Level, Tile, Zone, TILE};
 use super::physics::{Aabb, Vec2};
-use super::player::Player;
+use super::player::{Player, GRAVITY, GRAVITY_JUMP_HELD, MAX_FALL_SPEED};
 use crate::events::GameEvent;
 
 /// How near a zone Nico resolves it, from his centre to its edge, px (10 tiles). Below
@@ -20,6 +20,11 @@ pub const LOLA_SIGHT: f32 = 16.0 * TILE;
 /// appears under the feet of who has just jumped out of it. Every start and checkpoint is further.
 pub const CLEARANCE: f32 = 4.0 * TILE;
 
+/// What the first shake of a run costs, in coins; each one costs that much more.
+pub const SHAKE_PRICE: u32 = 2;
+/// A slam this near a zone anchors it, px: on it, or on the next tile.
+const ANCHOR_REACH: f32 = 24.0;
+
 /// What is known of a zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoneState {
@@ -27,6 +32,8 @@ pub enum ZoneState {
     Unobserved,
     /// Drawn: its cells are this.
     Observed(Tile),
+    /// This for the rest of the run.
+    Anchored(Tile),
 }
 
 /// The chance in a world: its random numbers, and what they made of its zones.
@@ -34,7 +41,9 @@ pub enum ZoneState {
 pub struct Fate {
     pub(crate) streams: Streams,
     /// In the order of [`Level::zones`].
-    zones: Vec<ZoneState>,
+    pub(super) zones: Vec<ZoneState>,
+    /// Shakes paid for so far.
+    shakes: u32,
 }
 
 impl Fate {
@@ -42,12 +51,74 @@ impl Fate {
         Fate {
             streams: Streams::new(seed),
             zones: vec![ZoneState::Unobserved; level.zones().len()],
+            shakes: 0,
         }
     }
 
     /// The states of the level's zones, in the order of [`Level::zones`].
     pub fn zones(&self) -> &[ZoneState] {
         &self.zones
+    }
+
+    /// What the next shake costs.
+    pub fn price(&self) -> u32 {
+        SHAKE_PRICE * (self.shakes + 1)
+    }
+
+    /// A shake would change something: a zone is observed and not anchored.
+    pub fn is_open(&self) -> bool {
+        self.zones
+            .iter()
+            .any(|zone| matches!(zone, ZoneState::Observed(_)))
+    }
+
+    /// Whether a shake would do anything: `coins` pay for it, a zone is observed and not
+    /// anchored, and none of these has any of the `bodies` in it.
+    pub(crate) fn can_shake(
+        &self,
+        level: &Level,
+        coins: u32,
+        bodies: impl Iterator<Item = Aabb> + Clone,
+    ) -> bool {
+        let mut zones = level.zones().iter().zip(&self.zones);
+        let taken = |(zone, state): (&Zone, &ZoneState)| {
+            matches!(state, ZoneState::Observed(_)) && zone.holds(bodies.clone())
+        };
+        self.is_open() && coins >= self.price() && !zones.any(taken)
+    }
+
+    /// Draws every observed zone again that is not anchored. See [`Self::can_shake`].
+    pub(crate) fn shake(&mut self, level: &mut Arc<Level>, events: &mut Vec<GameEvent>) {
+        self.shakes += 1;
+        events.push(GameEvent::Shaken);
+        for i in 0..self.zones.len() {
+            if matches!(self.zones[i], ZoneState::Observed(_)) {
+                self.resolve(i, level, events);
+            }
+        }
+    }
+
+    /// Nico's slam landed: the observed zones beside him, or under him, are fixed.
+    pub(crate) fn anchor(&mut self, level: &Level, nico: &Player, events: &mut Vec<GameEvent>) {
+        for (zone, state) in level.zones().iter().zip(&mut self.zones) {
+            let ZoneState::Observed(tile) = *state else {
+                continue;
+            };
+            if zone.holds(std::iter::once(nico.aabb().grown(ANCHOR_REACH))) {
+                *state = ZoneState::Anchored(tile);
+                let Vec2 { x, y } = zone.area().center();
+                events.push(GameEvent::ZoneAnchored { x, y });
+            }
+        }
+    }
+
+    fn resolve(&mut self, i: usize, level: &mut Arc<Level>, events: &mut Vec<GameEvent>) {
+        let zone = &level.zones()[i];
+        let Vec2 { x, y } = zone.area().center();
+        let tile = zone.table().draw(&mut self.streams.fate);
+        Arc::make_mut(level).fill_zone(i, tile);
+        self.zones[i] = ZoneState::Observed(tile);
+        events.push(GameEvent::ZoneObserved { x, y });
     }
 
     /// Resolves the zones one of the `heroes` sees. One with any of the `bodies` in it
@@ -68,12 +139,26 @@ impl Fate {
             if !heroes.clone().any(|hero| sees(hero, &area)) || zone.holds(bodies.clone()) {
                 continue;
             }
-            let tile = zone.table().draw(&mut self.streams.fate);
-            Arc::make_mut(level).fill_zone(i, tile);
-            self.zones[i] = ZoneState::Observed(tile);
-            let Vec2 { x, y } = area.center();
-            events.push(GameEvent::ZoneObserved { x, y });
+            self.resolve(i, level, events);
         }
+    }
+}
+
+/// Everywhere the hero may be within half a second if they go on as they do, walking off
+/// a ledge included: nothing is drawn there by a shake.
+pub(crate) fn way_of(hero: &Player) -> Aabb {
+    const AHEAD: f32 = 0.5;
+    let Vec2 { x, y } = hero.velocity();
+    let still = hero.on_ground() && x == 0.0;
+    let fall = (y * AHEAD + 0.5 * GRAVITY * AHEAD * AHEAD).min(y.max(MAX_FALL_SPEED) * AHEAD);
+    let down = if still { 0.0 } else { fall.max(0.0) };
+    let up = y.min(0.0) * y / (2.0 * GRAVITY_JUMP_HELD);
+    let (aside, body) = (x * AHEAD, hero.aabb());
+    Aabb {
+        x: body.x + aside.min(0.0),
+        y: body.y + up,
+        w: body.w + aside.abs(),
+        h: body.h + down - up,
     }
 }
 

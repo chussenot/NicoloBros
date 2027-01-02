@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
-- **Last result:** zones, decided when a hero sees them. No level has one yet, and nothing draws the odds.
-- **Next bead:** `nb-qq1.3`, Nico anchors and the party shakes.
+- **Last result:** zones can be anchored by a slam and shaken for coins. No level has one yet, and nothing draws them.
+- **Next bead:** `nb-qq1.4`, draw zones, the fate lab, a seed for the real game.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

@@ -7,7 +7,7 @@ use super::boss::{Boss, BossState};
 use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
-use super::fate::{Fate, CLEARANCE};
+use super::fate::{way_of, Fate, CLEARANCE};
 use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
@@ -185,7 +185,7 @@ pub struct World {
     exit: Option<Exit>,
     respawn: Vec2,
     score: u32,
-    coin_count: u32,
+    pub(super) coin_count: u32,
     pub(crate) lives: u32,
     pub(crate) hearts: u32,
     pub(crate) time_left_ticks: u32,
@@ -562,7 +562,7 @@ impl World {
             self.launch_lola(events);
         }
         self.move_gates(events);
-        self.look_at_zones(events);
+        self.play_with_fate(input, events);
 
         // Everyone goes for the nearest hero who can be hurt.
         let first = self.player.center();
@@ -843,25 +843,54 @@ impl World {
         }
     }
 
-    pub(super) fn look_at_zones(&mut self, events: &mut Vec<GameEvent>) {
+    /// Anchors, shakes and looks, in that order: what was just seen is not drawn again.
+    pub(super) fn play_with_fate(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
         if self.level.zones().is_empty() {
             return;
         }
+        // Still slamming, he went through what he hit.
+        let lands = |hero: &&Player| hero.slam_hit.is_some() && !hero.slamming;
+        let nico = self.heroes().find(lands).cloned();
+        if let Some(nico) = nico {
+            self.fate.anchor(&self.level, &nico, events);
+        }
+        if input.shake_pressed {
+            if self.can_shake() {
+                self.coin_count -= self.fate.price();
+                self.fate.shake(&mut self.level, events);
+            } else {
+                events.push(GameEvent::ShakeRefused);
+            }
+        }
+        let bodies = self.bodies(|hero| hero.aabb().grown(CLEARANCE));
         let partner = self.partner.as_ref().filter(|p| !p.away);
         let heroes = std::iter::once(&self.player).chain(partner.map(|p| &p.hero));
-        // Nobody steers the helper: it cannot be surprised.
-        let clear = |p: &Partner| if p.played { CLEARANCE } else { 0.0 };
-        let bodies = std::iter::once(self.player.aabb().grown(CLEARANCE))
-            .chain(partner.map(|p| p.hero.aabb().grown(clear(p))))
+        let bodies = bodies.iter().copied();
+        self.fate.look(&mut self.level, heroes, bodies, events);
+    }
+
+    /// A shake now would be paid for and would draw zones again.
+    pub fn can_shake(&self) -> bool {
+        let bodies = self.bodies(|hero| way_of(hero).grown(2.0));
+        let bodies = bodies.iter().copied();
+        self.fate.can_shake(&self.level, self.coin_count, bodies)
+    }
+
+    /// The room everybody takes up: that of a hero somebody plays is for `played` to say.
+    /// Nobody steers the helper, so it cannot be surprised. Standing on a zone counts.
+    fn bodies(&self, played: impl Fn(&Player) -> Aabb) -> Vec<Aabb> {
+        let partner = self.partner.as_ref().filter(|p| !p.away);
+        let helper = |p: &Partner| match p.played {
+            true => played(&p.hero),
+            false => p.hero.aabb().grown(2.0),
+        };
+        let cat = self.familiar.iter().filter(|cat| !cat.is_gone());
+        std::iter::once(played(&self.player))
+            .chain(partner.map(helper))
             .chain(self.enemies.iter().map(Enemy::aabb))
             .chain(self.boss.iter().map(Boss::aabb))
-            .chain(
-                self.familiar
-                    .iter()
-                    .filter(|cat| !cat.is_gone())
-                    .map(Familiar::aabb),
-            );
-        self.fate.look(&mut self.level, heroes, bodies, events);
+            .chain(cat.map(Familiar::aabb))
+            .collect()
     }
 
     fn set_gates(&mut self, open: bool) {
@@ -1244,6 +1273,7 @@ mod tests {
         familiar_pressed: false,
         switch_pressed: false,
         wait_pressed: false,
+        shake_pressed: false,
     };
 
     #[test]

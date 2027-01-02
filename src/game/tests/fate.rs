@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::game::enemy::EnemyKind;
-use crate::game::fate::{ZoneState, CLEARANCE, LOLA_SIGHT, NICO_SIGHT};
+use crate::game::fate::{self, ZoneState, CLEARANCE, LOLA_SIGHT, NICO_SIGHT};
 use crate::game::level::LevelError;
 use crate::game::replay::Recording;
 
@@ -126,6 +126,271 @@ fn a_helper_looks_too() {
     assert_ne!(world.fate().zones()[0], ZoneState::Unobserved);
 }
 
+const SHAKE: Input = Input {
+    shake_pressed: true,
+    right: false,
+    ..RIGHT
+};
+
+/// Nico 200 px before the first zone, which he sees, with `coins`.
+fn before_planks(seed: u64, coins: u32) -> World {
+    let mut world = enter(Character::Nico, seed);
+    stand_before(&mut world, 200.0);
+    step(&mut world);
+    world.coin_count = coins;
+    world
+}
+
+fn shake(world: &mut World) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    world.step(&SHAKE, &mut events);
+    events
+}
+
+#[test]
+fn a_shake_draws_again_for_a_rising_price() {
+    let mut world = before_planks(1, 100);
+    let mut seen = vec![world.fate().zones()[0]];
+    let mut spent = 0;
+    for n in 1..=8 {
+        assert_eq!(world.fate().price(), fate::SHAKE_PRICE * n);
+        spent += world.fate().price();
+        let events = shake(&mut world);
+        assert!(matches!(
+            events[..],
+            [GameEvent::Shaken, GameEvent::ZoneObserved { .. }]
+        ));
+        assert_eq!(world.coin_count, 100 - spent);
+        let ZoneState::Observed(tile) = world.fate().zones()[0] else {
+            panic!("still observed")
+        };
+        assert_eq!(world.level().tile(41, 2), tile);
+        seen.push(world.fate().zones()[0]);
+    }
+    assert!(seen.iter().any(|state| *state != seen[0]));
+    let unseen = world.fate().zones()[1];
+    assert_eq!(unseen, ZoneState::Unobserved, "nobody has looked at it");
+}
+
+#[test]
+fn a_refused_shake_costs_and_changes_nothing() {
+    let refused = |mut world: World, why: &str| {
+        let before = world.clone();
+        assert_eq!(shake(&mut world), [GameEvent::ShakeRefused], "{why}");
+        assert_eq!(world.fate(), before.fate(), "{why}");
+        assert_eq!(world.coin_count, before.coin_count, "{why}");
+        assert_eq!(world.level(), before.level(), "{why}");
+    };
+    refused(before_planks(1, 1), "too few coins");
+    let mut exact = before_planks(1, 2);
+    assert!(shake(&mut exact).contains(&GameEvent::Shaken));
+    assert_eq!(exact.coin_count, 0);
+    let mut early = enter(Character::Nico, 1);
+    early.coin_count = 100;
+    refused(early, "nothing observed");
+    let mut fixed = before_planks(1, 100);
+    let ZoneState::Observed(tile) = fixed.fate().zones()[0] else {
+        panic!("seen")
+    };
+    fixed.fate.zones[0] = ZoneState::Anchored(tile);
+    refused(fixed, "nothing loose");
+    let mut monster = before_planks(1, 100);
+    let beetle = Enemy::spawn(0, EnemyKind::Walker, Cell::new(41, 2));
+    monster.enemies.push(beetle);
+    refused(monster, "a monster is in it");
+
+    // Seeds whose first zone can be stood on.
+    let solid =
+        |seed: &u64| before_planks(*seed, 0).fate().zones()[0] == ZoneState::Observed(Tile::OneWay);
+    let seed = (0..50).find(solid).unwrap();
+    let mut on = before_planks(seed, 100);
+    on.player = Player::spawn_as(Vec2::new(41.0 * TILE, 2.0 * TILE), Character::Nico);
+    step(&mut on);
+    assert!(on.player().on_ground());
+    refused(on, "he stands on it");
+    let mut inside = before_planks(seed, 100);
+    inside.player = Player::spawn_as(Vec2::new(41.0 * TILE, 3.5 * TILE), Character::Nico);
+    inside.player.on_ground = false;
+    refused(inside, "he is in it");
+
+    let mut helper = World::enter(level(), Party::both(Character::Nico), Carry::default());
+    helper = helper.with_seed(seed);
+    stand_before(&mut helper, 200.0);
+    step(&mut helper);
+    helper.coin_count = 100;
+    let partner = helper.partner.as_mut().unwrap();
+    partner.hero = Player::spawn_as(Vec2::new(41.0 * TILE, 2.0 * TILE), Character::Lola);
+    partner.wait = true;
+    step(&mut helper);
+    assert!(helper.partner().unwrap().on_ground());
+    refused(helper, "the helper stands on it");
+}
+
+#[test]
+fn a_slam_anchors_what_it_lands_beside() {
+    let slam = |world: &mut World, x: f32, y: f32| {
+        world.player = Player::spawn_as(Vec2::new(x * TILE, y * TILE), Character::Nico);
+        world.player.on_ground = false;
+        let press = Input {
+            slam_pressed: true,
+            ..Input::default()
+        };
+        let mut events = Vec::new();
+        world.step(&press, &mut events);
+        for _ in 0..40 {
+            world.step(&Input::default(), &mut events);
+        }
+        let anchored = |e: &&GameEvent| matches!(e, GameEvent::ZoneAnchored { .. });
+        events.iter().filter(anchored).count()
+    };
+    let wall = |world: &World| world.fate().zones()[1];
+    let mut world = enter(Character::Nico, 2);
+    world.coin_count = 10_000;
+    // The second zone is at column 60, on the floor.
+    assert_eq!(slam(&mut world, 55.0, 3.0), 0, "too far");
+    assert_eq!(slam(&mut world, 57.9, 3.0), 0, "two tiles away");
+    let ZoneState::Observed(tile) = wall(&world) else {
+        panic!("he sees it")
+    };
+    assert_eq!(slam(&mut world, 59.2, 3.0), 1);
+    assert_eq!(wall(&world), ZoneState::Anchored(tile));
+    assert_eq!(slam(&mut world, 59.2, 3.0), 0, "once");
+
+    // Nothing changes it: shakes beside another zone, or a lost life.
+    stand_before(&mut world, 200.0);
+    step(&mut world);
+    for _ in 0..50 {
+        assert!(shake(&mut world).contains(&GameEvent::Shaken));
+        assert_eq!(wall(&world), ZoneState::Anchored(tile));
+        assert_eq!(world.level().tile(60, 4), tile);
+    }
+    world.player.body.y = 40.0 * TILE;
+    for _ in 0..600 {
+        step(&mut world);
+    }
+    assert!(!world.player().is_dead());
+    assert_eq!(wall(&world), ZoneState::Anchored(tile));
+}
+
+/// A hall where both zones have been seen from a distance, with coins.
+fn both_seen(party: Party, seed: u64) -> World {
+    let mut world = enter(party, seed);
+    let lead = world.player().character();
+    world.coin_count = 1000;
+    for x in [34.0, 54.0] {
+        world.player = Player::spawn_as(Vec2::new(x * TILE, 5.0 * TILE), lead);
+        step(&mut world);
+    }
+    world.partner.as_mut().unwrap().wait = true;
+    assert!(world
+        .fate()
+        .zones()
+        .iter()
+        .all(|z| matches!(z, ZoneState::Observed(_))));
+    world
+}
+
+#[test]
+fn a_shake_draws_every_loose_zone_from_the_fate_stream_alone() {
+    let mut world = both_seen(Party::both(Character::Nico), 4);
+    let before = world.fate().streams;
+    let mut seen = [Vec::new(), Vec::new()];
+    for _ in 0..12 {
+        assert!(shake(&mut world).contains(&GameEvent::Shaken));
+        for (seen, now) in seen.iter_mut().zip(world.fate().zones()) {
+            seen.push(*now);
+        }
+    }
+    for seen in seen {
+        assert!(seen.iter().any(|state| *state != seen[0]));
+    }
+    let after = &world.fate().streams;
+    assert_ne!(after.fate, before.fate);
+    assert_eq!(
+        (&after.world, &after.encounter, &after.enemy),
+        (&before.world, &before.encounter, &before.enemy)
+    );
+}
+
+#[test]
+fn an_anchored_zone_does_not_hold_up_a_shake() {
+    let mut world = both_seen(Party::both(Character::Nico), 4);
+    world.fate.zones[1] = ZoneState::Anchored(Tile::Air);
+    world.player = Player::spawn_as(Vec2::new(60.5 * TILE, 5.0 * TILE), Character::Nico);
+    assert!(shake(&mut world).contains(&GameEvent::Shaken));
+}
+
+#[test]
+fn a_partner_anchors_too() {
+    let mut world = both_seen(Party::two_players(Character::Lola), 4);
+    let nico = Player::spawn_as(Vec2::new(59.2 * TILE, 3.0 * TILE), Character::Nico);
+    let partner = world.partner.as_mut().unwrap();
+    (partner.hero, partner.hero.on_ground) = (nico, false);
+    partner.hero.slamming = true;
+    partner.hero.vel.y = 900.0;
+    for _ in 0..60 {
+        step(&mut world);
+    }
+    assert!(matches!(world.fate().zones()[1], ZoneState::Anchored(_)));
+}
+
+/// Whatever a partner was doing when the other player shook, no zone is drawn again
+/// where they are within half a second.
+#[test]
+fn a_shake_never_surprises_the_other_player() {
+    let (mut shaken, mut refused) = (0, 0);
+    for (x, y, vx, vy) in [
+        (41.5, 0.5, 0.0, 0.0),
+        (41.5, 1.0, 0.0, -600.0),
+        (41.5, 0.2, 0.0, 300.0),
+        (34.0, 3.0, 480.0, 0.0),
+        (36.0, 1.9, 480.0, 0.0),
+        (47.0, 1.9, -330.0, 0.0),
+        (54.0, 5.0, 330.0, 0.0),
+        (51.0, 5.0, 480.0, 0.0),
+        (30.0, 5.0, 210.0, 0.0),
+        (59.0, 5.0, 0.0, 0.0),
+    ] {
+        for seed in 0..12 {
+            let mut world = both_seen(Party::two_players(Character::Nico), seed);
+            world.player = Player::spawn_as(Vec2::new(50.0 * TILE, 5.0 * TILE), Character::Nico);
+            let lola = Player::spawn_as(Vec2::new(x * TILE, y * TILE), Character::Lola);
+            let partner = world.partner.as_mut().unwrap();
+            partner.hero = lola;
+            partner.hero.vel = Vec2::new(vx, vy);
+            partner.hero.on_ground = y == 5.0;
+            let level = world.level().clone();
+            if !shake(&mut world).contains(&GameEvent::Shaken) {
+                refused += 1;
+                continue;
+            }
+            shaken += 1;
+            let ahead = Input {
+                right: false,
+                second: Pad {
+                    right: vx > 0.0,
+                    left: vx < 0.0,
+                    run: true,
+                    ..Pad::default()
+                },
+                ..RIGHT
+            };
+            for _ in 0..59 {
+                world.step(&ahead, &mut Vec::new());
+                let body = world.partner().unwrap().aabb();
+                for (zone, state) in level.zones().iter().zip(world.fate().zones()) {
+                    let loose = matches!(state, ZoneState::Observed(_));
+                    assert!(
+                        !(loose && zone.holds(std::iter::once(body))),
+                        "{x} {y} {vx} {vy}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(shaken >= 12 && refused >= 60, "{shaken} {refused}");
+}
+
 #[test]
 fn a_zone_is_seen_half_a_second_before_it_is_touched() {
     // A hall to cross, and a shaft to fall down, with the zone at the end.
@@ -219,7 +484,7 @@ fn nothing_appears_upon_anybody_else() {
     let partner = alone.partner.as_mut().unwrap();
     (partner.hero, partner.away) = (Player::spawn_as(inside, Character::Lola), true);
     alone.player = Player::spawn_as(near, Character::Nico);
-    alone.look_at_zones(&mut Vec::new());
+    alone.play_with_fate(&Input::default(), &mut Vec::new());
     assert_ne!(alone.fate().zones()[1], ZoneState::Unobserved);
 
     for played in [false, true] {
@@ -330,12 +595,29 @@ fn a_seeded_run_replays_and_another_seed_differs() {
     let run = |seed| {
         let mut run = Recording::new(level(), Character::Nico, Carry::default());
         run.seed = seed;
-        let world = run.record(900, |_| Some(RIGHT));
-        (run, world.fate().zones().to_vec())
+        run.carry.coins = 100;
+        let world = run.record(900, |world| {
+            // He jumps before the second zone, and slams beside it.
+            let column = world.player().center().x / TILE;
+            let hop = (57.5..61.0).contains(&column);
+            let grounded = world.player().on_ground();
+            Some(Input {
+                shake_pressed: world.tick() % 200 == 199,
+                slam_pressed: hop && !grounded && world.player().velocity().y > -500.0,
+                jump: hop,
+                jump_pressed: hop && grounded,
+                run: true,
+                ..RIGHT
+            })
+        });
+        (run, world.fate().clone())
     };
-    let (first, zones) = run(5);
-    assert_eq!(first.hashes(), first.hashes());
-    assert!((6..12).any(|seed| run(seed).1 != zones));
+    let (first, fate) = run(5);
+    assert_eq!(first.hashes(), run(5).0.hashes());
+    assert!(fate.price() > fate::SHAKE_PRICE, "a shake was paid for");
+    let anchored = |zone: &ZoneState| matches!(zone, ZoneState::Anchored(_));
+    assert!(fate.zones().iter().any(anchored), "{:?}", fate.zones());
+    assert!((6..12).any(|seed| run(seed).1.zones() != fate.zones()));
 }
 
 #[test]

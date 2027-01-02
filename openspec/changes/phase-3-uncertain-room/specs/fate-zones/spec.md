@@ -44,13 +44,18 @@ Nico's slam landing on or beside an observed zone SHALL anchor it.
 
 ### Requirement: A shake is paid for and refused when unsafe
 A shake SHALL draw every observed zone that is not anchored again, from the same table, for a
-price in coins that rises with each shake of the run and is always on the screen. Without the
-coins, with nothing to draw, or with a hero on or in one of those zones or a monster in
-one, nothing SHALL happen and nothing SHALL be paid.
+price in coins that rises with each shake of the run. In a level with zones the price SHALL be
+on the screen, dim when a shake would be refused. Without the coins, with nothing to draw, or
+with anybody on or in one of those zones, or a played hero who would be within half a second,
+going on as they do, nothing SHALL happen and nothing SHALL be paid.
 
 #### Scenario: Somebody stands on it
 - **WHEN** a shake is asked for while a hero stands on an observed zone that is not anchored
 - **THEN** nothing changes, no coin is spent, and the refusal is heard
+
+#### Scenario: The other player is on their way
+- **WHEN** one player shakes while the other falls or dashes towards a zone
+- **THEN** no zone is drawn again where they are within the next half second
 
 ### Requirement: The odds shown are the odds used
 What the screen shows for a zone SHALL be computed from the table the draw uses.

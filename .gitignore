@@ -15,3 +15,7 @@
 
 # Rust build output
 /target/
+
+# Recorded by scripts/playtest.sh, which adds them itself with --send. Ignored, so that
+# pulling them back after the merge does not stop on files that are already here.
+/docs/phase-8/sessions/

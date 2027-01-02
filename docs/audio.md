@@ -185,6 +185,7 @@ A test moves everything at once and holds that nothing clicks.
 | `BlockBroken { x, .. }` | `stomp` | 0.8 | 0.6: something gives way | with `x` | no |
 | `GateMoved { x, open, .. }` | `stomp` | 0.8 of a stomp | 0.8 opening, 0.5 closing: iron on stone | with `x` | no |
 | `HeroSwitched` | `dash` | 0.6 of a dash | 1.5: a short, high breath | centre | no |
+| `Launched { x, .. }` | `jump` | 0.7 | 0.7: as a spring | with `x` | no |
 | `Sprung { x, .. }` | `jump` | 0.7 | 0.7: a bigger coil | with `x` | no |
 | `DashStarted { x, .. }` | `dash` | 0.55 | 1.0 | with `x` | no |
 | `DashEnded` | none (a visual puff only) | | | | |

@@ -245,7 +245,7 @@ impl Feedback {
                     self.burst(x, y, 14, 220.0, &SMOKE_COLOURS);
                     self.shake(0.12, 2.0);
                 }
-                GameEvent::Sprung { x, y } => {
+                GameEvent::Sprung { x, y } | GameEvent::Launched { x, y } => {
                     self.burst(x, y, 8, 200.0, &[palette::TEXT, palette::TEXT_GOLD])
                 }
                 GameEvent::Landed { speed } => {

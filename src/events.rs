@@ -36,6 +36,8 @@ pub enum GameEvent {
     HelperJoined { x: f32, y: f32 },
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
+    /// Nico's slam threw Lola up. (`x`, `y`) is where her feet were.
+    Launched { x: f32, y: f32 },
     /// A coin was picked up.
     CoinCollected { x: f32, y: f32 },
     /// The player defeated an enemy by landing on it.

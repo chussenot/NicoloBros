@@ -43,6 +43,14 @@ pub const HELPER_PATIENCE: u32 = 180;
 pub const HELPER_REACH_X: f32 = 128.0;
 pub const HELPER_REACH_Y: f32 = 36.0;
 
+/// A slam that lands this near Lola throws her up, centre to centre, px: anywhere
+/// the helper rests once they caught up, and a little more.
+pub const LAUNCH_REACH: f32 = 72.0;
+/// Her feet may be this much higher or lower than his, px.
+pub const LAUNCH_REACH_Y: f32 = 20.0;
+/// Or this much higher in a jump she has just started, px: about 10 ticks of it.
+pub const LAUNCH_GRACE: f32 = 64.0;
+
 /// Resting, the helper keeps between these distances of the played hero, px.
 const NEAR: f32 = 24.0;
 const FAR: f32 = 56.0;

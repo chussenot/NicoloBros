@@ -64,6 +64,6 @@ of a frame.
 `src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per
 tick. `Recording::hashes` plays it and returns `World::state_hash` after every
 tick; `first_difference` names the first tick where two runs part. The hash
-covers every field of `World` but the level itself, which a recording fixes and no
-step changes: compare runs of the same level. A new field does not compile until someone
+covers every field of `World` but the level itself, which a recording fixes. What a
+step changes in it, broken blocks and gates, has fields of its own: compare runs of the same level. A new field does not compile until someone
 decides how it is hashed.

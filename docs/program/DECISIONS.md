@@ -136,3 +136,15 @@ that would reverse it.
   the other at once.
 - **Reversed if:** a room needs a switch in mid-air over a pit; a plate or a launch does
   not, since the hero left behind stands.
+
+### GD-031. The gates of a level move together (2027-01-02)
+
+- **Question:** each gate waited to close until nobody was in it. In a gate three tiles
+  wide, the outer columns shut beside a hero in the middle one: both heroes were locked in
+  until the clock ran out.
+- **Options:** join neighbouring columns into one gate; move all the gates of a level
+  together.
+- **Choice:** all together. Somebody in one gate holds every gate open.
+- **Evidence:** reproduced by the review, now a test. One flag replaces a list.
+- **Reversed if:** a room needs two gates that move apart. It then needs plates and gates
+  that name each other too.

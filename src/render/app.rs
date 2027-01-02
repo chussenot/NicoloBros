@@ -446,7 +446,7 @@ impl App {
         );
         let inside = tiles::inside(world.level(), world.player());
         tiles::draw(world.level(), &view, &gfx.sprites, inside);
-        tiles::draw_platforms(world, &view, &gfx.sprites);
+        tiles::draw_moving(world, &view, &gfx.sprites);
         debris::draw(&self.debris, &view, &gfx.sprites);
         entities::draw(
             world,

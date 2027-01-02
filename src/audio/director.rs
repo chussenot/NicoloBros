@@ -259,6 +259,11 @@ impl Director {
             GameEvent::DashStarted { x, .. } => {
                 out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))
             }
+            // Iron on stone: lower going down.
+            GameEvent::GateMoved { x, open, .. } => {
+                let pitch = if open { 0.8 } else { 0.5 };
+                out.push(play(Cue::Stomp, STOMP_GAIN * 0.8, self.pan(x), pitch, 0.0))
+            }
             // A short, high breath: someone else has the lead.
             // In the middle: that is where the camera goes.
             GameEvent::HeroSwitched { .. } => {

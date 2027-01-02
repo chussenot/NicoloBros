@@ -372,6 +372,86 @@ pub const SPRING: Art = &[
     "kkkkkkkkkkkkkkkk",
 ];
 
+/// A closed gate: two steel bars and a crosspiece, one above another.
+pub const GATE: Art = &[
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "kkkkkkkkkkkkkkkk",
+    "k88888888888888k",
+    "k99999999999999k",
+    "kkkkkkkkkkkkkkkk",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+    "..k89k....k89k..",
+];
+
+/// An open gate: the foot of the bars, hanging from the wall above.
+pub const GATE_OPEN: Art = &[
+    "kkkkkkkkkkkkkkkk",
+    "k88888888888888k",
+    "k99999999999999k",
+    "kkkkkkkkkkkkkkkk",
+    "..k89k....k89k..",
+    "...kk......kk...",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+/// A plate, raised: in Nico's teal, for it is his to press.
+pub const PLATE: Art = &[
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..kkkkkkkkkkkk..",
+    ".khhhhhhhhhhhhk.",
+    ".kttttttttttttk.",
+    ".kTTTTTTTTTTTTk.",
+    "kkkkkkkkkkkkkkkk",
+    "kggggggggggggggk",
+];
+
+/// A plate with Nico on it.
+pub const PLATE_DOWN: Art = &[
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".kkkkkkkkkkkkkk.",
+    "kkttttttttttttkk",
+    "kggggggggggggggk",
+];
+
 /// A cracked block: pale stone split by a wide black crack, corners missing.
 pub const CRACKED: Art = &[
     "..kkkkkkkkkkkk..",
@@ -550,6 +630,10 @@ pub const ALL: &[(&str, Art)] = &[
     ("ice", ICE),
     ("spring", SPRING),
     ("cracked", CRACKED),
+    ("gate", GATE),
+    ("gate_open", GATE_OPEN),
+    ("plate", PLATE),
+    ("plate_down", PLATE_DOWN),
     ("map_tree", MAP_TREE),
     ("map_peak", MAP_PEAK),
     ("map_water", MAP_WATER),

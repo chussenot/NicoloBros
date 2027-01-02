@@ -57,11 +57,24 @@ pub fn draw(level: &Level, view: &View, sprites: &Sprites, inside: Option<Cell>)
     }
 }
 
-/// Draws the moving platforms: planks, with a light under each end to tell them
+/// Draws the plates, and the moving platforms: planks, with a light under each end to tell them
 /// from the ones that stay.
-pub fn draw_platforms(world: &World, view: &View, sprites: &Sprites) {
+pub fn draw_moving(world: &World, view: &View, sprites: &Sprites) {
     let plank = &sprites.tiles(world.level().rules().theme).one_way;
     let white = faded([255, 255, 255, 255], 1.0);
+    let (c0, c1, r0, r1) = view.visible_cells(TILE);
+    for cell in (r0..=r1).flat_map(|y| (c0..=c1).map(move |x| Cell::new(x, y))) {
+        if world.level().tile(cell.x, cell.y) == Tile::Plate {
+            let pressed = world.is_pressed(cell);
+            let plate = if pressed {
+                &sprites.plate_down
+            } else {
+                &sprites.plate
+            };
+            let (x, y) = (cell.x as f32 * TILE, cell.y as f32 * TILE);
+            plate.draw_world(view, x, y, false, white);
+        }
+    }
     for (platform, at) in world.platforms() {
         for i in 0..platform.width() {
             plank.draw_world(view, at.x + i as f32 * TILE, at.y, false, white);
@@ -100,6 +113,12 @@ fn draw_tile(level: &Level, view: &View, sprites: &Sprites, tx: i32, ty: i32, al
         Tile::Ice => &sprites.ice,
         Tile::Spring => &sprites.spring,
         Tile::Cracked => &sprites.cracked,
+        Tile::Gate => &sprites.gate,
+        // Drawn up into the wall: its foot still shows.
+        Tile::GateOpen if level.tile(tx, ty - 1) != Tile::GateOpen => &sprites.gate_open,
+        Tile::GateOpen => return,
+        // `draw_moving`: whether it is down depends on the heroes.
+        Tile::Plate => return,
         Tile::OneWay => &set.one_way,
         Tile::Spikes => &sprites.spikes,
     };

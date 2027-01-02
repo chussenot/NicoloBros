@@ -16,7 +16,8 @@ block back: a broken floor never leaves the level impossible to finish.
 
 ### Requirement: Plates and gates
 Every gate of a level SHALL be open while Nico stands on any plate of it, and closed
-otherwise. A gate SHALL NOT close on a hero or an enemy: it stays open until all are out of it.
+otherwise. The gates SHALL open and close together, and SHALL NOT close while a hero or an
+enemy is in any of them. A lost life SHALL close them.
 
 #### Scenario: Open and closed
 - **WHEN** Nico steps onto a plate, then off it
@@ -28,7 +29,7 @@ otherwise. A gate SHALL NOT close on a hero or an enemy: it stays open until all
 
 #### Scenario: Somebody in the way
 - **WHEN** the plate is released while a hero is in a gate
-- **THEN** the gate closes once they are out
+- **THEN** the gates close once they are out
 
 ### Requirement: A room for two
 A lab room SHALL be finished with both heroes and by neither alone.

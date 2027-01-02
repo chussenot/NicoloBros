@@ -5,7 +5,10 @@
 use super::level::Level;
 
 /// Every lab: its name on the command line, and its map.
-const LABS: [(&str, &str); 1] = [("momentum", include_str!("../../labs/momentum.txt"))];
+const LABS: [(&str, &str); 2] = [
+    ("momentum", include_str!("../../labs/momentum.txt")),
+    ("duo", include_str!("../../labs/duo.txt")),
+];
 
 /// The labs' names.
 pub fn names() -> impl Iterator<Item = &'static str> {

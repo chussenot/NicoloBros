@@ -100,6 +100,7 @@ const FAR: u16 = 9999;
 impl Field {
     /// `secret`: false walls may be walked through.
     /// `slam`: and so may cracked blocks, from above.
+    /// Gates count as open: a field is kept while they move.
     fn to(level: &Level, target: Cell, secret: bool, slam: bool) -> Field {
         let (width, height) = (level.width(), level.height());
         let mut field = Field {
@@ -112,7 +113,11 @@ impl Field {
                 && c.y >= 0
                 && c.x < width
                 && c.y < height
-                && (!level.is_solid(c.x, c.y) || slam && level.tile(c.x, c.y) == Tile::Cracked)
+                && match level.tile(c.x, c.y) {
+                    Tile::Gate => true,
+                    Tile::Cracked => slam,
+                    _ => !level.is_solid(c.x, c.y),
+                }
                 && level.tile(c.x, c.y) != Tile::Spikes
                 && (secret || level.tile(c.x, c.y) != Tile::Hidden)
         };
@@ -360,7 +365,7 @@ fn left(world: &World, field: &Field, hearts: u32) -> f32 {
 }
 
 /// Two results this alike are one: only the first is followed up.
-fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, u32, usize) {
+fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 3], u32, u32, usize) {
     let player = world.player();
     let (c, v) = (player.center(), player.velocity());
     let fighting = world.boss().is_some_and(|b| b.is_fighting());
@@ -369,11 +374,15 @@ fn signature(world: &World, ticks: u32) -> (i32, i32, i32, i32, [bool; 2], u32, 
         (c.y / 12.0) as i32,
         (v.x / 80.0).round() as i32,
         (v.y / 160.0).round() as i32,
-        [player.on_ground(), player.can_rebound()],
+        [
+            player.on_ground(),
+            player.can_rebound(),
+            // A way may have opened, here and below.
+            world.gates_open(),
+        ],
         // Waiting is a move too: enemies go by meanwhile.
         ticks / if fighting { 48 } else { 96 },
         world.hearts(),
-        // A way may have opened.
         world.blocks_broken(),
     )
 }

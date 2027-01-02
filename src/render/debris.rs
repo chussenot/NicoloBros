@@ -123,7 +123,7 @@ pub struct Debris {
     clock: FixedStep,
     /// Oldest first.
     bodies: VecDeque<Body>,
-    /// The cracked blocks: solid only while they are whole.
+    /// Cracked blocks and gates: solid only while they are whole, or closed.
     blocks: Vec<(Cell, ColliderHandle)>,
     /// Pieces below this (px) are gone.
     floor: f32,
@@ -160,12 +160,12 @@ impl Debris {
                     continue;
                 };
                 let start = tx;
-                // A cracked block is a box of its own: it may have to go.
-                let cracked = |tx| level.tile(tx, ty) == Tile::Cracked;
+                // What may have to go is a box of its own.
+                let movable = |tx| matches!(level.tile(tx, ty), Tile::Cracked | Tile::Gate);
                 tx += 1;
                 while tx < level.width()
-                    && !cracked(start)
-                    && !cracked(tx)
+                    && !movable(start)
+                    && !movable(tx)
                     && self::thickness(level.tile(tx, ty)) == Some(thickness)
                 {
                     tx += 1;
@@ -178,7 +178,7 @@ impl Debris {
                         .friction(0.8),
                     None,
                 );
-                if cracked(start) {
+                if movable(start) {
                     self.blocks.push((Cell::new(start, ty), collider));
                 }
             }
@@ -230,7 +230,7 @@ impl Debris {
     /// of Lola's dash and the cat's pounce while they last.
     pub fn stir(&mut self, world: &World) {
         for (cell, collider) in &self.blocks {
-            let whole = world.level().tile(cell.x, cell.y) == Tile::Cracked;
+            let whole = world.level().is_solid(cell.x, cell.y);
             self.physics.colliders[*collider].set_enabled(whole);
         }
         let player = world.player();
@@ -461,9 +461,11 @@ impl Debris {
 /// How thick the solid top of `tile` is in px; `None` if pieces pass.
 fn thickness(tile: Tile) -> Option<f32> {
     match tile {
-        Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked => Some(TILE),
+        Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked | Tile::Gate => {
+            Some(TILE)
+        }
         Tile::OneWay => Some(PLANK),
-        Tile::Air | Tile::Spikes | Tile::Hidden => None,
+        Tile::Air | Tile::Spikes | Tile::Hidden | Tile::Plate | Tile::GateOpen => None,
     }
 }
 

@@ -52,6 +52,8 @@ rows; higher levels scroll.
 | `i` | ice: solid, and slippery |
 | `~` | spring: solid; throws up whoever touches its top, about 7 tiles, with their speed along the ground kept. Not a landing: a chain of stomps goes on |
 | `X` | cracked block: solid, until Nico slams down on it. Back after a lost life. Lola cannot break it, so no campaign level may need it |
+| `_` | plate: while Nico stands on any plate, every gate of the level is open. Lola is too light. Needs a floor under it |
+| `H` | gate: solid while closed. All the gates of a level open and close together, and wait to close until no hero or monster is in any. Like `X`, no campaign level may need one |
 | `-` `\|` | moving platform: a run of `-` glides along its row, a run of `\|` up and down, through air, at most five tiles each way, at 120 px/s. One-way like a plank. It starts where it is drawn, right or down, after every lost life too |
 | `%` | false wall: looks solid, is not; turns transparent with the player in it |
 | `^` | spikes |
@@ -137,7 +139,16 @@ is code: `src/game/enemy.rs`, `src/game/boss.rs`, and `Theme` in
 
 `labs/NAME.txt` is a room to try one idea in: the same format, no map, no save.
 Add it to `LABS` in `src/game/lab.rs` and start it with `--lab NAME`. What the
-momentum room measures is in [movement-lab.md](research/movement-lab.md).
+momentum room measures is in [movement-lab.md](research/movement-lab.md). The `duo`
+room needs both heroes: start it with `--both`.
+
+Rules for a room with gates:
+
+- A stretch that gates close off on every side needs a plate or an exit of its own:
+  a helper who is called follows, and then nobody holds the plate.
+- A plate that Nico must not use alone is more than two tiles from the gate.
+- The bot plays one hero and does not know about plates: a room that needs both has
+  its own test, as `duo` does.
 
 ## The save
 

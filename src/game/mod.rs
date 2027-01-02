@@ -103,6 +103,7 @@ pub use overworld::{Direction, Edge, Node, NodeKind, Overworld};
 pub use party::Party;
 pub use physics::{Aabb, Facing, Vec2};
 pub use player::{DeathCause, Player, PlayerAnim};
+pub use run::{Plan, Rooms, Run};
 pub use world::{Carry, Checkpoint, Coin, Exit, Goal, World, WorldStatus};
 
 /// One simulation step, in seconds.
@@ -204,6 +205,8 @@ enum Mode {
 pub struct Game {
     screen: Screen,
     mode: Mode,
+    /// A fate run, played instead of `mode` until it is left.
+    run: Option<Box<Run>>,
     world: Option<World>,
     events: Vec<GameEvent>,
     ticks: u64,
@@ -250,6 +253,7 @@ impl Game {
         Self {
             screen: Screen::Title,
             mode,
+            run: None,
             world: None,
             events: Vec::new(),
             ticks: 0,
@@ -271,6 +275,55 @@ impl Game {
         }
     }
 
+    /// From the title screen, starts the fate run of `seed`.
+    pub fn start_run(&mut self, seed: u64) {
+        if self.screen == Screen::Title {
+            let plan = Plan::draw(&Rooms::shipped(), seed, self.party);
+            self.enter_run(Run::new(plan));
+        }
+    }
+
+    fn enter_run(&mut self, run: Run) {
+        self.world = Some(run.enter());
+        self.run = Some(Box::new(run));
+        self.screen = Screen::Playing;
+    }
+
+    /// The fate run under way, or just over.
+    pub fn run(&self) -> Option<&Run> {
+        self.run.as_deref()
+    }
+
+    /// The world of a run is over: on to the next room, if there is one.
+    fn next_room(&mut self) {
+        let (Some(run), Some(world)) = (self.run.as_mut(), self.world.as_ref()) else {
+            return;
+        };
+        if run.leave(world) {
+            self.world = Some(run.enter());
+            // Only the last room is an end to be heard and seen.
+            self.events.retain(|e| *e != GameEvent::LevelComplete);
+            return;
+        }
+        self.screen = match run.won() {
+            true => Screen::LevelComplete,
+            false => Screen::GameOver,
+        };
+        if let Mode::Campaign(journey) = &mut self.mode {
+            journey.progress_mut().archive.keep(run, world.score());
+        }
+    }
+
+    /// Leaves a run before its end. It counts as played: how far it went is kept.
+    fn give_up(&mut self) {
+        if let (Some(run), Some(world), Mode::Campaign(journey)) =
+            (&self.run, &self.world, &mut self.mode)
+        {
+            journey.progress_mut().archive.keep(run, world.score());
+        }
+        self.leave_level();
+    }
+
     fn enter_level(&mut self) {
         let world = match &mut self.mode {
             Mode::Single(level) => World::enter(Arc::clone(level), self.party, Carry::default()),
@@ -289,6 +342,10 @@ impl Game {
     /// title when there is no map.
     fn leave_level(&mut self) {
         self.world = None;
+        if self.run.take().is_some() {
+            self.screen = Screen::Title;
+            return;
+        }
         self.screen = match &mut self.mode {
             Mode::Single(_) => Screen::Title,
             Mode::Campaign(journey) => {
@@ -348,6 +405,12 @@ impl Game {
                     return;
                 };
                 world.step(input, &mut self.events);
+                if self.run.is_some() {
+                    if world.status() != WorldStatus::Playing {
+                        self.next_room();
+                    }
+                    return;
+                }
                 self.screen = match world.status() {
                     WorldStatus::Playing => return,
                     WorldStatus::Complete => Screen::LevelComplete,
@@ -360,6 +423,10 @@ impl Game {
                 }
             }
             Screen::Paused => {
+                if input.back_pressed && self.run.is_some() {
+                    self.give_up();
+                    return;
+                }
                 if input.back_pressed {
                     if let (Mode::Campaign(journey), Some(world)) = (&mut self.mode, &self.world) {
                         // Mid-death, with the last life already counted: the
@@ -376,8 +443,13 @@ impl Game {
                 }
             }
             Screen::LevelComplete | Screen::GameOver => {
-                if input.start_pressed {
-                    self.leave_level();
+                if !input.start_pressed {
+                    return;
+                }
+                let lost = self.run.as_ref().filter(|run| !run.won());
+                match lost.filter(|_| !input.back_pressed).map(|run| run.again()) {
+                    Some(run) => self.enter_run(run),
+                    None => self.leave_level(),
                 }
             }
         }

@@ -124,3 +124,15 @@ that would reverse it.
   can make: the reach margins, now checked for each hero, hold in all levels. A
   broken floor that stays broken can leave a respawn with no way on.
 - **Reversed if:** players as Nico find the campaign unfair to him.
+
+### GD-030. A switch is no way out of a fall (2027-01-02)
+
+- **Question:** the helper cannot be hurt, so a player over a pit could switch and lose
+  nothing. Is that a technique or a hole in the rules?
+- **Options:** allow it; refuse a switch while the played hero is over a pit or spikes;
+  charge a heart for a hero left to fall.
+- **Choice:** refuse. With a helper standing safely, every pit would be optional.
+- **Evidence:** a review reproduced it: no heart, no life, and the fallen hero back beside
+  the other at once.
+- **Reversed if:** a room needs a switch in mid-air over a pit; a plate or a launch does
+  not, since the hero left behind stands.

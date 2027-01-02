@@ -18,6 +18,14 @@ impl Character {
     /// Every character, in the order the title screen lists them.
     pub const ALL: [Character; 2] = [Character::Nico, Character::Lola];
 
+    /// The other hero.
+    pub fn other(self) -> Character {
+        match self {
+            Character::Nico => Character::Lola,
+            Character::Lola => Character::Nico,
+        }
+    }
+
     /// The name shown on screen.
     pub fn name(self) -> &'static str {
         match self {

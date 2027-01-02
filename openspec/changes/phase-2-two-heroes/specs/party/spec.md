@@ -17,23 +17,32 @@ players. Alone SHALL play exactly as if the other modes did not exist.
 ### Requirement: Switching
 With both heroes and one player, a press of switch SHALL hand control to the other hero
 on the same tick, leaving the position and speed of both unchanged. Hearts, lives, score
-and time SHALL belong to the party. A switch SHALL be refused while the played hero is
-stunned or dead, and while the helper touches something harmful or has no floor anywhere
-below: it never costs a heart or a life by itself.
-
-#### Scenario: Into danger
-- **WHEN** switch is pressed while the helper stands in spikes or falls into a pit
-- **THEN** nothing changes
+and time SHALL belong to the party. A hero taken over in the middle of a jump SHALL go on
+with it as if jump were held, until the player presses jump.
 
 #### Scenario: In the air
 - **WHEN** switch is pressed while the other hero is in the air
 - **THEN** the player controls that hero at once, with the speed they had
 
+### Requirement: A switch costs nothing and saves from nothing
+A switch SHALL be refused while the played hero is stunned or dead, while something
+harmful is upon the helper, and while either hero is in the air with a pit or spikes
+below.
+
+#### Scenario: Into danger
+- **WHEN** switch is pressed while the helper stands in spikes or falls into a pit
+- **THEN** nothing changes
+
+#### Scenario: Out of a fall
+- **WHEN** switch is pressed while the played hero falls into a pit and the helper stands safely
+- **THEN** nothing changes
+
 ### Requirement: The helper never blocks progress
 The hero who is not played SHALL follow the played one, SHALL NOT be hurt, collect, take
 a checkpoint or an exit, or push anybody. Once the played hero stands, the helper SHALL
 reappear exactly where they stand, after falling out of the level, or after spending
-`HELPER_PATIENCE` ticks in a row out of follow distance.
+`HELPER_PATIENCE` ticks in a row neither standing near the played hero nor walking up to
+them.
 
 #### Scenario: A pit
 - **WHEN** the helper falls into a pit

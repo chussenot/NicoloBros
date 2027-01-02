@@ -66,6 +66,8 @@ const NO_INPUT: Input = Input {
     dash_pressed: false,
     slam_pressed: false,
     familiar_pressed: false,
+    switch_pressed: false,
+    wait_pressed: false,
     up: false,
     down: false,
     back_pressed: false,

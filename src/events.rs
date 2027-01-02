@@ -28,6 +28,10 @@ pub enum GameEvent {
     SlamStarted { x: f32, y: f32 },
     /// A slam broke the cracked block centred on (`x`, `y`).
     BlockBroken { x: f32, y: f32 },
+    /// The player took the other hero over, at (`x`, `y`), their centre.
+    HeroSwitched { x: f32, y: f32 },
+    /// The hero nobody plays came back beside the other, at (`x`, `y`), their centre.
+    HelperJoined { x: f32, y: f32 },
     /// A spring threw the player up. (`x`, `y`) is where their feet were.
     Sprung { x: f32, y: f32 },
     /// A coin was picked up.

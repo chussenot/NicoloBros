@@ -9,6 +9,7 @@ mod familiar;
 mod journey;
 mod labs;
 mod momentum;
+mod party;
 mod platforms;
 mod reach;
 mod replay;
@@ -37,6 +38,8 @@ const RIGHT: Input = Input {
     dash_pressed: false,
     slam_pressed: false,
     familiar_pressed: false,
+    switch_pressed: false,
+    wait_pressed: false,
     left: false,
     right: true,
     jump: false,

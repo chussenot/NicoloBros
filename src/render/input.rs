@@ -182,6 +182,9 @@ impl Controls {
             start_pressed: self.pending.start,
             pause_pressed: self.pending.pause,
             dash_pressed: self.pending.dash,
+            // No key yet: nothing starts a run with both heroes.
+            switch_pressed: false,
+            wait_pressed: false,
             slam_pressed: self.pending.slam,
             familiar_pressed: self.pending.familiar,
             up: self.held.up,

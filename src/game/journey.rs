@@ -74,6 +74,7 @@ impl Progress {
         Party {
             lead: self.character,
             both: self.both,
+            two_players: false,
         }
     }
 

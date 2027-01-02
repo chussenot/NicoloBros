@@ -17,6 +17,7 @@ mod replay;
 mod slam;
 mod springs;
 mod techniques;
+mod two_players;
 mod worlds;
 
 use super::*;
@@ -51,6 +52,7 @@ const RIGHT: Input = Input {
     up: false,
     down: false,
     back_pressed: false,
+    second: Pad::NONE,
 };
 
 /// A coin, a walker, then a pit right after the start.

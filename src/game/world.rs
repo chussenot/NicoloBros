@@ -11,7 +11,7 @@ use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y};
 use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
-use super::player::{under_feet, DeathCause, Player};
+use super::player::{under_feet, DeathCause, Player, INVULN_TICKS};
 use super::{Input, TICK};
 use crate::events::GameEvent;
 
@@ -243,7 +243,7 @@ impl World {
         let player = Player::spawn_as(respawn, party.lead);
         let partner = party
             .both
-            .then(|| Partner::join(party.lead.other(), &player));
+            .then(|| Partner::join(party.lead.other(), party.two_players, &player));
         World {
             familiar: lola(&player, &partner).map(|lola| Familiar::beside(lola, &level)),
             gates_open: false,
@@ -295,11 +295,16 @@ impl World {
         &self.player
     }
 
-    /// The hero who came along and is not played; `None` alone, and while they
-    /// are out of the level.
+    /// The other hero: the second player's, or nobody's. `None` alone, and while
+    /// they are out of the level.
     pub fn partner(&self) -> Option<&Player> {
         let partner = self.partner.as_ref().filter(|p| !p.away);
         partner.map(|p| &p.hero)
+    }
+
+    /// A second player plays the other hero.
+    pub fn has_two_players(&self) -> bool {
+        self.partner.as_ref().is_some_and(|p| p.played)
     }
 
     /// The partner was told to stay put.
@@ -493,6 +498,11 @@ impl World {
             // The world holds still during the death sequence.
             self.player
                 .update(&self.level, self.platform_clock, input, events);
+            if let Some(partner) = self.partner.as_mut().filter(|p| p.played) {
+                partner
+                    .hero
+                    .update(&self.level, self.platform_clock, input, events);
+            }
             if self.player.death_finished() {
                 if self.lives == 0 {
                     self.status = WorldStatus::GameOver;
@@ -513,7 +523,7 @@ impl World {
         self.command_party(input, events);
         self.player
             .update(&self.level, self.platform_clock, input, events);
-        let came_back = self.move_partner(events);
+        let came_back = self.move_partner(input, events);
         self.platform_clock += 1;
         self.break_blocks(events);
         // Nobody is thrown up on the tick they appear.
@@ -521,16 +531,59 @@ impl World {
             self.launch_lola(events);
         }
         self.move_gates(events);
+
+        // Everyone goes for the nearest hero who can be hurt.
+        let first = self.player.center();
+        let second = self.partner.as_ref().filter(|p| p.played);
+        let second = second.map(|p| p.hero.center());
+        let nearest = |from: Vec2| {
+            let far = |to: Vec2| (to.x - from.x).powi(2) + (to.y - from.y).powi(2);
+            second.filter(|s| far(*s) < far(first)).unwrap_or(first)
+        };
+        let level = &self.level;
+        self.enemies
+            .retain_mut(|e| e.update(level, nearest(e.aabb().center())));
+        if let Some(boss) = self.boss.as_ref() {
+            // Of two heroes, one it can reach.
+            let (left, right) = boss.arena();
+            let inside = |at: &Vec2| (left..right).contains(&at.x);
+            let target = match second {
+                Some(second) if inside(&first) != inside(&second) => {
+                    if inside(&first) {
+                        first
+                    } else {
+                        second
+                    }
+                }
+                _ => nearest(boss.aabb().center()),
+            };
+            self.update_boss(target, events);
+        }
+
+        self.update_familiar(input, events);
+        self.touch(input, events);
+        // What ended the life, or the level, for one ended it for both.
+        let goes_on = self.status == WorldStatus::Playing && !self.player.is_dead();
+        if goes_on && self.has_two_players() {
+            // The second player's hero takes the first one's place meanwhile.
+            self.swap_heroes();
+            self.touch(&input.second.into(), events);
+            self.swap_heroes();
+        }
+    }
+
+    fn swap_heroes(&mut self) {
+        if let Some(partner) = self.partner.as_mut() {
+            std::mem::swap(&mut self.player, &mut partner.hero);
+            std::mem::swap(&mut self.stomp_chain, &mut partner.stomp_chain);
+        }
+    }
+
+    /// What `player` meets where the step took them.
+    fn touch(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
         if self.player.on_ground() {
             self.stomp_chain = 0;
         }
-
-        let target = self.player.center();
-        let level = &self.level;
-        self.enemies.retain_mut(|e| e.update(level, target));
-        self.update_boss(target, events);
-
-        self.update_familiar(input, events);
         self.collect_coins(events);
         self.touch_checkpoints(events);
         if self.touch_goal(events) {
@@ -547,7 +600,7 @@ impl World {
     /// Switch and wait, before anyone moves.
     pub(crate) fn command_party(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
         let can_switch = input.switch_pressed && self.can_switch();
-        let Some(partner) = self.partner.as_mut() else {
+        let Some(partner) = self.partner.as_mut().filter(|p| !p.played) else {
             return;
         };
         if input.wait_pressed {
@@ -576,7 +629,7 @@ impl World {
         let Some(hero) = self.partner() else {
             return false;
         };
-        if self.player.is_dead() || self.player.is_stunned() {
+        if self.has_two_players() || self.player.is_dead() || self.player.is_stunned() {
             return false;
         }
         let body = hero.aabb();
@@ -628,18 +681,23 @@ impl World {
         floor
     }
 
-    /// The helper's step. Nothing they do is heard or counted. Whether they came back
-    /// beside the played hero.
-    fn move_partner(&mut self, events: &mut Vec<GameEvent>) -> bool {
+    /// The other hero's step. What a helper does is neither heard nor counted.
+    /// Whether they came back beside the first one.
+    fn move_partner(&mut self, input: &Input, events: &mut Vec<GameEvent>) -> bool {
         let Some(partner) = self.partner.as_mut() else {
             return false;
         };
-        if !partner.away {
+        if partner.played {
+            let input = input.second.into();
+            partner
+                .hero
+                .update(&self.level, self.platform_clock, &input, events);
+        } else if !partner.away {
             partner.step(&self.player, &self.level, self.platform_clock);
         }
-        let comes_back = partner.is_lost() && self.player.on_ground();
+        let comes_back = !partner.played && partner.is_lost() && self.player.on_ground();
         if comes_back {
-            *partner = Partner::join(partner.hero.character(), &self.player);
+            *partner = Partner::join(partner.hero.character(), false, &self.player);
             let Vec2 { x, y } = partner.hero.center();
             events.push(GameEvent::HelperJoined { x, y });
             if partner.hero.character() == Character::Lola {
@@ -776,12 +834,17 @@ impl World {
 
     /// Moves the cat and applies what it did.
     fn update_familiar(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        let second = self.has_two_players().then_some(input.second);
         let lola = lola(&self.player, &self.partner);
         let (Some(cat), Some(lola)) = (self.familiar.as_mut(), lola) else {
             return;
         };
-        // Nobody else calls it.
-        let called = input.familiar_pressed && self.player.character() == Character::Lola;
+        // Whoever plays Lola calls it.
+        let called = if self.player.character() == Character::Lola {
+            input.familiar_pressed
+        } else {
+            second.is_some_and(|pad| pad.familiar_pressed)
+        };
         let deed = cat.update(
             &self.level,
             lola,
@@ -949,6 +1012,11 @@ impl World {
             self.hearts -= 1;
             self.player.end_dash(events);
             self.player.hurt(source_x);
+            // The hearts are everybody's: what hit one spares the other meanwhile, or
+            // two heroes side by side would lose a life to one touch.
+            if let Some(partner) = self.partner.as_mut().filter(|p| p.played) {
+                partner.hero.invuln = INVULN_TICKS;
+            }
             events.push(GameEvent::PlayerHurt);
         } else {
             self.kill(DeathCause::Hit, events);
@@ -961,6 +1029,12 @@ impl World {
         }
         self.player.end_dash(events);
         self.player.die(cause);
+        // Two players lose it together.
+        if let Some(partner) = self.partner.as_mut().filter(|p| p.played) {
+            partner.hero.end_dash(events);
+            partner.hero.die(DeathCause::Hit);
+            partner.stomp_chain = 0;
+        }
         self.hearts = 0;
         self.lives = self.lives.saturating_sub(1);
         self.stomp_chain = 0;
@@ -976,7 +1050,7 @@ impl World {
     fn respawn(&mut self) {
         self.player = Player::spawn_as(self.respawn, self.player.character());
         if let Some(partner) = self.partner.as_mut() {
-            *partner = Partner::join(partner.hero.character(), &self.player);
+            *partner = Partner::join(partner.hero.character(), partner.played, &self.player);
         }
         self.platform_clock = 0;
         for cell in std::mem::take(&mut self.broken) {
@@ -1043,6 +1117,7 @@ mod tests {
         up: false,
         down: false,
         back_pressed: false,
+        second: crate::game::Pad::NONE,
         dash_pressed: false,
         slam_pressed: false,
         familiar_pressed: false,

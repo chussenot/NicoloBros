@@ -135,6 +135,52 @@ pub struct Input {
     /// Back went down this step: from the map to the title, and from the
     /// pause screen out of the level.
     pub back_pressed: bool,
+    /// The second player's controls, when there is one.
+    pub second: Pad,
+}
+
+/// What the second player can do in a level: the same as the first, without the
+/// menus. Fields as in [`Input`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pad {
+    pub left: bool,
+    pub right: bool,
+    pub jump: bool,
+    pub jump_pressed: bool,
+    pub run: bool,
+    pub dash_pressed: bool,
+    pub familiar_pressed: bool,
+    pub slam_pressed: bool,
+}
+
+impl Pad {
+    /// Nothing pressed.
+    pub const NONE: Pad = Pad {
+        left: false,
+        right: false,
+        jump: false,
+        jump_pressed: false,
+        run: false,
+        dash_pressed: false,
+        familiar_pressed: false,
+        slam_pressed: false,
+    };
+}
+
+impl From<Pad> for Input {
+    fn from(pad: Pad) -> Input {
+        Input {
+            left: pad.left,
+            right: pad.right,
+            jump: pad.jump,
+            jump_pressed: pad.jump_pressed,
+            run: pad.run,
+            dash_pressed: pad.dash_pressed,
+            familiar_pressed: pad.familiar_pressed,
+            slam_pressed: pad.slam_pressed,
+            ..Input::default()
+        }
+    }
 }
 
 /// What the game plays from the title screen.

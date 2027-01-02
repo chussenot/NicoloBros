@@ -88,21 +88,33 @@ tie, and a boss SHALL be woken by such a hero only.
 ### Requirement: Two players
 With two players each SHALL control one hero with their own keys. Either SHALL stomp,
 collect, take checkpoints and exits, and be hurt, on the party's hearts. A fall out of the level
-SHALL cost a heart, whoever falls, and bring them back where the other one stands. When
-the two are more than a screen apart, the second player's hero SHALL reappear where the
-first one's stands, at no cost, unless one of them stands on a plate.
+SHALL cost a heart, whoever falls, and bring them back where the other one last stood, or
+to the checkpoint if that floor is gone.
+
+#### Scenario: One touch
+- **WHEN** a monster touches both heroes on the same tick
+- **THEN** it costs one heart, and neither can be hurt for a while
 
 #### Scenario: The last heart
 - **WHEN** either hero loses the party's last heart
 - **THEN** one life is lost and both come back at the checkpoint
 
-#### Scenario: A plate holds the distance rule
-- **WHEN** one hero stands on a plate and the other goes far through its gate
-- **THEN** both stay where they are
-
 #### Scenario: Both act at once
 - **WHEN** both players press keys on the same tick
 - **THEN** each hero does what their own player pressed
+
+### Requirement: Two players stay together
+When the two stand further apart than `TETHER_X` or `TETHER_Y`, less than a screen, the second
+player's hero SHALL reappear where the first one's stands, at no cost, unless one of them
+stands on a plate. In the air, nobody is brought back.
+
+#### Scenario: Falling far away
+- **WHEN** the second player's hero falls into a pit far from the first one
+- **THEN** it costs a heart, as it would beside them
+
+#### Scenario: A plate holds the distance rule
+- **WHEN** one hero stands on a plate and the other goes far through its gate
+- **THEN** both stay where they are
 
 ### Requirement: Nico launches Lola
 A slam that lands within `LAUNCH_REACH` of Lola, with no wall between them, while she is at

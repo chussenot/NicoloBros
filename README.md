@@ -237,6 +237,7 @@ shows `NO SOUND`.
 | `--frames N` | Quit after `N` frames. Each frame advances the game exactly 1/60 s, whatever the real frame time, so a run is reproducible. |
 | `--screenshot PATH` | With `--frames`: save the last frame as a PNG. The path is checked before the window opens. |
 | `--record DIR` | With `--frames`: save every frame as a PNG, and the sound as `sound.wav`, in this folder. No sound card needed; `scripts/trailer.sh` makes a video of it. |
+| `--playtest NAME` | Record what you play, whole, in `docs/phase-8/sessions/NAME.session`. Launched again with the same name, the game adds to it. |
 | `--calm` | No shaking, flashing or bending of the picture (**F** in the game). |
 | `-h`, `--help` | Print the help. |
 
@@ -448,6 +449,7 @@ src/
   lib.rs            the library: game, events, audio
   events.rs         GameEvent and Screen: what the simulation reports
   mood.rs           what the moment feels like, for the music and the picture
+  playtest/         records what somebody plays, and plays it again
   game/             the simulation
     mod.rs          Game: screens, step, events, high score
     world.rs        one session: rules, score, lives, hearts, timer

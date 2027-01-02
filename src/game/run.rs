@@ -663,6 +663,26 @@ impl Run {
         }
     }
 
+    /// All of it but the rooms, which its seed and party draw, for
+    /// [`super::Game::state_hash`].
+    pub(super) fn state(&self) -> impl std::fmt::Debug + '_ {
+        let Run {
+            plan,
+            party,
+            own,
+            nemesis,
+            at,
+            carry,
+            habits,
+            crossed,
+            ticks,
+            won,
+        } = self;
+        let drawn = (plan.seed, plan.party, own);
+        let so_far = (at, carry, habits, crossed, ticks, won);
+        (drawn, party, nemesis, so_far)
+    }
+
     /// The same run from its start.
     pub fn again(&self) -> Run {
         Run::new(self.plan.clone(), self.own)

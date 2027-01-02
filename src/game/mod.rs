@@ -88,6 +88,7 @@ pub mod platform;
 pub mod player;
 pub mod replay;
 pub mod run;
+pub mod setup;
 pub mod temper;
 pub mod world;
 
@@ -110,6 +111,7 @@ pub use party::Party;
 pub use physics::{Aabb, Facing, Vec2};
 pub use player::{DeathCause, Player, PlayerAnim};
 pub use run::{Plan, Rooms, Run};
+pub use setup::{Begin, Setup};
 pub use world::{Carry, Checkpoint, Coin, Exit, Goal, World, WorldStatus};
 
 /// One simulation step, in seconds.
@@ -519,6 +521,39 @@ impl Game {
     /// Every step since the game started, on any screen. Monotonic.
     pub fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    /// A hash of everything that decides how the game goes on, on any screen. Like
+    /// [`World::state_hash`], not for every step of a game that is played.
+    pub fn state_hash(&self) -> u64 {
+        use std::fmt::Write;
+        // Every field by name: a new one does not compile until it is here.
+        let Game {
+            screen,
+            mode,
+            run,
+            world,
+            // Heard and seen, and nothing else.
+            events: _,
+            ticks,
+            high_score,
+            party,
+            seed,
+            prev_dirs,
+        } = self;
+        let mut hasher = replay::Hasher::new();
+        let world = world.as_ref().map(World::state_hash);
+        let journey = match mode {
+            Mode::Single(_) => None,
+            Mode::Campaign(journey) => Some(journey.state()),
+        };
+        let run = run.as_ref().map(|run| run.state());
+        write!(
+            hasher,
+            "{screen:?}{world:?}{journey:?}{run:?}{ticks}{high_score}{party:?}{seed}{prev_dirs:?}"
+        )
+        .expect("a hasher takes everything");
+        hasher.finish()
     }
 
     /// The character picked for the next run.

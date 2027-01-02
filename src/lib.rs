@@ -10,6 +10,7 @@
 //!   [`events::GameEvent`]s; the frontend drains them once a frame.
 //! - [`mood`]: how the moment feels (pace, streak, danger), read from the
 //!   world; the music and the picture both follow it.
+//! - [`playtest`]: records what somebody plays, and plays it again.
 //! - [`audio`]: every sound in the game, rendered by Sonomorph at build time
 //!   and played through its mixer. Never blocks, and plays silent when there
 //!   is no device.
@@ -24,3 +25,4 @@ pub mod audio;
 pub mod events;
 pub mod game;
 pub mod mood;
+pub mod playtest;

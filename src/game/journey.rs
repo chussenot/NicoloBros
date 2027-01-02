@@ -236,6 +236,24 @@ impl Journey {
         map.nodes()[self.node].kind != NodeKind::Start && !on_a_path
     }
 
+    /// All of it but the campaign, which never changes, for [`super::Game::state_hash`].
+    pub(super) fn state(&self) -> impl std::fmt::Debug + '_ {
+        let Journey {
+            campaign: _,
+            progress,
+            world,
+            node,
+            walk,
+            home,
+            level,
+            outcome,
+            opened,
+            map_ticks,
+        } = self;
+        let places = (world, node, walk, home, level);
+        (progress, places, outcome, opened, map_ticks)
+    }
+
     pub fn campaign(&self) -> &Campaign {
         &self.campaign
     }

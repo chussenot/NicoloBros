@@ -11,7 +11,9 @@ use super::player::{Player, WALK_SPEED};
 use super::Input;
 
 /// Who plays a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash,
+)]
 pub struct Party {
     /// The hero played first, or the only one.
     pub lead: Character,

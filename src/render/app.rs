@@ -5,17 +5,18 @@
 //! arguments, so it runs (and is tested) without a window. [`App::draw`]
 //! reads the state and paints it; it changes nothing.
 
-use std::sync::Arc;
+use std::path::Path;
 
 use nicolo_bros::audio::{Audio, AudioSettings, Tune};
 use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::party::{TETHER_X, TETHER_Y};
 use nicolo_bros::game::Progress;
 use nicolo_bros::game::{
-    lab, Campaign, Game, GameEvent, Input, Level, Party, Run, Screen, Theme, Vec2, World, TICK,
-    TILE,
+    Begin, Campaign, Game, GameEvent, Input, Level, Party, Run, Screen, Setup, Theme, Vec2, World,
+    TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
+use nicolo_bros::playtest::{self, Header, Tape, Window};
 
 use super::atmosphere::{self, Atmosphere};
 use super::camera::{Camera, CameraConfig, View};
@@ -43,6 +44,10 @@ const MAX_VISUAL_DT: f32 = 0.1;
 /// Everything the frontend keeps between frames.
 pub struct App {
     game: Game,
+    /// How `game` started.
+    setup: Setup,
+    /// Where the session is recorded, with `--playtest`.
+    tape: Option<Tape>,
     audio: Audio,
     controls: Controls,
     /// With `--autoplay`, the bot that moves the hero.
@@ -91,7 +96,6 @@ impl App {
         } else {
             Audio::new(AudioSettings::default())
         };
-        let campaign = Arc::new(Campaign::shipped_with(options.fate));
         // A lab is not in the campaign: it reads and writes no save.
         let save = options.save.as_deref().filter(|_| options.lab.is_none());
         let loaded = save.and_then(save::load);
@@ -107,47 +111,14 @@ impl App {
             },
             loaded => loaded.unwrap_or_default(),
         };
-        let start = options.level.as_deref().unwrap_or("1-1");
-        let start = campaign.find(start);
-        let lab = options.lab.as_deref().and_then(lab::find);
-        let in_lab = lab.is_some();
-        let mut game = match lab {
-            Some(level) => Game::with_level(level),
-            None => Game::campaign(campaign, progress),
-        };
-        game.set_seed(
-            options
-                .seed
-                .unwrap_or_else(|| fresh_seed(options.frames.is_some())),
-        );
-        if let Some(character) = options.character {
-            game.set_character(character);
-        }
-        if options.two_players {
-            game.set_party(Party::two_players(game.character()));
-        } else if options.both {
-            game.set_party(Party::both(game.character()));
-        }
-        if options.run || options.daily {
-            match options.seed {
-                Some(seed) => game.start_run(seed),
-                None if options.daily => game.start_run(seed_of_the_day()),
-                None => game.start_own_run(fresh_seed(options.frames.is_some())),
-            }
-        } else if options.map || in_lab {
-            game.step(&Input {
-                start_pressed: true,
-                ..Input::default()
-            });
-            game.drain_events();
-        } else if options.start || options.autoplay || options.level.is_some() {
-            let (world, level) = start.unwrap_or((0, 0));
-            game.play_level(world, level);
-        }
+        let setup = setup(options, progress);
+        let game = setup.game();
         let view_h = super::camera::VIEW_HEIGHT;
         Self {
             last_screen: game.screen(),
             game,
+            setup,
+            tape: None,
             audio,
             controls: Controls::new(),
             autopilot: options.autoplay.then(Autopilot::default),
@@ -168,6 +139,40 @@ impl App {
             unsaved,
             map_facing_left: false,
             title_level: Level::level1(),
+        }
+    }
+
+    /// Records the session from here on, as another part of the file at `path`. Call it
+    /// before the first frame.
+    pub fn record_session(&mut self, path: &Path) -> std::io::Result<()> {
+        let header = Header {
+            commit: playtest::commit(),
+            system: playtest::system(),
+            setup: self.setup.clone(),
+        };
+        self.tape = Some(Tape::open(path, &header)?);
+        Ok(())
+    }
+
+    fn record_frame(&mut self, secs: f32, width: f32, height: f32) {
+        let Some(tape) = &mut self.tape else { return };
+        let heard = !self.audio.is_muted() && !self.audio.is_silent();
+        tape.window(Window {
+            width,
+            height,
+            volume: if heard { self.audio.volume() } else { 0.0 },
+            calm: self.calm,
+        });
+        if let Err(err) = tape.frame(secs, &self.game) {
+            eprintln!("nicolo_bros: the session is no longer recorded: {err}");
+            self.tape = None;
+        }
+    }
+
+    /// The window is about to close.
+    pub fn close_session(&mut self) {
+        if let Some(Err(err)) = self.tape.take().map(|tape| tape.close(&self.game)) {
+            eprintln!("nicolo_bros: the end of the session is not recorded: {err}");
         }
     }
 
@@ -220,10 +225,18 @@ impl App {
         }
 
         if self.game.screen() == Screen::Title {
-            if pressed.today {
-                self.game.start_run(seed_of_the_day());
+            let begin = if pressed.today {
+                Some(Begin::Run(seed_of_the_day()))
             } else if pressed.shake {
-                self.game.start_own_run(fresh_seed(false));
+                Some(Begin::OwnRun(fresh_seed(false)))
+            } else {
+                None
+            };
+            if let Some(begin) = begin {
+                self.game.begin(begin);
+                if let Some(tape) = &mut self.tape {
+                    tape.begin(begin);
+                }
             }
         }
 
@@ -239,6 +252,9 @@ impl App {
             let before = self.game.screen();
             let input = self.step_input();
             self.game.step(&input);
+            if let Some(tape) = &mut self.tape {
+                tape.step(&input);
+            }
             let after = self.game.screen();
             let begins = self.game.world().is_some_and(|world| world.tick() == 0);
             if begins && after == Screen::Playing {
@@ -249,6 +265,7 @@ impl App {
             }
             self.controls.stepped(before, after);
         }
+        self.record_frame(frame_secs, screen_w, screen_h);
 
         // Events, once: to the sound, then to the visual feedback.
         let events = self.game.drain_events();
@@ -644,6 +661,43 @@ impl App {
     }
 }
 
+/// How the game that `options` ask for starts, from what the save holds.
+fn setup(options: &Options, progress: Progress) -> Setup {
+    let mut party = progress.party();
+    if let Some(character) = options.character {
+        party.lead = character;
+    }
+    if options.two_players {
+        party = Party::two_players(party.lead);
+    } else if options.both {
+        party = Party::both(party.lead);
+    }
+    let fresh = || fresh_seed(options.frames.is_some());
+    let begin = if options.run || options.daily {
+        match options.seed {
+            Some(seed) => Begin::Run(seed),
+            None if options.daily => Begin::Run(seed_of_the_day()),
+            None => Begin::OwnRun(fresh()),
+        }
+    } else if options.map || options.lab.is_some() {
+        Begin::Enter
+    } else if options.start || options.autoplay || options.level.is_some() {
+        let name = options.level.as_deref().unwrap_or("1-1");
+        let (world, level) = Campaign::shipped().find(name).unwrap_or((0, 0));
+        Begin::Level(world, level)
+    } else {
+        Begin::Title
+    };
+    Setup {
+        fate: options.fate,
+        lab: options.lab.clone(),
+        seed: options.seed.unwrap_or_else(fresh),
+        begin,
+        party,
+        progress,
+    }
+}
+
 /// The music `world` asks for.
 fn tune(world: &World) -> Tune {
     if world.boss().is_some_and(|b| b.is_fighting()) {
@@ -741,6 +795,79 @@ mod tests {
 
     fn press(app: &mut App, pressed: Pressed) {
         app.update(DT, Held::default(), pressed, 1280.0, 720.0);
+    }
+
+    /// Ten seconds of somebody who cannot play: the same keys each time, from the title
+    /// screen through a run, with a pause.
+    fn fumble(app: &mut App) -> Vec<u64> {
+        let run = Pressed {
+            shake: true,
+            ..Pressed::default()
+        };
+        app.update(DT, Held::default(), run, 1280.0, 720.0);
+        let mut hashes = Vec::new();
+        for i in 0..600 {
+            let held = Held {
+                right: i % 90 < 70,
+                left: i % 90 >= 80,
+                jump: i % 40 < 15,
+                run: i > 200,
+                ..Held::default()
+            };
+            let pressed = Pressed {
+                jump: i % 40 == 0,
+                dash: i % 130 == 50,
+                pause: i == 300 || i == 320,
+                ..Pressed::default()
+            };
+            // Frames of any length, as on a real screen.
+            let secs = DT * (1.0 + (i % 7) as f32 * 0.2);
+            app.update(secs, held, pressed, 1280.0, 720.0);
+            if i % 60 == 0 {
+                hashes.push(app.game.state_hash());
+            }
+        }
+        hashes
+    }
+
+    #[test]
+    fn a_session_replays_and_recording_it_changes_nothing() {
+        let path = std::env::temp_dir().join(format!("nicolo-tape-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        // The seeds of two games started by hand are never the same.
+        let level = |app: &mut App| app.game.begin(Begin::Run(5));
+        let mut plain = muted(false);
+        level(&mut plain);
+        plain.game.set_seed(1);
+        let unrecorded = fumble(&mut plain);
+
+        let mut app = muted(false);
+        app.setup.seed = 1;
+        app.setup.begin = Begin::Run(5);
+        app.game = app.setup.game();
+        app.record_session(&path).unwrap();
+        assert_eq!(fumble(&mut app), unrecorded);
+        let last = app.game.state_hash();
+        app.close_session();
+
+        // A second launch, whose run is begun from the title screen.
+        let mut app = muted(false);
+        app.record_session(&path).unwrap();
+        fumble(&mut app);
+        assert!(app.game.run().is_some());
+        app.close_session();
+
+        let session = playtest::Session::load(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(session.parts.len(), 2);
+        let mut ends = Vec::new();
+        for part in &session.parts {
+            let mut end = 0;
+            assert!(part.closed && part.hashes.len() > 8);
+            assert_eq!(part.replay(|game| end = game.ticks()), None);
+            ends.push(end);
+        }
+        assert_eq!(session.parts[0].hashes.last(), Some(&(ends[0], last)));
     }
 
     #[test]

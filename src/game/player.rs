@@ -134,6 +134,9 @@ pub struct Player {
     /// Rising from a jump of the player's own; the held/released jump rules
     /// apply until the apex.
     pub(crate) jump_rising: bool,
+    /// Taken over in the middle of a jump: it counts as held until the player
+    /// presses jump, or the rise ends.
+    pub(crate) jump_kept: bool,
     pub(crate) invuln: u32,
     pub(crate) stun: u32,
     pub(crate) skidding: bool,
@@ -190,6 +193,7 @@ impl Player {
             coyote: COYOTE_TICKS,
             jump_buffer: 0,
             jump_rising: false,
+            jump_kept: false,
             invuln: 0,
             stun: 0,
             skidding: false,
@@ -238,6 +242,11 @@ impl Player {
     /// Standing on something this step.
     pub fn on_ground(&self) -> bool {
         self.on_ground
+    }
+
+    /// Controls are ignored, after a hit.
+    pub fn is_stunned(&self) -> bool {
+        self.stun > 0
     }
 
     /// Slamming down (Nico only).
@@ -470,10 +479,11 @@ impl Player {
         }
 
         // Variable height: releasing jump while rising cuts the rise short.
+        self.jump_kept &= self.jump_rising && !input.jump;
         if self.jump_rising && !dashing {
             if self.vel.y >= 0.0 {
                 self.jump_rising = false;
-            } else if !input.jump {
+            } else if !input.jump && !self.jump_kept {
                 self.vel.y = self.vel.y.max(-JUMP_CUT_SPEED);
                 self.jump_rising = false;
             }

@@ -9,25 +9,26 @@
 use std::sync::Arc;
 
 use super::level::Level;
+use super::party::Party;
 use super::world::{Carry, World};
-use super::{Character, Input};
+use super::Input;
 use crate::events::GameEvent;
 
 /// Where a run starts, and what was pressed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     pub level: Arc<Level>,
-    pub character: Character,
+    pub party: Party,
     pub carry: Carry,
     pub inputs: Vec<Input>,
 }
 
 impl Recording {
     /// Nothing pressed yet, at the start of `level`.
-    pub fn new(level: Arc<Level>, character: Character, carry: Carry) -> Recording {
+    pub fn new(level: Arc<Level>, party: impl Into<Party>, carry: Carry) -> Recording {
         Recording {
             level,
-            character,
+            party: party.into(),
             carry,
             inputs: Vec::new(),
         }
@@ -54,7 +55,7 @@ impl Recording {
 
     /// The world before the first input.
     pub fn start(&self) -> World {
-        World::enter(Arc::clone(&self.level), self.character, self.carry)
+        World::enter(Arc::clone(&self.level), self.party, self.carry)
     }
 
     /// Plays the run again, showing `see` each world and the events of its

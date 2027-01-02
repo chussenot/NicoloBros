@@ -8,7 +8,8 @@ use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::level::{Cell, Level, Tile, TILE};
-use super::physics::{Aabb, Vec2};
+use super::party::{Partner, Party};
+use super::physics::{tile_coord, Aabb, Vec2};
 use super::platform::Platform;
 use super::player::{under_feet, DeathCause, Player};
 use super::{Input, TICK};
@@ -164,7 +165,10 @@ pub struct World {
     level: Arc<Level>,
     /// The cracked blocks gone from `level` in this life, in the order they broke.
     broken: Vec<Cell>,
+    /// The hero who is played.
     pub(crate) player: Player,
+    /// The other one, when both came.
+    pub(crate) partner: Option<Partner>,
     pub(crate) enemies: Vec<Enemy>,
     pub(crate) boss: Option<Boss>,
     /// Lola's cat.
@@ -197,9 +201,11 @@ fn spawn_enemies(level: &Level) -> Vec<Enemy> {
         .collect()
 }
 
-/// The cat, for the character that has one.
-fn familiar_of(player: &Player, level: &Level) -> Option<Familiar> {
-    (player.character() == Character::Lola).then(|| Familiar::beside(player, level))
+/// Lola, played or not.
+fn lola<'a>(player: &'a Player, partner: &'a Option<Partner>) -> Option<&'a Player> {
+    std::iter::once(player)
+        .chain(partner.as_ref().map(|p| &p.hero))
+        .find(|hero| hero.character() == Character::Lola)
 }
 
 /// The hurting part of a spike tile: its lower half, a little narrower.
@@ -211,6 +217,9 @@ fn spike_box(cell: Cell) -> Aabb {
         TILE * 0.5,
     )
 }
+
+/// Nobody is switched to with an enemy closer than this, px.
+const SWITCH_MARGIN: f32 = 24.0;
 
 impl World {
     /// A fresh session at the level's start: full lives and hearts, no
@@ -224,13 +233,19 @@ impl World {
         World::enter(Arc::new(level), character, Carry::default())
     }
 
-    /// Enters `level` as `character`, with what they bring from the last one.
-    pub fn enter(level: Arc<Level>, character: Character, carry: Carry) -> World {
+    /// Enters `level` as `party` (or one character alone), with what they bring
+    /// from the last one.
+    pub fn enter(level: Arc<Level>, party: impl Into<Party>, carry: Carry) -> World {
+        let party = party.into();
         let respawn = level.player_start().floor();
-        let player = Player::spawn_as(respawn, character);
+        let player = Player::spawn_as(respawn, party.lead);
+        let partner = party
+            .both
+            .then(|| Partner::join(party.lead.other(), &player));
         World {
-            familiar: familiar_of(&player, &level),
+            familiar: lola(&player, &partner).map(|lola| Familiar::beside(lola, &level)),
             player,
+            partner,
             enemies: spawn_enemies(&level),
             boss: level.boss_spawn().map(|s| Boss::spawn(s, &level)),
             coins: level
@@ -275,6 +290,18 @@ impl World {
 
     pub fn player(&self) -> &Player {
         &self.player
+    }
+
+    /// The hero who came along and is not played; `None` alone, and while they
+    /// are out of the level.
+    pub fn partner(&self) -> Option<&Player> {
+        let partner = self.partner.as_ref().filter(|p| !p.away);
+        partner.map(|p| &p.hero)
+    }
+
+    /// The partner was told to stay put.
+    pub fn partner_waits(&self) -> bool {
+        self.partner.as_ref().is_some_and(|p| p.wait)
     }
 
     /// Live enemies, including squashed ones still on screen.
@@ -402,6 +429,7 @@ impl World {
             level: _,
             broken,
             player,
+            partner,
             enemies,
             boss,
             familiar,
@@ -423,7 +451,7 @@ impl World {
             time_bonus,
         } = self;
         let mut hasher = super::replay::Hasher::new();
-        let actors = (player, enemies, boss, familiar);
+        let actors = (player, partner, enemies, boss, familiar);
         let places = (broken, coins, checkpoints, goal, secret, exit, respawn);
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
         let clocks = (time_left_ticks, tick, platform_clock, status);
@@ -465,8 +493,10 @@ impl World {
             return;
         }
 
+        self.command_party(input, events);
         self.player
             .update(&self.level, self.platform_clock, input, events);
+        self.move_partner(events);
         self.platform_clock += 1;
         self.break_blocks(events);
         if self.player.on_ground() {
@@ -492,12 +522,117 @@ impl World {
         }
     }
 
-    /// Breaks the cracked blocks a slam came down on.
-    fn break_blocks(&mut self, events: &mut Vec<GameEvent>) {
-        let Some(at) = self.player.slam_hit else {
+    /// Switch and wait, before anyone moves.
+    pub(crate) fn command_party(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
+        let can_switch = input.switch_pressed && self.can_switch();
+        let Some(partner) = self.partner.as_mut() else {
             return;
         };
-        for cell in under_feet(at) {
+        if input.wait_pressed {
+            partner.wait = !partner.wait;
+        }
+        if can_switch {
+            std::mem::swap(&mut self.player, &mut partner.hero);
+            partner.lost = 0;
+            // What protects the one protects the other: a switch is no way
+            // into a second hit, nor out of the first.
+            self.player.invuln = partner.hero.invuln;
+            partner.hero.invuln = 0;
+            // Whoever is in a jump goes on with it.
+            for hero in [&mut self.player, &mut partner.hero] {
+                hero.jump_kept = hero.jump_rising;
+            }
+            let Vec2 { x, y } = self.player.center();
+            events.push(GameEvent::HeroSwitched { x, y });
+        }
+    }
+
+    /// A switch neither costs anything by itself nor gets anyone out of a
+    /// fall: neither hero is about to land in a pit or on spikes, and nothing
+    /// harmful is upon the one to be played.
+    pub(crate) fn can_switch(&self) -> bool {
+        let Some(hero) = self.partner() else {
+            return false;
+        };
+        if self.player.is_dead() || self.player.is_stunned() {
+            return false;
+        }
+        let body = hero.aabb();
+        // Where they are by the time the player can act.
+        let (dx, dy) = (hero.velocity().x * TICK, hero.velocity().y * TICK);
+        let soon = Aabb::new(body.x + dx, body.y + dy, body.w, body.h);
+        let wide = Aabb::new(
+            body.x - SWITCH_MARGIN,
+            body.y - SWITCH_MARGIN,
+            body.w + 2.0 * SWITCH_MARGIN,
+            body.h + 2.0 * SWITCH_MARGIN,
+        );
+        let enemy = |e: &Enemy| e.is_harmful() && wide.overlaps(&e.aabb());
+        let boss = |b: &Boss| b.harm_box().is_some_and(|harm| wide.overlaps(&harm));
+        self.lands_safely(&self.player)
+            && self.lands_safely(hero)
+            && self.spikes_at(body).is_none()
+            && self.spikes_at(soon).is_none()
+            && !self.enemies.iter().any(enemy)
+            && !self.boss.as_ref().is_some_and(boss)
+    }
+
+    /// `hero` stands, or has a floor below and no spikes on it.
+    fn lands_safely(&self, hero: &Player) -> bool {
+        let body = hero.aabb();
+        let over_platform = || {
+            self.platforms().any(|(p, at)| {
+                at.y >= body.bottom() - 1.0
+                    && body.left() < at.x + p.width() as f32 * TILE
+                    && body.right() > at.x
+            })
+        };
+        if hero.on_ground() || over_platform() {
+            return true;
+        }
+        let (c0, c1) = body.tile_cols();
+        let top = tile_coord(body.bottom() - 1.0).max(0);
+        let mut floor = false;
+        for col in c0..=c1 {
+            let first = (top..self.level.height()).find(|row| {
+                self.level.supports(col, *row) || self.level.tile(col, *row) == Tile::Spikes
+            });
+            match first {
+                Some(row) if self.level.tile(col, row) == Tile::Spikes => return false,
+                Some(_) => floor = true,
+                None => {}
+            }
+        }
+        floor
+    }
+
+    /// The helper's step. Nothing they do is heard or counted.
+    fn move_partner(&mut self, events: &mut Vec<GameEvent>) {
+        let Some(partner) = self.partner.as_mut() else {
+            return;
+        };
+        if !partner.away {
+            partner.step(&self.player, &self.level, self.platform_clock);
+        }
+        if partner.is_lost() && self.player.on_ground() {
+            *partner = Partner::join(partner.hero.character(), &self.player);
+            let Vec2 { x, y } = partner.hero.center();
+            events.push(GameEvent::HelperJoined { x, y });
+            if partner.hero.character() == Character::Lola {
+                self.familiar = Some(Familiar::beside(&partner.hero, &self.level));
+            }
+        }
+    }
+
+    /// Breaks the cracked blocks a slam came down on.
+    fn break_blocks(&mut self, events: &mut Vec<GameEvent>) {
+        // A slam goes on after a switch.
+        let heroes = std::iter::once(&self.player).chain(self.partner.as_ref().map(|p| &p.hero));
+        let cells: Vec<Cell> = heroes
+            .filter_map(|hero| hero.slam_hit)
+            .flat_map(under_feet)
+            .collect();
+        for cell in cells {
             if self.level.tile(cell.x, cell.y) == Tile::Cracked {
                 Arc::make_mut(&mut self.level).break_block(cell);
                 self.broken.push(cell);
@@ -533,15 +668,18 @@ impl World {
 
     /// Moves the cat and applies what it did.
     fn update_familiar(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
-        let Some(cat) = self.familiar.as_mut() else {
+        let lola = lola(&self.player, &self.partner);
+        let (Some(cat), Some(lola)) = (self.familiar.as_mut(), lola) else {
             return;
         };
+        // Nobody else calls it.
+        let called = input.familiar_pressed && self.player.character() == Character::Lola;
         let deed = cat.update(
             &self.level,
-            &self.player,
+            lola,
             &self.enemies,
             &self.coins,
-            input.familiar_pressed,
+            called,
             events,
         );
         if let Some(i) = deed.coin {
@@ -590,8 +728,9 @@ impl World {
         self.score = self.score.saturating_add(self.time_bonus);
         self.status = WorldStatus::Complete;
         events.push(GameEvent::LevelComplete);
-        if let Some(cat) = self.familiar.as_mut() {
-            cat.celebrate(&self.level, &self.player, events);
+        let lola = lola(&self.player, &self.partner);
+        if let (Some(cat), Some(lola)) = (self.familiar.as_mut(), lola) {
+            cat.celebrate(&self.level, lola, events);
         }
         true
     }
@@ -600,18 +739,20 @@ impl World {
         if self.player.is_dead() || self.player.is_invulnerable() {
             return;
         }
-        let body = self.player.aabb();
+        if let Some(cell) = self.spikes_at(self.player.aabb()) {
+            self.hurt(cell.center().x, events);
+        }
+    }
+
+    /// The spikes `body` touches.
+    fn spikes_at(&self, body: Aabb) -> Option<Cell> {
         let (c0, c1) = body.tile_cols();
         let (r0, r1) = body.tile_rows();
-        for ty in r0..=r1 {
-            for tx in c0..=c1 {
-                let cell = Cell::new(tx, ty);
-                if self.level.tile(tx, ty) == Tile::Spikes && body.overlaps(&spike_box(cell)) {
-                    self.hurt(cell.center().x, events);
-                    return;
-                }
-            }
-        }
+        (r0..=r1)
+            .flat_map(|ty| (c0..=c1).map(move |tx| Cell::new(tx, ty)))
+            .find(|cell| {
+                self.level.tile(cell.x, cell.y) == Tile::Spikes && body.overlaps(&spike_box(*cell))
+            })
     }
 
     fn touch_enemies(&mut self, input: &Input, events: &mut Vec<GameEvent>) {
@@ -726,6 +867,9 @@ impl World {
     /// and the score stays.
     fn respawn(&mut self) {
         self.player = Player::spawn_as(self.respawn, self.player.character());
+        if let Some(partner) = self.partner.as_mut() {
+            *partner = Partner::join(partner.hero.character(), &self.player);
+        }
         self.platform_clock = 0;
         for cell in std::mem::take(&mut self.broken) {
             Arc::make_mut(&mut self.level).restore_block(cell);
@@ -735,7 +879,8 @@ impl World {
         self.boss = self.level.boss_spawn().map(|s| Boss::spawn(s, &self.level));
         self.stomp_chain = 0;
         self.enemies = spawn_enemies(&self.level);
-        self.familiar = familiar_of(&self.player, &self.level);
+        self.familiar =
+            lola(&self.player, &self.partner).map(|lola| Familiar::beside(lola, &self.level));
     }
 }
 
@@ -791,6 +936,8 @@ mod tests {
         dash_pressed: false,
         slam_pressed: false,
         familiar_pressed: false,
+        switch_pressed: false,
+        wait_pressed: false,
     };
 
     #[test]

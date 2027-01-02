@@ -73,6 +73,7 @@ pub mod journey;
 pub mod lab;
 pub mod level;
 pub mod overworld;
+pub mod party;
 pub mod physics;
 pub mod platform;
 pub mod player;
@@ -94,6 +95,7 @@ use journey::MapAction;
 pub use journey::{Journey, Outcome, Progress};
 pub use level::{BossSpawn, Cell, EnemySpawn, Level, LevelError, Rules, Theme, Tile, TILE};
 pub use overworld::{Direction, Edge, Node, NodeKind, Overworld};
+pub use party::Party;
 pub use physics::{Aabb, Facing, Vec2};
 pub use player::{DeathCause, Player, PlayerAnim};
 pub use world::{Carry, Checkpoint, Coin, Exit, Goal, World, WorldStatus};
@@ -123,6 +125,10 @@ pub struct Input {
     pub familiar_pressed: bool,
     /// Down went down this step: Nico's slam, in the air.
     pub slam_pressed: bool,
+    /// Switch went down this step: play the other hero.
+    pub switch_pressed: bool,
+    /// Wait went down this step: the other hero stays there, or comes again.
+    pub wait_pressed: bool,
     /// Up and down held: on the map only.
     pub up: bool,
     pub down: bool,

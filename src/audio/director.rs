@@ -257,8 +257,12 @@ impl Director {
             GameEvent::DashStarted { x, .. } => {
                 out.push(play(Cue::Dash, DASH_GAIN, self.pan(x), 1.0, 0.0))
             }
-            // The end of a dash is a visual puff only.
-            GameEvent::DashEnded { .. } => {}
+            // A short, high breath: someone else has the lead.
+            GameEvent::HeroSwitched { x, .. } => {
+                out.push(play(Cue::Dash, DASH_GAIN * 0.6, self.pan(x), 1.5, 0.0))
+            }
+            // The end of a dash and a helper's return are visual puffs only.
+            GameEvent::DashEnded { .. } | GameEvent::HelperJoined { .. } => {}
             GameEvent::CatSent { x, .. } => {
                 out.push(play(Cue::Meow, MEOW_GAIN, self.pan(x), 1.0, 0.0))
             }

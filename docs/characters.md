@@ -138,3 +138,21 @@ of it: it is drawn, and that is all.
 - `TitleInfo::character`.
 - At this commit all of them are stubs: Nico, never dashing, `Dash` never
   returned, the events never emitted, `dash_pressed` never set by the keyboard.
+
+## Both heroes
+
+A run is played by a `Party` (`src/game/party.rs`): one hero alone, or both with one
+player. Alone, nothing here exists. Nothing on the title screen starts a run with both yet.
+
+- **Switch** hands control over on the same tick. Hearts, lives, score and time belong
+  to the party, and so does the time after a hit. It is refused while the played hero
+  is stunned or dead, with something harmful upon the helper, and while either hero is in
+  the air over a pit or spikes: a switch never costs a heart by itself, and is no way out
+  of a fall. A hero taken over in a jump goes on with it as if jump were held.
+- **The helper** has the same body and physics, and simple rules for keys
+  (`party::follow`): walk over, jump at walls and holes, make room. They cannot be hurt
+  and take nothing. After `HELPER_PATIENCE` ticks (1.5 s) neither near nor walking
+  up, hopping at a wall for one, or after a fall, they are back where the played hero stands.
+- **Wait** keeps the helper where they are, however far the other goes, until the next
+  press or a lost life.
+- **The cat** stays with Lola, and only answers whoever plays her.

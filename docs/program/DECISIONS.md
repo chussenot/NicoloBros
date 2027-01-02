@@ -214,3 +214,35 @@ that would reverse it.
   coins, Safe returns 2.5 for 2, Risk 3.3 for 3 and Double what it takes: betting never costs in
   the long run, and the risk is the choice.
 - **Reversed if:** players do not find out how to bet.
+
+### GD-038. Opponents learn only from how their attacks are met (2027-01-02)
+
+- **Question:** when is what a player does a habit worth knowing?
+- **Options:** all the time an opponent is in sight; only while one attacks; only the last dodge.
+- **Choice:** while an opponent in sight attacks, for both players as a mean. Opponents of a level
+  share what they saw.
+- **Evidence:** noted all the time, habits only moved against somebody who mashed keys. A review
+  measured that a player who jumps once at each attack was seen as never in the air.
+- **Reversed if:** players cannot tell what opponents reacted to.
+
+### GD-039. Three habits, and no favourite side (2027-01-02)
+
+- **Question:** the plan lists jump rate, dash use, side preference and aggression. Which are kept?
+- **Options:** all four; those an opponent uses.
+- **Choice:** in the air, dashing, and close, which stands for aggression. No side.
+- **Evidence:** every opponent already faces the hero, and arenas are crossed in both directions: no
+  move would use a favourite side, and the plan keeps only signals some opponent uses. Dashing is
+  noted for the king, who uses it next (`nb-sdg.2`).
+- **Reversed if:** an opponent gets a move that one side only can answer.
+
+### GD-040. A crouch shows which hop comes, and a hop is judged on its way down (2027-01-02)
+
+- **Question:** a review found that the long hop could not be dodged from 75 to 100 px once it was
+  recognised in the air, and that somebody who jumps 0.3 s after each hop was seen as never jumping.
+- **Options:** slow the long hop; show the hop in the crouch. Note whole hops; note them once the
+  jelly comes down.
+- **Choice:** show it, and note the way down only. Completes GD-038.
+- **Evidence:** tests: a hero who stands still has an answer to any hop, from 30 to 220 px, 0.3 s
+  after the crouch starts; a player who jumps up to 0.3 s late at each hop is seen in the air more
+  than 60 % of the time, and meets more high hops than one who never jumps.
+- **Reversed if:** players do not read the crouches.

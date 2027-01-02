@@ -73,6 +73,19 @@ No campaign level draws a number, and no step may ask for one from anywhere else
 from outside: the program takes one from the clock when it starts, or from `--seed N`, and each level
 entered gets the next one.
 
+## Opponents that learn
+
+`src/game/habits.rs`. In a level whose rules say `adaptive`, the world keeps three habits of the
+party, each from 0 to 1: in the air, dashing, close. They are noted at the end of a step, only
+while an opponent attacks within 13 tiles, and they fade in a few seconds of attacks. Of a hop only
+the way down counts: before that, somebody who will jump over it has not had time to. All
+opponents of a level share them.
+
+A jelly picks its next hop when it starts to crouch: a pounce, a long hop or a high one. The
+crouch shows which: stretched forward for a long hop, drawn up for a high one. The draw
+comes from the enemy stream, and habits weigh it within `MIN_WEIGHT` and `MAX_WEIGHT`. Without
+`adaptive` nothing is noted or drawn. No campaign level has it.
+
 ## Replays
 
 `src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per

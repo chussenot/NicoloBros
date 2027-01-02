@@ -16,3 +16,4 @@ judge.
 | phase 2 | `cargo run --release -- --two-players --level 1-2` | Play through with somebody, one keyboard | Do four hands fit on it? Does the camera leave both enough to see? Is being brought back from 16 tiles a help or a jolt? |
 | phase 3 | `cargo run --release -- --lab fate`, as each hero | Take the upper way: look, slam beside a zone, shake with R | Are the odds read in time? Does anchoring or shaking feel like a decision? Is it clear why a shake is refused? |
 | phase 3 | `cargo run --release -- --lab fate` | Meet Dice, bet or not, then take either way | Is it clear how to bet, and what it costs? Is Dice good company or a nag? |
+| phase 4 | `cargo run --release -- --lab king` | Cross the jellies jumping a lot, then again keeping away | Can you see a long hop from a high one early enough? Do you notice that they change? |

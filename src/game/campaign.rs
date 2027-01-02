@@ -46,6 +46,9 @@ struct LevelConfig {
     /// Multiplies how fast enemies walk and fly.
     #[serde(default = "default_speed")]
     enemy_speed: f32,
+    /// Opponents learn the party's habits: see `habits.rs`.
+    #[serde(default)]
+    adaptive: bool,
 }
 
 fn default_time() -> u32 {
@@ -184,6 +187,7 @@ fn load_world(files: &WorldFiles) -> Result<WorldDef, CampaignError> {
             level: Arc::new(level.with_rules(Rules {
                 time_secs: settings.time,
                 enemy_speed: settings.enemy_speed,
+                adaptive: settings.adaptive,
                 theme: config.theme,
             })),
             id: id.clone(),
@@ -238,6 +242,7 @@ theme = \"cave\"
 name = \"One\"
 time = 90
 enemy_speed = 1.5
+adaptive = true
 ";
 
     fn load(files: WorldFiles) -> Result<Campaign, CampaignError> {
@@ -306,6 +311,7 @@ enemy_speed = 1.5
         let rules = campaign.worlds[0].levels[0].level.rules();
         assert_eq!(rules.time_secs, 90);
         assert_eq!(rules.enemy_speed, 1.5);
+        assert!(rules.adaptive);
         assert_eq!(rules.theme, Theme::Cave);
     }
 

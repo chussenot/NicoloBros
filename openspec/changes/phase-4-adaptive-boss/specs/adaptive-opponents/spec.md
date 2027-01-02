@@ -27,7 +27,11 @@ among the monsters of the map SHALL decide which.
 ### Requirement: Every attack is announced in full
 Every plan SHALL show a whole wind-up of `WINDUP_TICKS` or more before each rush that goes on
 across the arena. A feint SHALL be followed by a second whole wind-up. An attack held back SHALL look
-ready while it waits.
+ready while it waits. A jelly's crouch SHALL show which hop comes.
+
+#### Scenario: A hop
+- **WHEN** a hero who stands still answers any hop 0.3 s after its crouch starts
+- **THEN** some way of walking, running or jumping avoids it
 
 #### Scenario: A feint
 - **WHEN** the king feints

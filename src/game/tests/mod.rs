@@ -1,6 +1,7 @@
 //! Game-level tests: the screen state machine, the shipped level's map, and
 //! proof that the level can be finished (statically, and by playing it).
 
+mod adaptive;
 mod autopilot;
 mod characters;
 mod dash;

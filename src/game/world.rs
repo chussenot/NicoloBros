@@ -9,6 +9,7 @@ use super::dice::RUNNING_BY;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::fate::{way_of, Fate, CLEARANCE};
+use super::habits::{hops, Habits, Seen};
 use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
@@ -197,6 +198,8 @@ pub struct World {
     status: WorldStatus,
     time_bonus: u32,
     pub(super) fate: Fate,
+    /// What opponents know of the party. Nothing where they do not learn.
+    pub(super) habits: Habits,
 }
 
 fn spawn_enemies(level: &Level) -> Vec<Enemy> {
@@ -232,6 +235,11 @@ fn spike_box(cell: Cell) -> Aabb {
         TILE * 0.5,
     )
 }
+
+/// Opponents see a hero this far, px: about half the screen.
+const SIGHT: f32 = 13.0 * TILE;
+/// Closer than this to an opponent is near, px.
+const CLOSE: f32 = 5.0 * TILE;
 
 /// Nobody is switched to with an enemy closer than this, px.
 const SWITCH_MARGIN: f32 = 24.0;
@@ -296,6 +304,7 @@ impl World {
             time_bonus: 0,
             broken: Vec::new(),
             fate: Fate::new(&level, 0),
+            habits: Habits::UNKNOWN,
             level,
         }
     }
@@ -304,6 +313,11 @@ impl World {
     pub fn with_seed(mut self, seed: u64) -> World {
         self.fate = Fate::new(&self.level, seed);
         self
+    }
+
+    /// What opponents think of the party.
+    pub fn habits(&self) -> &Habits {
+        &self.habits
     }
 
     /// What chance decided so far.
@@ -494,6 +508,7 @@ impl World {
             status,
             time_bonus,
             fate,
+            habits,
         } = self;
         let mut hasher = super::replay::Hasher::new();
         let actors = (player, partner, enemies, boss, familiar);
@@ -509,8 +524,11 @@ impl World {
         );
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
         let clocks = (time_left_ticks, tick, platform_clock, status);
-        write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}")
-            .expect("a hasher takes everything");
+        write!(
+            hasher,
+            "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}{habits:?}"
+        )
+        .expect("a hasher takes everything");
         hasher.finish()
     }
 
@@ -592,6 +610,9 @@ impl World {
             };
             self.update_boss(target, events);
         }
+        if self.level.rules().adaptive {
+            self.choose_moves();
+        }
 
         self.update_familiar(input, events);
         self.touch(input, events);
@@ -605,6 +626,45 @@ impl World {
             self.swap_heroes();
             mark_second(events, from);
         }
+        if self.level.rules().adaptive {
+            self.note_habits();
+        }
+    }
+
+    /// Opponents who start an attack on this step decide how to go about it, from what
+    /// they saw before it.
+    fn choose_moves(&mut self) {
+        let stream = &mut self.fate.streams.enemy;
+        for enemy in self.enemies.iter_mut().filter(|e| e.is_choosing()) {
+            enemy.hop = hops(enemy.id(), &self.habits).draw(stream);
+        }
+    }
+
+    /// Opponents who attack see how the heroes near them take it. Of a hop only the way down
+    /// counts: on the way up, a player who will jump has not yet.
+    pub(super) fn note_habits(&mut self) {
+        let hops = |e: &&Enemy| e.is_landing();
+        let rushes = |b: &&Boss| matches!(b.state(), BossState::Attacking { .. });
+        let attackers = self.enemies.iter().filter(hops).map(Enemy::aabb);
+        let attackers = attackers.chain(self.boss.iter().filter(rushes).map(Boss::aabb));
+        let second = self.partner.as_ref().filter(|p| p.played);
+        let seen = |hero: &Player| {
+            let at = hero.center();
+            let within = |reach: f32| {
+                attackers.clone().any(|body| {
+                    let (x, y) = (body.center_x() - at.x, body.center().y - at.y);
+                    x * x + y * y <= reach * reach
+                })
+            };
+            (!hero.is_dead() && within(SIGHT)).then(|| Seen {
+                air: !hero.on_ground(),
+                dash: hero.is_dashing() || hero.dash_cooldown > 0,
+                near: within(CLOSE),
+            })
+        };
+        let heroes = std::iter::once(&self.player).chain(second.map(|p| &p.hero));
+        let seen: Vec<Seen> = heroes.filter_map(seen).collect();
+        self.habits.note(&seen);
     }
 
     fn swap_heroes(&mut self) {

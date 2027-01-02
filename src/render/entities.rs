@@ -3,6 +3,7 @@
 
 use macroquad::prelude::{draw_rectangle, Color, WHITE};
 use nicolo_bros::game::boss::DEFEAT_TICKS;
+use nicolo_bros::game::habits::Hop;
 use nicolo_bros::game::world::{CHECKPOINT_H, GOAL_H};
 use nicolo_bros::game::{
     Boss, BossKind, BossState, Enemy, EnemyKind, EnemyState, Facing, Familiar, FamiliarAnim, Goal,
@@ -268,6 +269,18 @@ fn draw_enemy(enemy: &Enemy, view: &View, sprites: &Sprites, tick: u64) {
     }
 }
 
+/// How a jelly crouches, `p` through it: wider, taller, and pixels forward. Each hop has an
+/// outline of its own, seen from the first third: stretched forward for the long one, drawn up
+/// for the high one. None is as flat as a stomped jelly.
+fn crouch_shape(hop: Hop, p: f32) -> (f32, f32, f32) {
+    let soon = (p * 3.0).min(1.0);
+    match hop {
+        Hop::Pounce => (1.0 + 0.12 * p, 1.0 - 0.22 * p, 0.0),
+        Hop::Long => (1.0 + 0.4 * soon, 1.0, 7.0 * soon),
+        Hop::High => (1.0 - 0.25 * soon, 1.0 + 0.3 * soon, 0.0),
+    }
+}
+
 fn draw_hopper(
     enemy: &Enemy,
     view: &View,
@@ -283,8 +296,8 @@ fn draw_hopper(
         EnemyState::Crouching { .. } => {
             // The telegraph: squeezing down and out, then trembling.
             let p = enemy.crouch_progress().unwrap_or(0.0);
-            let sy = 1.0 - 0.22 * p;
-            let sx = 1.0 + 0.12 * p;
+            let (sx, sy, lean) = crouch_shape(enemy.hop(), p);
+            let x = x + lean * enemy.facing().sign();
             // Trembles a pixel side to side in the last part of the crouch.
             let jitter = if p > 0.6 && ((p * 40.0) as u32).is_multiple_of(2) {
                 -1.0
@@ -420,6 +433,17 @@ fn draw_player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_crouch_has_an_outline_of_its_own() {
+        for p in [0.34, 0.7, 1.0] {
+            let all = [Hop::Pounce, Hop::Long, Hop::High].map(|hop| crouch_shape(hop, p));
+            let [(wide, tall, _), long, high] = all;
+            assert!(long.0 > wide + 0.2 && long.2 > 5.0, "{all:?}");
+            assert!(high.1 > tall + 0.2 && high.0 < wide - 0.2, "{all:?}");
+            assert!(all.iter().all(|shape| shape.1 > 0.7), "never flat: {all:?}");
+        }
+    }
 
     #[test]
     fn cycle_steps_through_frames_and_wraps() {

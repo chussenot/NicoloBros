@@ -219,6 +219,11 @@ impl Boss {
         self.arena
     }
 
+    #[cfg(test)]
+    pub(crate) fn state_for_test(&mut self, state: BossState) {
+        self.state = state;
+    }
+
     /// How far through the telegraph, 0 to 1; `None` outside it.
     pub fn windup_progress(&self) -> Option<f32> {
         match self.state {

@@ -90,6 +90,10 @@ impl<T: Copy> Table<T> {
         self.outcomes.iter().map(|(_, weight)| weight).sum()
     }
 
+    pub fn weights(&self) -> impl Iterator<Item = u32> + '_ {
+        self.outcomes.iter().map(|(_, weight)| *weight)
+    }
+
     pub fn draw(&self, stream: &mut Stream) -> T {
         let mut left = stream.below(self.total());
         for &(outcome, weight) in &self.outcomes {

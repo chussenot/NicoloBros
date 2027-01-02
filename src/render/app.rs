@@ -91,7 +91,7 @@ impl App {
         } else {
             Audio::new(AudioSettings::default())
         };
-        let campaign = Arc::new(Campaign::shipped());
+        let campaign = Arc::new(Campaign::shipped_with(options.fate));
         // A lab is not in the campaign: it reads and writes no save.
         let save = options.save.as_deref().filter(|_| options.lab.is_none());
         let loaded = save.and_then(save::load);

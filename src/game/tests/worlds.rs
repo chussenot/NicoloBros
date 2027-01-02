@@ -163,3 +163,131 @@ fn every_arena_ends_at_a_wall_or_a_ledge() {
         }
     }
 }
+
+/// Every level `--fate` changes.
+fn optional() -> Vec<LevelDef> {
+    let worlds = Campaign::shipped_with(true).worlds.into_iter();
+    let levels = worlds.flat_map(|world| world.levels);
+    levels
+        .filter(|def| !def.level.zones().is_empty() || def.level.rules().adaptive)
+        .collect()
+}
+
+#[test]
+fn chance_never_closes_the_way_in_the_campaign() {
+    for def in optional() {
+        let ways = super::fate::every_way(&def.level);
+        for (level, hero) in ways.iter().flat_map(|l| Character::ALL.map(|h| (l, h))) {
+            let graph = explore(level, hero, level.player_start());
+            let goal = level.goal_cell().unwrap();
+            let mut targets = vec![goal];
+            targets.extend(level.checkpoint_cells());
+            targets.extend(level.secret_cell());
+            for target in targets {
+                assert!(
+                    graph.reached.contains(&target),
+                    "{} {hero:?} {target:?}",
+                    def.key
+                );
+            }
+            let to_goal = can_reach(&graph, goal);
+            let stuck: Vec<_> = graph.reached.difference(&to_goal).collect();
+            assert!(
+                stuck.is_empty(),
+                "{} {hero:?}: dead ends {stuck:?}",
+                def.key
+            );
+        }
+    }
+}
+
+#[test]
+fn the_bot_finishes_the_campaign_with_its_options() {
+    let levels = optional();
+    assert_eq!(levels.len(), 5);
+    std::thread::scope(|s| {
+        for (def, hero) in levels.iter().flat_map(|d| Character::ALL.map(|h| (d, h))) {
+            s.spawn(move || {
+                let secret = def.level.secret_cell().map(|_| Exit::Secret);
+                let exits = [Some(Exit::Goal), secret].into_iter().flatten();
+                for (exit, seed) in exits.flat_map(|exit| [1, 2, 3].map(|seed| (exit, seed))) {
+                    let world = World::enter(Arc::clone(&def.level), hero, Carry::default());
+                    let mut world = world.with_seed(seed);
+                    let mut bot = match exit {
+                        Exit::Goal => Autopilot::default(),
+                        Exit::Secret => Autopilot::for_secret(),
+                    };
+                    while world.status() == WorldStatus::Playing && world.time_left_secs() > 30 {
+                        world.step(&bot.input(&world), &mut Vec::new());
+                    }
+                    let end = (world.exit(), world.lives());
+                    // A king who learns may cost a life; no other level does.
+                    let lives = world::START_LIVES - u32::from(def.level.boss_spawn().is_some());
+                    let what = format!("{} {hero:?} {seed}: {end:?}", def.key);
+                    assert!(end.0 == Some(exit) && end.1 >= lives, "{what}");
+                }
+            });
+        }
+    });
+}
+
+/// What a zone is without `--fate`: changing it changes the level everybody plays.
+#[test]
+fn without_its_options_each_zone_is_the_tile_the_level_was_made_with() {
+    let plain = Campaign::shipped_with(false);
+    for def in optional() {
+        let mut levels = plain.worlds.iter().flat_map(|world| &world.levels);
+        let level = &levels.find(|other| other.key == def.key).unwrap().level;
+        let made_with = match def.key.as_str() {
+            "3-glacier/2" => Tile::Air,
+            _ => Tile::OneWay,
+        };
+        for cell in def.level.zones().iter().flat_map(|zone| zone.cells()) {
+            let tile = level.tile(cell.x, cell.y);
+            assert_eq!(tile, made_with, "{} {cell:?}", def.key);
+        }
+    }
+}
+
+#[test]
+fn nobody_walks_into_a_hero_who_listens_to_dice() {
+    for def in optional() {
+        let Some(dice) = def.level.dice_cell() else {
+            continue;
+        };
+        for at in def.level.bet_cells().iter().chain([&dice]) {
+            let mut world = World::enter(Arc::clone(&def.level), Character::Nico, Carry::default());
+            world.player = Player::spawn_as(Cell::new(at.x, dice.y).floor(), Character::Nico);
+            let mut events = Vec::new();
+            for _ in 0..30 * 120 {
+                world.step(&Input::default(), &mut events);
+            }
+            assert!(!events.contains(&GameEvent::PlayerHurt), "{at:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_left_to_chance_unless_asked() {
+    for world in Campaign::shipped().worlds {
+        for def in world.levels {
+            let level = &def.level;
+            assert!(
+                level.zones().is_empty() && level.dice_cell().is_none(),
+                "{}",
+                def.key
+            );
+            assert!(
+                level.bet_cells().is_empty() && !level.rules().adaptive,
+                "{}",
+                def.key
+            );
+            let bets = (0..level.height()).flat_map(|y| (0..level.width()).map(move |x| (x, y)));
+            assert!(
+                !bets.into_iter().any(|(x, y)| level.tile(x, y) == Tile::Bet),
+                "{}",
+                def.key
+            );
+        }
+    }
+}

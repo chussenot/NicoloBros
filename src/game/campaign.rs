@@ -46,9 +46,29 @@ struct LevelConfig {
     /// Multiplies how fast enemies walk and fly.
     #[serde(default = "default_speed")]
     enemy_speed: f32,
+    /// The zones and the bets in the map are decided by chance: see `fate.rs`.
+    #[serde(default)]
+    fate: Switch,
     /// Opponents learn the party's habits: see `habits.rs`.
     #[serde(default)]
-    adaptive: bool,
+    adaptive: Switch,
+}
+
+/// Whether a level has a part that changes how it plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Switch {
+    #[default]
+    Off,
+    /// For whoever asks: see [`Campaign::shipped_with`].
+    Option,
+    On,
+}
+
+impl Switch {
+    fn is_on(self, options: bool) -> bool {
+        self == Switch::On || (self == Switch::Option && options)
+    }
 }
 
 fn default_time() -> u32 {
@@ -112,11 +132,25 @@ impl Campaign {
     /// The worlds shipped with the game.
     pub fn shipped() -> Campaign {
         // Proved by `the_shipped_worlds_load`.
-        Campaign::from_files(WORLDS).unwrap_or_else(|err| panic!("worlds/{err}"))
+        Campaign::shipped_with(false)
+    }
+
+    /// The same, with everything `world.toml` has as an `"option"` if `options`: fate, and
+    /// opponents who learn.
+    pub fn shipped_with(options: bool) -> Campaign {
+        // Proved by `the_shipped_worlds_load` and the tests of the options.
+        Campaign::load(WORLDS, options).unwrap_or_else(|err| panic!("worlds/{err}"))
     }
 
     pub fn from_files(files: &[WorldFiles]) -> Result<Campaign, CampaignError> {
-        let worlds: Vec<WorldDef> = files.iter().map(load_world).collect::<Result<_, _>>()?;
+        Campaign::load(files, false)
+    }
+
+    fn load(files: &[WorldFiles], options: bool) -> Result<Campaign, CampaignError> {
+        let worlds: Vec<WorldDef> = files
+            .iter()
+            .map(|world| load_world(world, options))
+            .collect::<Result<_, _>>()?;
         for (world, next) in worlds.iter().zip(worlds.iter().skip(1)) {
             if world.map.find(&NodeKind::Exit).is_none() {
                 return Err(CampaignError {
@@ -137,7 +171,7 @@ impl Campaign {
     }
 }
 
-fn load_world(files: &WorldFiles) -> Result<WorldDef, CampaignError> {
+fn load_world(files: &WorldFiles, options: bool) -> Result<WorldDef, CampaignError> {
     let fail = |file: &str, why: String| CampaignError {
         file: format!("{}/{file}", files.folder),
         why,
@@ -181,13 +215,17 @@ fn load_world(files: &WorldFiles) -> Result<WorldDef, CampaignError> {
         let level = Level::parse(src)
             .and_then(|level| level.validate().map(|()| level))
             .map_err(|e| fail(&file, e.to_string()))?;
+        let level = match settings.fate.is_on(options) {
+            true => level,
+            false => level.without_fate(),
+        };
         levels.push(LevelDef {
             key: format!("{}/{id}", files.folder),
             name: settings.name.clone(),
             level: Arc::new(level.with_rules(Rules {
                 time_secs: settings.time,
                 enemy_speed: settings.enemy_speed,
-                adaptive: settings.adaptive,
+                adaptive: settings.adaptive.is_on(options),
                 theme: config.theme,
             })),
             id: id.clone(),
@@ -242,7 +280,7 @@ theme = \"cave\"
 name = \"One\"
 time = 90
 enemy_speed = 1.5
-adaptive = true
+adaptive = \"on\"
 ";
 
     fn load(files: WorldFiles) -> Result<Campaign, CampaignError> {

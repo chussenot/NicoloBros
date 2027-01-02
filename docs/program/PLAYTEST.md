@@ -22,3 +22,4 @@ judge.
 | phase 5 | `cargo run --release -- --run --seed 42` | Cross The Islands, the second room, with bats in them | Is that fair so early in a run? |
 | phase 6 | `cargo run --release -- --run` | Watch beetles and hedgehogs and the mark over each | Can you tell the five sorts apart? Do you play them differently? |
 | phase 6 | **R** on the title screen, after losing three lives in runs | Reach the boss | Is the nemesis about you? Is there time to read what it says? Is it fun to beat? |
+| phase 7 | `cargo run --release -- --fate --level 2-1`, then 2-2, 3-1, 3-2, 3-3 | Play them with and without `--fate` | Which are better with it? Those can be switched on in `world.toml` |

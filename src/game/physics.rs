@@ -108,6 +108,16 @@ impl Aabb {
         Vec2::new(self.center_x(), self.bottom())
     }
 
+    /// The same box, `by` further out on every side.
+    pub fn grown(&self, by: f32) -> Aabb {
+        Aabb {
+            x: self.x - by,
+            y: self.y - by,
+            w: self.w + 2.0 * by,
+            h: self.h + 2.0 * by,
+        }
+    }
+
     /// True when the two boxes share some area (touching edges do not count).
     pub fn overlaps(&self, other: &Aabb) -> bool {
         self.x < other.right()

@@ -70,6 +70,7 @@ pub mod chance;
 pub mod character;
 pub mod enemy;
 pub mod familiar;
+pub mod fate;
 pub mod journey;
 pub mod lab;
 pub mod level;

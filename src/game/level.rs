@@ -43,7 +43,9 @@
 use std::fmt;
 
 use super::boss::BossKind;
+use super::chance::Table;
 use super::enemy::EnemyKind;
+use super::fate::CLEARANCE;
 use super::physics::{Aabb, Vec2};
 use super::platform::{Axis, Platform, PLATFORM_REACH};
 
@@ -123,6 +125,16 @@ impl Cell {
         Vec2::new((self.x as f32 + 0.5) * TILE, (self.y as f32 + 0.5) * TILE)
     }
 
+    /// The whole cell, in pixels.
+    pub fn aabb(self) -> Aabb {
+        Aabb {
+            x: self.x as f32 * TILE,
+            y: self.y as f32 * TILE,
+            w: TILE,
+            h: TILE,
+        }
+    }
+
     /// The middle of the cell's bottom edge, in pixels: where something
     /// placed in this cell stands.
     pub fn floor(self) -> Vec2 {
@@ -195,6 +207,11 @@ pub enum LevelError {
     MultipleBosses,
     NoGoal,
     NoCheckpoint,
+    /// What is wrong with a zone or its table.
+    Zone {
+        digit: char,
+        what: &'static str,
+    },
     /// A spawn with nothing to stand on.
     Unsupported {
         what: &'static str,
@@ -221,6 +238,7 @@ impl fmt::Display for LevelError {
             LevelError::MultipleBosses => write!(f, "more than one boss"),
             LevelError::NoGoal => write!(f, "no goal `G`"),
             LevelError::NoCheckpoint => write!(f, "no checkpoint `C`"),
+            LevelError::Zone { digit, what } => write!(f, "zone {digit} {what}"),
             LevelError::Unsupported { what, cell } => write!(
                 f,
                 "{what} at column {}, row {} has no ground under it",
@@ -248,6 +266,87 @@ impl Gate {
     }
 }
 
+/// The tiles a zone may become, as in the map. Nothing that moves, opens or breaks.
+const ZONE_TILES: [(&str, Tile); 7] = [
+    (".", Tile::Air),
+    ("#", Tile::Ground),
+    ("B", Tile::Brick),
+    ("=", Tile::OneWay),
+    ("i", Tile::Ice),
+    ("^", Tile::Spikes),
+    ("~", Tile::Spring),
+];
+
+/// Cells that are decided during the run, all together: see [`super::fate`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zone {
+    /// Its name in the map.
+    digit: char,
+    cells: Vec<Cell>,
+    table: Table<Tile>,
+}
+
+impl Zone {
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+
+    pub fn table(&self) -> &Table<Tile> {
+        &self.table
+    }
+
+    /// One of the `bodies` is in one of its cells.
+    pub(crate) fn holds(&self, mut bodies: impl Iterator<Item = Aabb>) -> bool {
+        bodies.any(|body| self.cells.iter().any(|cell| body.overlaps(&cell.aabb())))
+    }
+
+    /// The smallest box around its cells.
+    pub fn area(&self) -> Aabb {
+        let first = self.cells[0];
+        let (mut min, mut max) = (first, first);
+        for cell in &self.cells {
+            min = Cell::new(min.x.min(cell.x), min.y.min(cell.y));
+            max = Cell::new(max.x.max(cell.x), max.y.max(cell.y));
+        }
+        let tiles = |n: i32| n as f32 * TILE;
+        Aabb::new(
+            tiles(min.x),
+            tiles(min.y),
+            tiles(max.x - min.x + 1),
+            tiles(max.y - min.y + 1),
+        )
+    }
+}
+
+/// Reads `1: = 3, ~ 2, ^ 1`: a zone's digit, then its tiles and their weights.
+/// `None` when the line is not one of these at all.
+fn zone_line(line: &str) -> Option<(char, Result<Table<Tile>, LevelError>)> {
+    let (digit, rest) = line.trim().split_once(':')?;
+    let digits = digit.trim();
+    let digit = digits.chars().next()?;
+    if !digits.chars().all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    if digits.len() > 1 {
+        let what = "is not alone before its `:`: a zone is one digit";
+        return Some((digit, Err(LevelError::Zone { digit, what })));
+    }
+    let outcome = |text: &str| {
+        let (name, weight) = text.trim().split_once(' ')?;
+        let (_, tile) = ZONE_TILES.iter().find(|(known, _)| *known == name)?;
+        Some((*tile, weight.trim().parse().ok()?))
+    };
+    let outcomes: Option<Vec<(Tile, u32)>> = rest.split(',').map(outcome).collect();
+    // A tile named twice would show two odds for one thing.
+    let once = |all: &Vec<(Tile, u32)>| {
+        (1..all.len()).all(|i| all[..i].iter().all(|(tile, _)| *tile != all[i].0))
+    };
+    let table = outcomes.filter(once).and_then(Table::new);
+    let what = "needs tiles of `. # B = i ^ ~`, each once, and weights from 1 to 1000 with none under 1 %, \
+                as in `1: = 3, ^ 1`";
+    Some((digit, table.ok_or(LevelError::Zone { digit, what })))
+}
+
 /// A parsed level: the tiles plus where everything starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Level {
@@ -263,6 +362,7 @@ pub struct Level {
     boss: Option<BossSpawn>,
     platforms: Vec<Platform>,
     gates: Vec<Gate>,
+    zones: Vec<Zone>,
     rules: Rules,
 }
 
@@ -277,7 +377,18 @@ impl Level {
     /// characters, and that there is exactly one `P` and at most one `G`;
     /// [`Level::validate`] checks the rest of what a playable level needs.
     pub fn parse(src: &str) -> Result<Level, LevelError> {
-        let lines: Vec<&str> = src.lines().collect();
+        // The tables of the zones come under the map.
+        let mut tables = Vec::new();
+        let mut lines: Vec<&str> = src.lines().collect();
+        while let Some(line) = lines.last() {
+            match zone_line(line) {
+                Some((digit, table)) => tables.push((digit, table?)),
+                None if line.trim().is_empty() => {}
+                None => break,
+            }
+            lines.pop();
+        }
+        tables.reverse();
         let first = lines
             .iter()
             .position(|l| !l.trim().is_empty())
@@ -299,6 +410,7 @@ impl Level {
         let mut enemies = Vec::new();
         let mut platforms: Vec<Platform> = Vec::new();
         let mut gates: Vec<Gate> = Vec::new();
+        let mut zones: Vec<(char, Vec<Cell>)> = Vec::new();
 
         for (ty, row) in rows.iter().enumerate() {
             let found = row.chars().count();
@@ -333,6 +445,14 @@ impl Level {
                             }),
                         }
                         Tile::Gate
+                    }
+                    '0'..='9' => {
+                        match zones.iter_mut().find(|(digit, _)| *digit == ch) {
+                            Some((_, cells)) => cells.push(cell),
+                            None => zones.push((ch, vec![cell])),
+                        }
+                        // Until somebody looks.
+                        Tile::Air
                     }
                     'o' => {
                         coins.push(cell);
@@ -419,6 +539,22 @@ impl Level {
         if width == 0 {
             return Err(LevelError::Empty);
         }
+        let bad = |digit, what| Err(LevelError::Zone { digit, what });
+        let mut decided = Vec::new();
+        for (digit, table) in tables {
+            let Some(i) = zones.iter().position(|(d, _)| *d == digit) else {
+                return bad(digit, "has two tables, or no cell on the map");
+            };
+            let (_, cells) = zones.remove(i);
+            decided.push(Zone {
+                digit,
+                cells,
+                table,
+            });
+        }
+        if let Some((digit, _)) = zones.first() {
+            return bad(*digit, "has no table under the map");
+        }
         let mut level = Level {
             width: width as i32,
             height: rows.len() as i32,
@@ -432,6 +568,7 @@ impl Level {
             boss,
             platforms: Vec::new(),
             gates,
+            zones: decided,
             rules: Rules::default(),
         };
         for p in &mut platforms {
@@ -449,6 +586,7 @@ impl Level {
             (0..self.width).contains(&x)
                 && (0..self.height).contains(&y)
                 && self.tile(x, y) == Tile::Air
+                && !self.in_zone(Cell::new(x, y))
         };
         (1..=PLATFORM_REACH)
             .take_while(|n| match platform.axis {
@@ -496,6 +634,18 @@ impl Level {
                 });
             }
         }
+        // Or it would wait for ever: see `fate::CLEARANCE`.
+        for zone in &self.zones {
+            let places = self.checkpoints.iter().chain([&self.player_start]);
+            for hero in places.map(|cell| cell.aabb().grown(CLEARANCE + TILE)) {
+                if zone.holds(std::iter::once(hero)) {
+                    return Err(LevelError::Zone {
+                        digit: zone.digit,
+                        what: "is less than 5 tiles from the start or a checkpoint",
+                    });
+                }
+            }
+        }
         if let Some(boss) = self.boss {
             standing("the boss", boss.cell)?;
         }
@@ -522,6 +672,23 @@ impl Level {
     /// Puts back a block that [`Level::break_block`] took away.
     pub(crate) fn restore_block(&mut self, cell: Cell) {
         self.tiles[(cell.y * self.width + cell.x) as usize] = Tile::Cracked;
+    }
+
+    /// `cell` is decided during the run.
+    pub fn in_zone(&self, cell: Cell) -> bool {
+        self.zones.iter().any(|zone| zone.cells.contains(&cell))
+    }
+
+    /// The zones, in the order of their tables.
+    pub fn zones(&self) -> &[Zone] {
+        &self.zones
+    }
+
+    /// Makes every cell of a zone `tile`.
+    pub(crate) fn fill_zone(&mut self, zone: usize, tile: Tile) {
+        for cell in &self.zones[zone].cells {
+            self.tiles[(cell.y * self.width + cell.x) as usize] = tile;
+        }
     }
 
     /// The gates, in reading order of their tops.

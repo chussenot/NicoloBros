@@ -30,6 +30,8 @@ pub enum GameEvent {
     BlockBroken { x: f32, y: f32 },
     /// A gate opened or closed around (`x`, `y`), its middle.
     GateMoved { x: f32, y: f32, open: bool },
+    /// A zone that could have been several things is one of them now.
+    ZoneObserved { x: f32, y: f32 },
     /// The player took the other hero over, at (`x`, `y`), their centre.
     HeroSwitched { x: f32, y: f32 },
     /// A hero came back, at (`x`, `y`), their centre: the one nobody plays beside the

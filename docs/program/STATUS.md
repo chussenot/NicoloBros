@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
-- **Last result:** seeded streams and tables of weighted outcomes; nothing uses them yet.
-- **Next bead:** `nb-qq1.2`, zones.
+- **Last result:** zones, decided when a hero sees them. No level has one yet, and nothing draws the odds.
+- **Next bead:** `nb-qq1.3`, Nico anchors and the party shakes.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

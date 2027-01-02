@@ -244,7 +244,9 @@ impl Feedback {
                 GameEvent::HeroSwitched { x, y } => {
                     self.burst(x, y, 8, 160.0, &[palette::TEXT, palette::TEXT_GOLD])
                 }
-                GameEvent::GateMoved { x, y, .. } => self.dust(x, y, 8, 120.0),
+                GameEvent::GateMoved { x, y, .. } | GameEvent::ZoneObserved { x, y } => {
+                    self.dust(x, y, 8, 120.0)
+                }
                 GameEvent::HelperJoined { x, y } => self.dust(x, y, 8, 90.0),
                 GameEvent::BlockBroken { x, y } => {
                     self.burst(x, y, 14, 220.0, &SMOKE_COLOURS);

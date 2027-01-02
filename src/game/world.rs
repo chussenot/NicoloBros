@@ -7,6 +7,7 @@ use super::boss::{Boss, BossState};
 use super::character::Character;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
+use super::fate::{Fate, CLEARANCE};
 use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
@@ -176,7 +177,7 @@ pub struct World {
     pub(crate) enemies: Vec<Enemy>,
     pub(crate) boss: Option<Boss>,
     /// Lola's cat.
-    familiar: Option<Familiar>,
+    pub(super) familiar: Option<Familiar>,
     coins: Vec<Coin>,
     checkpoints: Vec<Checkpoint>,
     goal: Option<Goal>,
@@ -194,6 +195,7 @@ pub struct World {
     pub(crate) stomp_chain: u32,
     status: WorldStatus,
     time_bonus: u32,
+    pub(super) fate: Fate,
 }
 
 fn spawn_enemies(level: &Level) -> Vec<Enemy> {
@@ -292,8 +294,20 @@ impl World {
             status: WorldStatus::Playing,
             time_bonus: 0,
             broken: Vec::new(),
+            fate: Fate::new(&level, 0),
             level,
         }
+    }
+
+    /// The same start with the chance of `seed`; 0 until then.
+    pub fn with_seed(mut self, seed: u64) -> World {
+        self.fate = Fate::new(&self.level, seed);
+        self
+    }
+
+    /// What chance decided so far.
+    pub fn fate(&self) -> &Fate {
+        &self.fate
     }
 
     /// The tile map. Its `width_px()`/`height_px()` bound the camera.
@@ -453,7 +467,7 @@ impl World {
         use std::fmt::Write;
         // Every field by name: a new one does not compile until it is here.
         let World {
-            // What a step changes in it is in `broken` and `gates_open`.
+            // What a step changes in it is in `broken`, `gates_open` and `fate`.
             level: _,
             broken,
             gates_open,
@@ -478,6 +492,7 @@ impl World {
             stomp_chain,
             status,
             time_bonus,
+            fate,
         } = self;
         let mut hasher = super::replay::Hasher::new();
         let actors = (player, partner, enemies, boss, familiar);
@@ -493,7 +508,7 @@ impl World {
         );
         let counts = (score, coin_count, lives, hearts, stomp_chain, time_bonus);
         let clocks = (time_left_ticks, tick, platform_clock, status);
-        write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}")
+        write!(hasher, "{actors:?}{places:?}{counts:?}{clocks:?}{fate:?}")
             .expect("a hasher takes everything");
         hasher.finish()
     }
@@ -547,6 +562,7 @@ impl World {
             self.launch_lola(events);
         }
         self.move_gates(events);
+        self.look_at_zones(events);
 
         // Everyone goes for the nearest hero who can be hurt.
         let first = self.player.center();
@@ -827,6 +843,27 @@ impl World {
         }
     }
 
+    pub(super) fn look_at_zones(&mut self, events: &mut Vec<GameEvent>) {
+        if self.level.zones().is_empty() {
+            return;
+        }
+        let partner = self.partner.as_ref().filter(|p| !p.away);
+        let heroes = std::iter::once(&self.player).chain(partner.map(|p| &p.hero));
+        // Nobody steers the helper: it cannot be surprised.
+        let clear = |p: &Partner| if p.played { CLEARANCE } else { 0.0 };
+        let bodies = std::iter::once(self.player.aabb().grown(CLEARANCE))
+            .chain(partner.map(|p| p.hero.aabb().grown(clear(p))))
+            .chain(self.enemies.iter().map(Enemy::aabb))
+            .chain(self.boss.iter().map(Boss::aabb))
+            .chain(
+                self.familiar
+                    .iter()
+                    .filter(|cat| !cat.is_gone())
+                    .map(Familiar::aabb),
+            );
+        self.fate.look(&mut self.level, heroes, bodies, events);
+    }
+
     fn set_gates(&mut self, open: bool) {
         if open != self.gates_open {
             self.gates_open = open;
@@ -1098,11 +1135,12 @@ impl World {
 
     /// A hero can stand with their feet at `feet`: a floor may have broken since,
     /// or a gate closed.
-    fn is_footing(&self, feet: Vec2) -> bool {
+    pub(super) fn is_footing(&self, feet: Vec2) -> bool {
         let body = Player::spawn(feet).aabb();
         let (c0, c1) = body.tile_cols();
         let (r0, r1) = body.tile_rows();
-        (c0..=c1).any(|col| self.level.supports(col, r1 + 1))
+        self.spikes_at(body).is_none()
+            && (c0..=c1).any(|col| self.level.supports(col, r1 + 1))
             && !(r0..=r1).any(|row| (c0..=c1).any(|col| self.level.is_solid(col, row)))
     }
 

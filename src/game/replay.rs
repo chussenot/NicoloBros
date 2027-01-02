@@ -20,6 +20,8 @@ pub struct Recording {
     pub level: Arc<Level>,
     pub party: Party,
     pub carry: Carry,
+    /// What chance has in store.
+    pub seed: u64,
     pub inputs: Vec<Input>,
 }
 
@@ -30,6 +32,7 @@ impl Recording {
             level,
             party: party.into(),
             carry,
+            seed: 0,
             inputs: Vec::new(),
         }
     }
@@ -55,7 +58,7 @@ impl Recording {
 
     /// The world before the first input.
     pub fn start(&self) -> World {
-        World::enter(Arc::clone(&self.level), self.party, self.carry)
+        World::enter(Arc::clone(&self.level), self.party, self.carry).with_seed(self.seed)
     }
 
     /// Plays the run again, showing `see` each world and the events of its

@@ -446,6 +446,7 @@ docs/
   img/              the README's screenshots (scripts/screenshots.sh)
 scripts/
   screenshots.sh    renders docs/img/ headless under Xvfb
+  playtest.sh       a session of play: recorded, asked about, reported, and sent
   trailer.sh        records a run, picture and sound, to a video
   demo-save.toml    the progress shown on its map
 src/

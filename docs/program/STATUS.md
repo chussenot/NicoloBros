@@ -4,7 +4,7 @@ At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 6, opponents that remember (`openspec/changes/phase-6-opponents-that-remember`).
 - **Last result:** gate 5 passed.
-- **Next bead:** `nb-5wl.4`, the nemesis on the screen.
+- **Next bead:** `nb-5wl.5`, gate 6.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

@@ -677,6 +677,11 @@ impl Run {
         &self.plan.nodes[self.at]
     }
 
+    /// Whether it is one player's own, and not that of a seed everybody shares.
+    pub fn is_own(&self) -> bool {
+        self.own
+    }
+
     /// This room's boss, if it is a nemesis.
     pub fn nemesis(&self) -> Option<&Nemesis> {
         self.nemesis.as_ref()

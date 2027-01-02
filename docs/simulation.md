@@ -111,7 +111,7 @@ along its floor, and not through walls, floors or over a gap. A mark over its he
 many steps of it in that room were spent under attack and how many of those in the air, how many
 times a boss looked ready to somebody who can dash and how many of those with the dash spent. Being
 thrown back by a hit does not count. The last 20 are kept. Entering the boss room
-of a run from `Game::start_own_run`, three falls or more make the boss a nemesis, with up to three
+of a run started with **R** or `--run` alone (`Game::start_own_run`), three falls or more make the boss a nemesis, with up to three
 traits:
 
 | Trait | Comes from | Does |

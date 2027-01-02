@@ -83,8 +83,12 @@ from a seed. At a fork, a sign over each exit says what waits behind it: an enco
 rest... Hearts are full again in each room; lives, score and coins go on, and the last life ends the
 run. Opponents learn how you meet their attacks, and a boss waits at the end.
 
+The game remembers the lives you lose in runs. After three, the boss of a run started with **R** is
+your nemesis: it has a name, a crest, and up to three traits it got from how you fell. Beat it, and
+it forgets. Runs that others can play too, of the day or from a seed, have none.
+
 **T** starts the run of the day, the same for everybody who plays with the same heroes. The
-summary shows the seed: `--run --seed N` plays it again. A run never touches the campaign.
+summary shows the seed: `--run --seed N` plays the same rooms again. A run never touches the campaign.
 
 ### Characters
 

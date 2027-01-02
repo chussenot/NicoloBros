@@ -12,7 +12,8 @@ use nicolo_bros::game::autopilot::Autopilot;
 use nicolo_bros::game::party::{TETHER_X, TETHER_Y};
 use nicolo_bros::game::Progress;
 use nicolo_bros::game::{
-    lab, Campaign, Game, GameEvent, Input, Level, Party, Screen, Theme, Vec2, World, TICK, TILE,
+    lab, Campaign, Game, GameEvent, Input, Level, Party, Run, Screen, Theme, Vec2, World, TICK,
+    TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
 
@@ -31,7 +32,7 @@ use super::save::{self, Saver};
 use super::screens::{self, TitleInfo};
 use super::stage::Look;
 use super::timestep::FixedStep;
-use super::{entities, fate, overworld, signs, tiles, Graphics};
+use super::{entities, fate, nemesis, overworld, signs, tiles, Graphics};
 
 /// How much one press of `-` or `=` changes the volume.
 pub const VOLUME_STEP: f32 = 0.1;
@@ -128,11 +129,11 @@ impl App {
             game.set_party(Party::both(game.character()));
         }
         if options.run || options.daily {
-            game.start_run(match options.seed {
-                Some(seed) => seed,
-                None if options.daily => seed_of_the_day(),
-                None => fresh_seed(options.frames.is_some()),
-            });
+            match options.seed {
+                Some(seed) => game.start_run(seed),
+                None if options.daily => game.start_run(seed_of_the_day()),
+                None => game.start_own_run(fresh_seed(options.frames.is_some())),
+            }
         } else if options.map || in_lab {
             game.step(&Input {
                 start_pressed: true,
@@ -222,7 +223,7 @@ impl App {
             if pressed.today {
                 self.game.start_run(seed_of_the_day());
             } else if pressed.shake {
-                self.game.start_run(fresh_seed(false));
+                self.game.start_own_run(fresh_seed(false));
             }
         }
 
@@ -534,7 +535,11 @@ impl App {
         hud::draw_flights(self.feel.flights(), &view, &gfx.sprites);
 
         if let Some(boss) = world.boss() {
-            hud::draw_boss(boss, &gfx.font, screen_w, screen_h);
+            let nemesis = self.game.run().and_then(Run::nemesis);
+            hud::draw_boss(boss, nemesis, &gfx.font, screen_w, screen_h);
+            if let Some(nemesis) = nemesis {
+                nemesis::draw(nemesis, boss, world, &view, &gfx.font);
+            }
         }
         if let Some(run) = self.game.run() {
             signs::draw(run, world, &view, &gfx.font);
@@ -810,6 +815,8 @@ mod tests {
     #[test]
     fn each_way_to_start_a_run_has_its_seed() {
         let seed = |app: &App| app.game.run().unwrap().plan().seed;
+        // A shared seed has no nemesis: it is the same run for everybody.
+        let own = |app: &App| app.game.run().unwrap().is_own();
         let asked = Options {
             mute: true,
             run: true,
@@ -817,6 +824,16 @@ mod tests {
             ..Options::default()
         };
         assert_eq!(seed(&App::new(&asked)), 1234);
+        assert!(!own(&App::new(&asked)));
+        for daily in [false, true] {
+            let app = App::new(&Options {
+                seed: None,
+                run: !daily,
+                daily,
+                ..asked.clone()
+            });
+            assert_eq!(own(&app), !daily);
+        }
         let key = |today: bool| {
             let mut app = App::new(&Options {
                 seed: None,
@@ -832,6 +849,7 @@ mod tests {
                     ..Pressed::default()
                 },
             );
+            assert_eq!(own(&app), !today);
             (before..=seed_of_the_day()).contains(&seed(&app))
         };
         assert!(key(true) && !key(false));

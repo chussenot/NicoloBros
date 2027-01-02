@@ -1,9 +1,12 @@
 //! Opponents that learn: the gate of phase 4 (`openspec`: habits, adaptive-opponents).
 
 use super::*;
-use crate::game::boss::BossState;
+use crate::game::autopilot::Autopilot;
+use crate::game::boss::{BossState, FEINT_REACH, HOLD_TICKS, WINDUP_TICKS};
+use crate::game::chance::Streams;
 use crate::game::enemy::{EnemyState, HOPPER_CROUCH_TICKS};
-use crate::game::habits::{hops, Habits, Hop};
+use crate::game::habits::{hops, Habits, Hop, Plan};
+use crate::game::replay::Recording;
 
 fn king(hero: Character, seed: u64) -> World {
     let level = Arc::new(lab::find("king").unwrap());
@@ -154,7 +157,7 @@ fn habits_are_only_noted_under_an_attack_in_sight() {
     assert_eq!(habits_at(14, true), Habits::UNKNOWN, "too far");
     assert_eq!(habits_at(4, false), Habits::UNKNOWN, "no attack");
     let (near, away) = (habits_at(4, true), habits_at(8, true));
-    assert!(near.air < 0.5 && near.dash < 0.5 && near.near > 0.5);
+    assert!(near.air < 0.5 && near.near > 0.5);
     assert!(away.near < 0.5);
 
     // A second player counts as much as the first, and a helper does not.
@@ -239,12 +242,11 @@ fn a_hop_is_noted_on_its_way_down() {
     };
     let (mut noted, mut quiet) = (0, 0);
     for i in 0..600 {
-        // Resting from a dash counts as dashing.
-        world.player.dash_cooldown = 30;
         let before = world.habits;
         step(&mut world, &Input::default());
         if world.enemies()[0].is_landing() {
-            assert!(world.habits.air < before.air && world.habits.dash > before.dash);
+            assert!(world.habits.air < before.air && world.habits.near != before.near);
+            assert_eq!(world.habits.dash, before.dash, "no jelly minds");
             noted += 1;
         } else {
             assert_eq!(world.habits, before, "step {i}");
@@ -434,4 +436,312 @@ fn every_hop_can_be_avoided_by_a_human() {
             assert!(moves.clone().any(survives), "{hero:?} {hop:?} {away}");
         }
     }
+}
+
+/// The plans the king made in fights of a minute, one for each seed, against a hero who
+/// answers each attack once, `late` steps after it shows: a full jump as he rushes, or a dash
+/// away as he winds up.
+fn plans_against(hero: Character, dashes: bool, late: u32) -> Vec<Plan> {
+    let mut plans = Vec::new();
+    for seed in 0..24 {
+        let mut world = in_arena(hero, seed);
+        let (mut was, mut since) = (BossState::Asleep, 0);
+        for _ in 0..120 * 60 {
+            let boss = world.boss().unwrap();
+            if boss.is_choosing(was) {
+                plans.push(boss.plan());
+            }
+            was = boss.state();
+            since = match was {
+                BossState::WindingUp { .. } if dashes => since + 1,
+                BossState::Attacking { .. } if !dashes => since + 1,
+                _ => 0,
+            };
+            let right = boss.aabb().center_x() < world.player().center().x;
+            let now = since == late + 1;
+            let input = Input {
+                left: dashes && now && !right,
+                right: dashes && now && right,
+                dash_pressed: dashes && now,
+                jump: !dashes && (now || !world.player().on_ground()),
+                jump_pressed: !dashes && now,
+                ..Input::default()
+            };
+            step(&mut world, &input);
+        }
+    }
+    plans
+}
+
+#[test]
+fn the_king_fights_opposite_players_differently() {
+    for late in [0, 36] {
+        let jumping = plans_against(Character::Nico, false, late);
+        let dashing = plans_against(Character::Lola, true, late);
+        assert!(jumping.len() > 200 && dashing.len() > 200);
+        let feints = (share(&jumping, Plan::Feint), share(&dashing, Plan::Feint));
+        let holds = (share(&jumping, Plan::Hold), share(&dashing, Plan::Hold));
+        println!("{late}: feints {feints:?} holds {holds:?}");
+        assert!(feints.0 > feints.1 + 0.15, "{late}: {feints:?}");
+        assert!(holds.1 > holds.0 + 0.15, "{late}: {holds:?}");
+        for plans in [&jumping, &dashing] {
+            assert!(share(plans, Plan::Charge) > 0.1, "never one thing only");
+        }
+    }
+}
+
+/// What a held attack punishes is a dash before he moves, whichever plan he had.
+#[test]
+fn a_dash_counts_if_it_came_before_he_looked_ready() {
+    for plan in [Plan::Charge, Plan::Feint, Plan::Hold] {
+        for (at, early) in [
+            (Some(0), true),
+            (Some(40), true),
+            (Some(54), false),
+            (None, false),
+        ] {
+            let mut world = in_arena(Character::Lola, 1);
+            let mut was = BossState::Asleep;
+            while !world.boss().unwrap().is_choosing(was) {
+                was = world.boss().unwrap().state();
+                step(&mut world, &Input::default());
+            }
+            world.boss.as_mut().unwrap().set_plan(plan);
+            world.habits = Habits::UNKNOWN;
+            for tick in 0..=WINDUP_TICKS {
+                let input = Input {
+                    dash_pressed: at == Some(tick),
+                    ..Input::default()
+                };
+                step(&mut world, &input);
+            }
+            let dash = world.habits().dash;
+            assert!(
+                dash != 0.5 && (dash > 0.5) == early,
+                "{plan:?} {at:?}: {dash}"
+            );
+        }
+    }
+}
+
+/// How each attack of a fight goes: what was planned, the steps of wind-up before it, how
+/// far it rushed, and the daze after it.
+#[derive(Debug)]
+struct Attack {
+    plan: Plan,
+    windup: u32,
+    reach: f32,
+    daze: u32,
+}
+
+fn attacks(world: &mut World, steps: u32) -> Vec<Attack> {
+    let mut all: Vec<Attack> = Vec::new();
+    let (mut windup, mut from) = (0, 0.0);
+    let mut was = world.boss().unwrap().state();
+    for _ in 0..steps {
+        let plan = world.boss().unwrap().plan();
+        step(world, &Input::default());
+        let boss = world.boss().unwrap();
+        let at = boss.aabb().center_x();
+        match boss.state() {
+            BossState::WindingUp { .. } => windup += 1,
+            BossState::Attacking { .. } if !matches!(was, BossState::Attacking { .. }) => {
+                from = at;
+                all.push(Attack {
+                    plan,
+                    windup,
+                    reach: 0.0,
+                    daze: 0,
+                });
+                windup = 0;
+            }
+            BossState::Attacking { .. } => {
+                let last = all.last_mut().unwrap();
+                last.reach = last.reach.max((at - from).abs());
+            }
+            BossState::Dazed { .. } => all.last_mut().unwrap().daze += 1,
+            _ => {}
+        }
+        was = boss.state();
+    }
+    // The last one may not be over.
+    all.pop();
+    all
+}
+
+#[test]
+fn every_plan_is_announced_in_full_and_ends_as_it_should() {
+    let (mut plans, mut walls) = (Vec::new(), 0);
+    for seed in 0..12 {
+        let mut world = in_arena(Character::Nico, seed);
+        if seed % 2 == 1 {
+            // In the corner, where he has no room for a feint.
+            while !world.boss().unwrap().is_fighting() {
+                step(&mut world, &Input::default());
+            }
+            let x = world.boss().unwrap().arena().0 + 14.0;
+            world.player = Player::spawn_as(Vec2::new(x, 11.0 * TILE), Character::Nico);
+        }
+        let all = attacks(&mut world, 120 * 90);
+        assert!(all.len() > 10, "{seed}: {all:?}");
+        for pair in all.windows(2) {
+            let attack = &pair[0];
+            plans.push(attack.plan);
+            match attack.plan {
+                Plan::Charge => assert_eq!(attack.windup, WINDUP_TICKS, "{attack:?}"),
+                Plan::Hold => assert_eq!(attack.windup, WINDUP_TICKS + HOLD_TICKS, "{attack:?}"),
+                Plan::Feint => {
+                    assert_eq!(attack.windup, WINDUP_TICKS);
+                    assert!(attack.reach <= FEINT_REACH + 8.0, "{attack:?}");
+                    // Cut short by the wall, it was a charge.
+                    if attack.daze > 0 {
+                        assert!(attack.reach < FEINT_REACH && attack.daze >= 60);
+                        walls += 1;
+                        continue;
+                    }
+                    assert!(attack.reach >= FEINT_REACH - 8.0, "{attack:?}");
+                    // And then the real one, announced again.
+                    assert_eq!((pair[1].plan, pair[1].windup), (Plan::Charge, WINDUP_TICKS));
+                }
+            }
+            if attack.plan != Plan::Feint {
+                assert!(attack.daze >= 60, "a moment to hit him: {attack:?}");
+            }
+        }
+    }
+    for plan in [Plan::Charge, Plan::Feint, Plan::Hold] {
+        assert!(plans.contains(&plan));
+    }
+    assert!(walls > 5, "{walls}");
+}
+
+/// Until he is ready nothing tells one plan from another, and he looks where he will go.
+#[test]
+fn nothing_shows_the_plan() {
+    for side in [-3.0, 3.0] {
+        let mut world = in_arena(Character::Nico, 1);
+        let mut was = BossState::Asleep;
+        while !world.boss().unwrap().is_choosing(was) {
+            was = world.boss().unwrap().state();
+            step(&mut world, &Input::default());
+        }
+        let x = world.boss().unwrap().aabb().center_x() + side * TILE;
+        world.player = Player::spawn_as(Vec2::new(x, 11.0 * TILE), Character::Nico);
+        let shown = |plan| {
+            let mut world = world.clone();
+            world.boss.as_mut().unwrap().set_plan(plan);
+            let looks = (0..WINDUP_TICKS - 1).map(|_| {
+                step(&mut world, &Input::default());
+                let boss = world.boss().unwrap();
+                (boss.windup_progress(), boss.facing(), boss.feet())
+            });
+            looks.collect::<Vec<_>>()
+        };
+        let charge = shown(Plan::Charge);
+        assert_eq!(charge.last().unwrap().1.sign(), side.signum());
+        assert_eq!(charge, shown(Plan::Feint));
+        assert_eq!(charge, shown(Plan::Hold));
+    }
+}
+
+#[test]
+fn a_held_attack_looks_ready_and_waits() {
+    // Long enough to be seen, short enough not to bore: 0.2 to 0.5 s.
+    const { assert!(HOLD_TICKS >= 24 && HOLD_TICKS <= 60) };
+    let mut boss = in_arena(Character::Nico, 1).boss.unwrap();
+    boss.set_plan(Plan::Hold);
+    assert_eq!(boss.windup_progress(), Some(0.0));
+    boss.state_for_test(BossState::WindingUp { ticks: HOLD_TICKS });
+    assert_eq!(boss.windup_progress(), Some(1.0));
+    boss.state_for_test(BossState::WindingUp { ticks: 1 });
+    assert_eq!(boss.windup_progress(), Some(1.0));
+}
+
+#[test]
+fn the_keys_being_pressed_change_no_plan() {
+    let all = Input {
+        jump: true,
+        jump_pressed: true,
+        dash_pressed: true,
+        right: true,
+        ..Input::default()
+    };
+    let mut choices = 0;
+    for seed in 0..20 {
+        let mut world = in_arena(Character::Lola, seed);
+        for _ in 0..120 * 20 {
+            let was = world.boss().unwrap().state();
+            let mut other = world.clone();
+            step(&mut other, &all);
+            step(&mut world, &Input::default());
+            if world.boss().unwrap().is_choosing(was) {
+                choices += 1;
+                assert_eq!(world.boss().unwrap().plan(), other.boss().unwrap().plan());
+            }
+        }
+    }
+    assert!(choices > 40, "{choices}");
+    // What was seen on the step itself is for the next choice.
+    let mut world = in_arena(Character::Nico, 1);
+    while !attacked(&world) {
+        step(&mut world, &Input::default());
+    }
+    let before = *world.habits();
+    step(&mut world, &Input::default());
+    assert_ne!(*world.habits(), before);
+}
+
+/// The search of the bot runs on copies of the world, which know what the king will draw.
+/// This one is only shown what a player sees: each wind-up might be a plain charge.
+#[test]
+fn a_bot_who_cannot_know_beats_the_king_who_learns() {
+    for hero in Character::ALL {
+        for seed in 0..6 {
+            let level = Arc::new(lab::find("king").unwrap());
+            let mut run = Recording::new(level, hero, Carry::default());
+            run.seed = seed;
+            let mut bot = Autopilot::default();
+            let mut was = BossState::Asleep;
+            let world = run.record(120 * 150, |world| {
+                let mut shown = world.clone().with_seed(seed + 1000);
+                if let Some(boss) = shown.boss.as_mut() {
+                    boss.as_it_looks();
+                    let now = boss.state();
+                    if std::mem::discriminant(&now) != std::mem::discriminant(&was) {
+                        bot = Autopilot::default();
+                    }
+                    was = now;
+                }
+                (world.status() == WorldStatus::Playing).then(|| bot.input(&shown))
+            });
+            assert_eq!(world.exit(), Some(Exit::Goal), "{hero:?} {seed}");
+            assert_eq!(run.hashes().last(), Some(&world.state_hash()));
+            let (now, fresh) = (world.fate().streams, Streams::new(seed));
+            assert_ne!(now.enemy, fresh.enemy);
+            assert_eq!(
+                (now.world, now.encounter, now.fate),
+                (fresh.world, fresh.encounter, fresh.fate)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_king_who_does_not_learn_only_charges() {
+    let level = lab::find("king").unwrap();
+    let rules = level::Rules {
+        adaptive: false,
+        ..level.rules()
+    };
+    let level = Arc::new(level.with_rules(rules));
+    let mut world = World::enter(level, Character::Nico, Carry::default()).with_seed(3);
+    world.player = Player::spawn_as(Cell::new(22, 10).floor(), Character::Nico);
+    let fate = world.fate().clone();
+    let all = attacks(&mut world, 120 * 90);
+    assert!(all.len() > 10);
+    for attack in &all {
+        assert_eq!((attack.plan, attack.windup), (Plan::Charge, WINDUP_TICKS));
+        assert!(attack.daze >= 60);
+    }
+    assert_eq!((world.fate(), world.habits()), (&fate, &Habits::UNKNOWN));
 }

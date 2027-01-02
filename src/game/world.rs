@@ -9,7 +9,7 @@ use super::dice::RUNNING_BY;
 use super::enemy::Enemy;
 use super::familiar::Familiar;
 use super::fate::{way_of, Fate, CLEARANCE};
-use super::habits::{hops, Habits, Seen};
+use super::habits::{hops, plans, Habits, Seen};
 use super::level::{Cell, Gate, Level, Tile, TILE};
 use super::party::{
     Partner, Party, LAUNCH_GRACE, LAUNCH_REACH, LAUNCH_REACH_Y, TETHER_X, TETHER_Y,
@@ -594,6 +594,7 @@ impl World {
         let level = &self.level;
         self.enemies
             .retain_mut(|e| e.update(level, nearest(e.aabb().center())));
+        let boss_was = self.boss.as_ref().map(Boss::state);
         if let Some(boss) = self.boss.as_ref() {
             // Of two heroes, one it can reach.
             let (left, right) = boss.arena();
@@ -611,7 +612,7 @@ impl World {
             self.update_boss(target, events);
         }
         if self.level.rules().adaptive {
-            self.choose_moves();
+            self.choose_moves(boss_was);
         }
 
         self.update_familiar(input, events);
@@ -633,10 +634,15 @@ impl World {
 
     /// Opponents who start an attack on this step decide how to go about it, from what
     /// they saw before it.
-    fn choose_moves(&mut self) {
+    fn choose_moves(&mut self, boss_was: Option<BossState>) {
         let stream = &mut self.fate.streams.enemy;
         for enemy in self.enemies.iter_mut().filter(|e| e.is_choosing()) {
             enemy.hop = hops(enemy.id(), &self.habits).draw(stream);
+        }
+        if let (Some(boss), Some(before)) = (self.boss.as_mut(), boss_was) {
+            if boss.is_choosing(before) {
+                boss.set_plan(plans(&self.habits).draw(stream));
+            }
         }
     }
 
@@ -647,11 +653,20 @@ impl World {
         let rushes = |b: &&Boss| matches!(b.state(), BossState::Attacking { .. });
         let attackers = self.enemies.iter().filter(hops).map(Enemy::aabb);
         let attackers = attackers.chain(self.boss.iter().filter(rushes).map(Boss::aabb));
+        let under_attack = self.seen_by(attackers);
+        let ready = self.boss.iter().filter(|b| b.is_ready()).map(Boss::aabb);
+        let ready = self.seen_by(ready);
+        self.habits.note(&under_attack);
+        self.habits.note_ready(&ready);
+    }
+
+    /// The heroes played within sight of `opponents`.
+    fn seen_by(&self, opponents: impl Iterator<Item = Aabb> + Clone) -> Vec<Seen> {
         let second = self.partner.as_ref().filter(|p| p.played);
         let seen = |hero: &Player| {
             let at = hero.center();
             let within = |reach: f32| {
-                attackers.clone().any(|body| {
+                opponents.clone().any(|body| {
                     let (x, y) = (body.center_x() - at.x, body.center().y - at.y);
                     x * x + y * y <= reach * reach
                 })
@@ -663,8 +678,7 @@ impl World {
             })
         };
         let heroes = std::iter::once(&self.player).chain(second.map(|p| &p.hero));
-        let seen: Vec<Seen> = heroes.filter_map(seen).collect();
-        self.habits.note(&seen);
+        heroes.filter_map(seen).collect()
     }
 
     fn swap_heroes(&mut self) {

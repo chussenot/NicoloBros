@@ -246,3 +246,17 @@ that would reverse it.
   after the crouch starts; a player who jumps up to 0.3 s late at each hop is seen in the air more
   than 60 % of the time, and meets more high hops than one who never jumps.
 - **Reversed if:** players do not read the crouches.
+
+### GD-041. Each plan learns from the mistake it punishes (2027-01-02)
+
+- **Question:** which part of an attack tells the king what to do next?
+- **Options:** the whole rush, for jumps and dashes alike; for each plan, the moment it plays on.
+- **Choice:** jumps are noted during the rush: a feint fools who leaves the ground as it starts.
+  Dashes are noted once, as he looks ready: a held attack fools who has dashed already.
+- **Evidence:** a review measured that, noting the rush for both, a held attack came least (23 %) at the
+  player it is meant for, who dashes as the wind-up starts. Now it comes 41 to 43 % of the time at
+  who dashes before he moves, 9 to 11 % at who jumps, with 0 to 0.3 s of reaction. Feints: 41 to 53 %
+  against 20 to 23 %.
+- **Known limit:** in the middle of the arena he starts his rush 66 to 95 px away, so waiting for him
+  to come close is nearly the same as jumping at once, and is read as such.
+- **Reversed if:** players who time their jumps well complain of feints.

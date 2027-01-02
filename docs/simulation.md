@@ -86,6 +86,16 @@ crouch shows which: stretched forward for a long hop, drawn up for a high one. T
 comes from the enemy stream, and habits weigh it within `MIN_WEIGHT` and `MAX_WEIGHT`. Without
 `adaptive` nothing is noted or drawn. No campaign level has it.
 
+The beetle king picks a plan as he starts to wind up, from the same stream:
+
+| Plan | What he does | Drawn more against |
+|---|---|---|
+| charge | rushes to the wall, and is dazed | |
+| feint | stops after 3 tiles, unless the wall comes first, winds up again in full, charges | whoever jumps as soon as he rushes |
+| hold | winds up, looks ready, waits 0.35 s more, charges | whoever dashes before he moves |
+
+The habit of dashing is noted once for each attack, on the step he looks ready. Nothing shows the plan. Each rush across the arena still follows a whole wind-up, and ends in a daze.
+
 ## Replays
 
 `src/game/replay.rs`. A `Recording` is where a run starts plus one `Input` per

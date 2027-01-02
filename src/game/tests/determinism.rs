@@ -42,3 +42,19 @@ fn level1_autopilot_runs_match_every_tick() {
     }
     panic!("level 1 did not finish within the time limit");
 }
+
+/// Every sine a bat can ask for, and the queen in a fight of five minutes, bit by bit. It
+/// fails on a machine whose sine is another: a session recorded elsewhere would not replay
+/// there.
+#[test]
+fn the_sine_is_the_same_on_every_machine() {
+    use std::fmt::Write;
+    let bat = (0..enemy::BAT_WAVE_TICKS)
+        .map(|t| t as f32 / enemy::BAT_WAVE_TICKS as f32 * std::f32::consts::TAU);
+    let queen = (0..120 * 300).map(|age| age as f32 * TICK * 4.0);
+    let mut hash = crate::game::replay::Hasher::new();
+    for x in bat.chain(queen) {
+        write!(hash, "{:08x}", physics::sin(x).to_bits()).unwrap();
+    }
+    assert_eq!(hash.finish(), 0x11d5_a0f8_1d0c_67f8);
+}

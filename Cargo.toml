@@ -24,6 +24,9 @@ macroquad = { version = "0.4.16", default-features = false }
 # Rigid-body physics for the debris only (src/render/debris.rs): the simulation
 # never uses it. `enhanced-determinism` keeps screenshots the same everywhere.
 rapier2d = { version = "0.36.1", features = ["enhanced-determinism"] }
+# The simulation's sine. The standard library's is that of the system, which differs from
+# one to the next: a session recorded on one would not replay on another.
+libm = "0.2.16"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 

@@ -2,6 +2,9 @@
 //! the frame loop. The simulation and the sound live in the `nicolo_bros`
 //! library; the frontend (drawing, input, the frame's logic) in `render`.
 
+// Only the simulation, in the library, has to do without them.
+#![allow(clippy::disallowed_methods)]
+
 use std::io::Write;
 use std::path::Path;
 

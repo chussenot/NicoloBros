@@ -233,7 +233,8 @@ fn it_brings_back_at_most_five_coins_from_within_reach() {
     for e in &events {
         if let GameEvent::CoinCollected { x, y } = *e {
             taken += 1;
-            let d = ((x - start.x).powi(2) + (y - start.y).powi(2)).sqrt();
+            let (dx, dy) = (x - start.x, y - start.y);
+            let d = (dx * dx + dy * dy).sqrt();
             assert!(d <= CAT_REACH, "{d} px away");
         }
     }

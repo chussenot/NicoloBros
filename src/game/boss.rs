@@ -18,7 +18,7 @@
 
 use super::habits::Plan;
 use super::level::{BossSpawn, Cell, Level, Tile, TILE};
-use super::physics::{Aabb, Facing, Vec2};
+use super::physics::{sin, Aabb, Facing, Vec2};
 use super::TICK;
 
 /// Stomps a boss takes.
@@ -476,7 +476,7 @@ impl Boss {
         if self.kind != BossKind::Bat {
             return true;
         }
-        let wave = (self.age as f32 * TICK * 4.0).sin() * HOVER_WAVE;
+        let wave = sin(self.age as f32 * TICK * 4.0) * HOVER_WAVE;
         let wanted = self.floor - HOVER - self.body.h + wave;
         let gap = wanted - self.body.y;
         let step = RISE_SPEED * self.rage() * TICK;

@@ -16,7 +16,7 @@ use macroquad::prelude::{
 mod render;
 
 use nicolo_bros::game::Campaign;
-use nicolo_bros::playtest;
+use nicolo_bros::playtest::{self, Moment, Part, Session};
 
 use render::app::App;
 use render::cli::{self, Command, Options};
@@ -81,7 +81,16 @@ fn main() {
         }
         return;
     }
-    options.save = options.save_path(save::default_path());
+    let clip = options.clip.as_ref().map(|(path, at)| {
+        part_of(path, *at).unwrap_or_else(|err| {
+            eprintln!("nicolo_bros: cannot show {}: {err}", path.display());
+            std::process::exit(1);
+        })
+    });
+    // A clip leaves the save alone.
+    if clip.is_none() {
+        options.save = options.save_path(save::default_path());
+    }
     // Fail on an unwritable screenshot path now, before a window opens and
     // the run is spent.
     if let Some(path) = &options.screenshot {
@@ -93,14 +102,17 @@ fn main() {
             std::process::exit(2);
         }
     }
-    macroquad::Window::from_config(window_conf(), run(options));
+    macroquad::Window::from_config(window_conf(), run(options, clip));
 }
 
 /// The frame loop. Returns when the window closes, Esc is pressed on the
 /// title screen, or `--frames` frames have been drawn.
-async fn run(options: Options) {
+async fn run(options: Options, clip: Option<(Part, u64)>) {
     let gfx = Graphics::load();
     let mut app = App::new(&options);
+    if let Some((part, tick)) = clip {
+        app.show_clip(&part, tick);
+    }
     if let Some(name) = &options.playtest {
         let path = playtest::path_of(name);
         // Somebody is about to play for it: no record, no game.
@@ -134,7 +146,8 @@ async fn run(options: Options) {
                 recorder = None;
             }
         }
-        if options.frames.is_some_and(|limit| frames >= limit) {
+        let all = options.frames.is_some_and(|limit| frames >= limit);
+        if all || app.wants_quit() || is_quit_requested() {
             if let Some(path) = &options.screenshot {
                 save_screenshot(path);
             }
@@ -143,12 +156,31 @@ async fn run(options: Options) {
             }
             break;
         }
-        if app.wants_quit() || is_quit_requested() {
-            break;
-        }
         next_frame().await;
     }
     app.close_session();
+}
+
+/// The part of the session at `path` that the moment `at` is in, and the step to show it from.
+fn part_of(path: &Path, at: Moment) -> std::io::Result<(Part, u64)> {
+    /// Steps shown before the moment: 5 s.
+    const BEFORE: u64 = 600;
+    let mut parts = Session::load(path)?.parts;
+    if at.part > parts.len() {
+        let why = format!("it has no part {}", at.part);
+        return Err(std::io::Error::other(why));
+    }
+    let part = parts.swap_remove(at.part - 1);
+    let mut end = 0;
+    let parted = part.replay(|_, game, _| end = game.ticks());
+    if at.tick > end {
+        let why = format!("part {} ends at step {end}", at.part);
+        return Err(std::io::Error::other(why));
+    }
+    if let Some(tick) = parted {
+        eprintln!("nicolo_bros: this is not the game that was played, from step {tick} on");
+    }
+    Ok((part, at.tick.saturating_sub(BEFORE)))
 }
 
 /// Creates (or truncates) the file, to find out early whether it can be.

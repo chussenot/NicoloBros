@@ -169,4 +169,4 @@ names the first that differs: another commit, or a bug. The format is described 
 
 `--report FILE` plays a session again and says what happened: `reader.rs` watches it, `report.rs` writes it
 down. A moment is written `2/480 (0:04)`: part 2, step 480 of its game. A place is a column and a row of the
-level's file, from 0. Something new in the game that a session should tell of goes into `reader.rs`.
+level's file, from 0. `--clip FILE --at 2/480` shows that moment in the window: `clip.rs` gives the recorded inputs in place of the keys. Something new in the game that a session should tell of goes into `reader.rs`.

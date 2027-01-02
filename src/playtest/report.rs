@@ -31,7 +31,10 @@ pub fn report(path: &Path) -> io::Result<String> {
 }
 
 fn written(name: &str, session: &Session) -> String {
-    let mut out = format!("# Session {name}\n");
+    let mut out = format!(
+        "# Session {name}\n\nA moment is written part/step (minutes). To see one again: \
+         `cargo run --release -- --clip docs/phase-8/sessions/{name}.session --at 1/480`\n"
+    );
     for (i, part) in session.parts.iter().enumerate() {
         let mut reader = Reader::new(i + 1);
         let parted = part.replay(|frame, game, events| {

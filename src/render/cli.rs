@@ -2,6 +2,7 @@
 //! flags does not need a dependency.
 
 use nicolo_bros::game::{lab, Character};
+use nicolo_bros::playtest::Moment;
 use std::path::PathBuf;
 
 /// What the player (or a headless check) asked for.
@@ -51,6 +52,8 @@ pub struct Options {
     pub playtest: Option<String>,
     /// `--ask QUESTION`, several times: ask these about that session, and do not play.
     pub ask: Vec<String>,
+    /// `--clip FILE --at MOMENT`: show a recorded session again from just before a moment.
+    pub clip: Option<(PathBuf, Moment)>,
 }
 
 /// What to do.
@@ -80,6 +83,9 @@ pub enum CliError {
     BadSession(String),
     AskAboutWhat,
     TooManyQuestions,
+    BadMoment(String),
+    ClipNeedsMoment,
+    ClipIsPlayed,
 }
 
 impl std::fmt::Display for CliError {
@@ -112,6 +118,16 @@ impl std::fmt::Display for CliError {
             CliError::TooManyQuestions => {
                 write!(f, "--ask: {MAX_QUESTIONS} questions are enough for anybody")
             }
+            CliError::BadMoment(value) => write!(
+                f,
+                "--at wants a moment as the report writes it, like 2/480, not {value:?}"
+            ),
+            CliError::ClipNeedsMoment => write!(f, "--clip and --at go together"),
+            CliError::ClipIsPlayed => write!(
+                f,
+                "--clip shows what was played: it goes with --frames, --record, --screenshot \
+                 and --mute only"
+            ),
             CliError::RunStartsElsewhere => write!(
                 f,
                 "--run and --daily do not go with --start, --level, --lab or --map"
@@ -163,6 +179,9 @@ OPTIONS:
     --ask QUESTION       With --playtest: ask this in the terminal about that session,
                          instead of playing. Up to 4 times
     --report FILE        Say what happened in a recorded session, and do nothing else
+    --clip FILE          Show a recorded session again, from 5 s before the moment that
+                         --at gives
+    --at PART/STEP       The moment, as the report writes it: 2/480
     --frames N           Quit after N frames; each advances the game 1/60 s
     --screenshot PATH    With --frames: save the last frame as a PNG
     --record DIR         With --frames: save every frame and the sound there
@@ -193,6 +212,7 @@ where
     I: IntoIterator<Item = String>,
 {
     let mut options = Options::default();
+    let (mut clip, mut at) = (None, None);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -272,6 +292,20 @@ where
                     .ok_or(CliError::MissingValue("--ask"))?;
                 options.ask.push(value);
             }
+            "--clip" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|v| !v.is_empty())
+                    .ok_or(CliError::MissingValue("--clip"))?;
+                clip = Some(PathBuf::from(value));
+            }
+            "--at" => {
+                let value = inline
+                    .or_else(|| args.next())
+                    .ok_or(CliError::MissingValue("--at"))?;
+                let moment = value.parse().map_err(|_| CliError::BadMoment(value))?;
+                at = Some(moment);
+            }
             "--both" if inline.is_none() => options.both = true,
             "--two-players" if inline.is_none() => options.two_players = true,
             "--frames" => {
@@ -308,6 +342,21 @@ where
             }
             _ => return Err(CliError::Unknown(arg)),
         }
+    }
+    if clip.is_some() != at.is_some() {
+        return Err(CliError::ClipNeedsMoment);
+    }
+    options.clip = clip.zip(at);
+    let shown = Options {
+        clip: options.clip.clone(),
+        frames: options.frames,
+        record: options.record.clone(),
+        screenshot: options.screenshot.clone(),
+        mute: options.mute,
+        ..Options::default()
+    };
+    if options.clip.is_some() && options != shown {
+        return Err(CliError::ClipIsPlayed);
     }
     if options.screenshot.is_some() && options.frames.is_none() {
         return Err(CliError::ScreenshotNeedsFrames);
@@ -584,6 +633,16 @@ mod tests {
         let asked = |n| parse([args(&["--playtest=a"]), vec!["--ask=b?".into(); n]].concat());
         assert!(matches!(asked(4), Ok(Command::Run(o)) if o.ask.len() == 4));
         assert_eq!(asked(5), Err(CliError::TooManyQuestions));
+        let clip = |rest: &[&str]| parse(args(&[&["--clip", "a", "--at", "2/480"], rest].concat()));
+        assert!(matches!(clip(&["--mute"]), Ok(Command::Run(o)) if o.clip.is_some()));
+        assert_eq!(clip(&["--both"]), Err(CliError::ClipIsPlayed));
+        assert_eq!(parse(args(&["--clip=a"])), Err(CliError::ClipNeedsMoment));
+        for at in ["480", "0/480", "1/x"] {
+            assert_eq!(
+                parse(args(&["--at", at])),
+                Err(CliError::BadMoment(at.into()))
+            );
+        }
         for name in ["", "../up", "a b"] {
             assert_eq!(
                 parse(args(&["--playtest", name])),

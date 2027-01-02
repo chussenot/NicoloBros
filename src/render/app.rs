@@ -16,7 +16,7 @@ use nicolo_bros::game::{
     TICK, TILE,
 };
 use nicolo_bros::mood::{MoodTracker, HURRY_SECS};
-use nicolo_bros::playtest::{self, Header, Mark, Tape, Window};
+use nicolo_bros::playtest::{self, Clip, Header, Mark, Part, Tape, Window};
 
 use super::atmosphere::{self, Atmosphere};
 use super::camera::{Camera, CameraConfig, View};
@@ -53,6 +53,10 @@ pub struct App {
     setup: Setup,
     /// Where the session is recorded, with `--playtest`.
     tape: Option<Tape>,
+    /// With `--clip`, what was played: it takes the place of the keys.
+    clip: Option<Clip>,
+    /// The clip is over.
+    ended: bool,
     /// A few words about the recording, and how long they have been shown.
     note: Option<(&'static str, f32)>,
     audio: Audio,
@@ -126,6 +130,8 @@ impl App {
             game,
             setup,
             tape: None,
+            clip: None,
+            ended: false,
             note: None,
             audio,
             controls: Controls::new(),
@@ -162,6 +168,15 @@ impl App {
         Ok(())
     }
 
+    /// Shows `part` again from step `tick` on, in place of the game there was. Call it
+    /// before the first frame.
+    pub fn show_clip(&mut self, part: &Part, tick: u64) {
+        let (game, clip) = Clip::cue(part, tick);
+        self.last_screen = game.screen();
+        self.game = game;
+        self.clip = Some(clip);
+    }
+
     fn record_frame(&mut self, secs: f32, width: f32, height: f32) {
         let Some(tape) = &mut self.tape else { return };
         let heard = !self.audio.is_muted() && !self.audio.is_silent();
@@ -182,12 +197,20 @@ impl App {
     /// The moment was good, or bad: nothing else happens.
     fn mark(&mut self, pressed: Pressed) {
         let Some(tape) = &mut self.tape else { return };
-        let keys = [
-            (pressed.good, Mark::Good, "GOOD"),
-            (pressed.bad, Mark::Bad, "BAD"),
-        ];
-        for (_, mark, sign) in keys.into_iter().filter(|(hit, ..)| *hit) {
-            tape.mark(mark);
+        let keys = [(pressed.good, Mark::Good), (pressed.bad, Mark::Bad)];
+        let marks: Vec<Mark> = keys.iter().filter(|(hit, _)| *hit).map(|k| k.1).collect();
+        for mark in &marks {
+            tape.mark(*mark);
+        }
+        self.show_marks(&marks);
+    }
+
+    fn show_marks(&mut self, marks: &[Mark]) {
+        if let Some(mark) = marks.last() {
+            let sign = match mark {
+                Mark::Good => "GOOD",
+                Mark::Bad => "BAD",
+            };
             self.note = Some((sign, 0.0));
         }
     }
@@ -210,9 +233,9 @@ impl App {
         playing && self.game.world().is_some_and(World::has_two_players)
     }
 
-    /// Esc on the title screen.
+    /// Esc on the title screen, or in a clip; or the clip is over.
     pub fn wants_quit(&self) -> bool {
-        self.controls.wants_quit()
+        self.ended || self.controls.wants_quit()
     }
 
     /// One frame of `frame_secs` with these keys, on a `screen_w` x
@@ -237,7 +260,16 @@ impl App {
         self.note = self
             .note
             .filter(|(note, secs)| *note == NOT_RECORDED || *secs < NOTE_SECS);
-        self.mark(pressed);
+        let clip = self.clip.as_mut().map(|clip| clip.next(frame_secs));
+        self.ended = pressed.escape && clip.is_some() || clip == Some(None);
+        let clip = clip.map(Option::unwrap_or_default);
+        match &clip {
+            Some(frame) => {
+                self.show_marks(&frame.marks);
+                self.calm = frame.window.map_or(self.calm, |window| window.calm);
+            }
+            None => self.mark(pressed),
+        }
 
         // Sound settings are the frontend's own keys: they never reach the
         // simulation.
@@ -255,7 +287,9 @@ impl App {
         }
 
         if self.game.screen() == Screen::Title {
-            let begin = if pressed.today {
+            let begin = if let Some(frame) = &clip {
+                frame.begin
+            } else if pressed.today {
                 Some(Begin::Run(seed_of_the_day()))
             } else if pressed.shake {
                 Some(Begin::OwnRun(fresh_seed(false)))
@@ -278,9 +312,16 @@ impl App {
             Screen::Playing => self.feel.pace(),
             _ => 1.0,
         };
-        for _ in 0..self.clock.advance(frame_secs * pace) {
+        let steps = match &clip {
+            Some(frame) => frame.steps.len() as u32,
+            None => self.clock.advance(frame_secs * pace),
+        };
+        for i in 0..steps {
             let before = self.game.screen();
-            let input = self.step_input();
+            let input = match &clip {
+                Some(frame) => frame.steps[i as usize],
+                None => self.step_input(),
+            };
             self.game.step(&input);
             if let Some(tape) = &mut self.tape {
                 tape.step(&input);
@@ -964,6 +1005,24 @@ mod tests {
             ends.push(end);
         }
         assert_eq!(session.parts[0].hashes.last(), Some(&(ends[0], last)));
+
+        // Shown again from the middle, whatever keys are down, and then it is over.
+        for (part, end) in session.parts.iter().zip(ends) {
+            let mut app = muted(false);
+            app.show_clip(part, end / 2);
+            assert!((end / 2 - 6..=end / 2).contains(&app.game.ticks()));
+            let held = Held {
+                left: true,
+                ..Held::default()
+            };
+            let mut frames = 0;
+            while !app.wants_quit() {
+                app.update(DT, held, Pressed::default(), 1280.0, 720.0);
+                frames += 1;
+                assert!(frames < 2000);
+            }
+            assert_eq!(Some(&(end, app.game.state_hash())), part.hashes.last());
+        }
     }
 
     #[test]

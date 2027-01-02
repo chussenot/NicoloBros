@@ -3,9 +3,9 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 2, two heroes (`openspec/changes/phase-2-two-heroes`). Phases 0 and 1 are done.
-- **Last result:** two players in the world, not reachable from the title yet.
-- **Next bead:** `nb-2iz.9`, what a fall costs them and the distance rule; then
-  `nb-2iz.8`, keys, title and camera; then `nb-2iz.7`, gate 2.
+- **Last result:** two players: a fall costs a heart, and nobody is left behind. Not
+  reachable from the title yet.
+- **Next bead:** `nb-2iz.8`, keys, title and camera; then `nb-2iz.7`, gate 2.
 - **Parked:** nothing.
 
 ## Starting a session with an empty Beads database

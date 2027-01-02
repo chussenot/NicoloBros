@@ -60,6 +60,11 @@ pub const HELPER_PATIENCE: u32 = 180;
 pub const HELPER_REACH_X: f32 = 128.0;
 pub const HELPER_REACH_Y: f32 = 36.0;
 
+/// With two players, the second one's hero comes back to the first one's from further
+/// than this, px. 16 tiles: both are on the screen, and each sees what comes.
+pub const TETHER_X: f32 = 512.0;
+pub const TETHER_Y: f32 = 400.0;
+
 /// A slam that lands this near Lola throws her up, centre to centre, px: anywhere
 /// the helper rests once they caught up, and a little more.
 pub const LAUNCH_REACH: f32 = 72.0;
@@ -99,6 +104,8 @@ impl Partner {
     pub(crate) fn join(character: Character, played: bool, beside: &Player) -> Partner {
         let mut hero = Player::spawn_as(beside.feet(), character);
         hero.facing = beside.facing();
+        // On a moving platform they have not stood on the level either.
+        (hero.riding, hero.stood) = (beside.riding, beside.stood);
         Partner {
             hero,
             played,

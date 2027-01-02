@@ -66,6 +66,7 @@
 pub mod autopilot;
 pub mod boss;
 pub mod campaign;
+pub mod chance;
 pub mod character;
 pub mod enemy;
 pub mod familiar;

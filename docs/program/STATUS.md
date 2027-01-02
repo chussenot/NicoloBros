@@ -3,8 +3,8 @@
 At most 40 lines. Rewritten, not appended to.
 
 - **Phase:** 3, the uncertain room (`openspec/changes/phase-3-uncertain-room`).
-- **Last result:** zones are drawn with their odds, and `--lab fate` is a room of three.
-- **Next bead:** `nb-qq1.5`, Dice and three bets.
+- **Last result:** Dice offers three bets in `--lab fate`.
+- **Next bead:** `nb-qq1.6`, gate 3, and the specification of phase 4.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

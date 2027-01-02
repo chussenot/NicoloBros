@@ -392,6 +392,70 @@ pub const GATE: Art = &[
     "..k89k....k89k..",
 ];
 
+/// A bet: a golden frame around the dark, with room for nothing but chance.
+pub const BET: Art = &[
+    "kkkkkkkkkkkkkkkk",
+    "kyuuuuuuuuuuuyzk",
+    "kuYYYYYYYYYYYYzk",
+    "kuYkkkkkkkkkkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkKKKKKKKKkYzk",
+    "kuYkkkkkkkkkkYzk",
+    "kuYYYYYYYYYYYYzk",
+    "kyzzzzzzzzzzzzzk",
+    "kkkkkkkkkkkkkkkk",
+];
+
+/// Dice: a die in a hat, all smiles.
+pub const DICE_0: Art = &[
+    "......kkkkkkk.......",
+    "......kPPPPPk.......",
+    "......kyyyyyk.......",
+    "....kkkkkkkkkkk.....",
+    "...kwwwwwwwwwwwk....",
+    "..kwwwwwwwwwwwWk....",
+    "..kwwkkwwwkkwwWk....",
+    "..kwwkkwwwkkwwWk....",
+    "..kwwwwwwwwwwwWk....",
+    "..kcwwwwwwwwwcWk....",
+    "..kwwkwwwwwkwwWk....",
+    "..kwwwkkkkkwwwWk....",
+    "..kwwwwwwwwwwWWk....",
+    "..kWWWWWWWWWWWgk....",
+    "...kkkkkkkkkkkk.....",
+    "....kk.....kk.......",
+    "....kpk....kpk......",
+    "...kkkk...kkkk......",
+];
+
+/// Dice, blinking.
+pub const DICE_1: Art = &[
+    "......kkkkkkk.......",
+    "......kPPPPPk.......",
+    "......kyyyyyk.......",
+    "....kkkkkkkkkkk.....",
+    "...kwwwwwwwwwwwk....",
+    "..kwwwwwwwwwwwWk....",
+    "..kwwwwwwwwwwwWk....",
+    "..kwwkkwwwkkwwWk....",
+    "..kwwwwwwwwwwwWk....",
+    "..kcwwwwwwwwwcWk....",
+    "..kwwkwwwwwkwwWk....",
+    "..kwwwkkkkkwwwWk....",
+    "..kwwwwwwwwwwWWk....",
+    "..kWWWWWWWWWWWgk....",
+    "...kkkkkkkkkkkk.....",
+    "....kk.....kk.......",
+    "....kpk....kpk......",
+    "...kkkk...kkkk......",
+];
+
 /// An open gate: the foot of the bars, hanging from the wall above.
 pub const GATE_OPEN: Art = &[
     "kkkkkkkkkkkkkkkk",
@@ -631,6 +695,9 @@ pub const ALL: &[(&str, Art)] = &[
     ("spring", SPRING),
     ("cracked", CRACKED),
     ("gate", GATE),
+    ("bet", BET),
+    ("dice_0", DICE_0),
+    ("dice_1", DICE_1),
     ("gate_open", GATE_OPEN),
     ("plate", PLATE),
     ("plate_down", PLATE_DOWN),

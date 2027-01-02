@@ -68,6 +68,7 @@ pub mod boss;
 pub mod campaign;
 pub mod chance;
 pub mod character;
+pub mod dice;
 pub mod enemy;
 pub mod familiar;
 pub mod fate;

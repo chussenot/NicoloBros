@@ -5,6 +5,7 @@ mod autopilot;
 mod characters;
 mod dash;
 mod determinism;
+mod dice;
 mod familiar;
 mod fate;
 mod gates;

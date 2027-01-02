@@ -278,6 +278,13 @@ impl Director {
             GameEvent::ZoneAnchored { x, .. } => {
                 out.push(play(Cue::Stomp, STOMP_GAIN, self.pan(x), 0.7, 0.0))
             }
+            GameEvent::BetPlayed { x, won, .. } => {
+                let pitch = if won { 1.25 } else { 0.6 };
+                out.push(play(Cue::Coin, COIN_GAIN, self.pan(x), pitch, 0.0))
+            }
+            GameEvent::BetRefused { x, .. } => {
+                out.push(play(Cue::Stomp, STOMP_GAIN * 0.5, self.pan(x), 0.4, 0.0))
+            }
             GameEvent::Shaken => out.push(play(Cue::Dash, DASH_GAIN, 0.0, 0.6, 0.0)),
             GameEvent::ShakeRefused => out.push(play(Cue::Stomp, STOMP_GAIN * 0.5, 0.0, 0.4, 0.0)),
             // Iron on stone: lower going down.

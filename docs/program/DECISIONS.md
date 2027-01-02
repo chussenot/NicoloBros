@@ -201,3 +201,16 @@ that would reverse it.
 - **Evidence:** a review measured both faults of the 4 tiles: refused along the whole upper route
   of the lab, and the other player hurt 0.36 s after a shake, out of a dash or a bounce.
 - **Reversed if:** players cannot tell why a shake is refused.
+
+### GD-037. Bets are blocks, not a menu (2027-01-02)
+
+- **Question:** how does one bet with Dice?
+- **Options:** a dialogue with choices; a key beside Dice; blocks to jump into.
+- **Choice:** three blocks. Stake, prize and odds are written on each, one bet each in a run. A bet
+  is a jump straight up: whoever runs by and hits a block has not bet.
+- **Evidence:** the game never stops for a menu, and every player knows what a block over their
+  head is for. A review showed that most running jumps over the first pit of the lab hit the last
+  block and staked every coin: hence the standing jump, and blocks away from any pit. Counted in
+  coins, Safe returns 2.5 for 2, Risk 3.3 for 3 and Double what it takes: betting never costs in
+  the long run, and the risk is the choice.
+- **Reversed if:** players do not find out how to bet.

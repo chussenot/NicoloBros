@@ -80,6 +80,8 @@ pub enum Tile {
     Gate,
     /// A gate while it is open.
     GateOpen,
+    /// One of Dice's bets. Solid.
+    Bet,
     /// A false wall: draw it as ground, but it stops nobody.
     Hidden,
 }
@@ -89,7 +91,13 @@ impl Tile {
     pub fn is_solid(self) -> bool {
         matches!(
             self,
-            Tile::Ground | Tile::Brick | Tile::Ice | Tile::Spring | Tile::Cracked | Tile::Gate
+            Tile::Ground
+                | Tile::Brick
+                | Tile::Ice
+                | Tile::Spring
+                | Tile::Cracked
+                | Tile::Gate
+                | Tile::Bet
         )
     }
 
@@ -207,6 +215,8 @@ pub enum LevelError {
     MultipleBosses,
     NoGoal,
     NoCheckpoint,
+    /// Dice comes with three bets, and a bet with Dice.
+    Dice,
     /// What is wrong with a zone or its table.
     Zone {
         digit: char,
@@ -238,6 +248,7 @@ impl fmt::Display for LevelError {
             LevelError::MultipleBosses => write!(f, "more than one boss"),
             LevelError::NoGoal => write!(f, "no goal `G`"),
             LevelError::NoCheckpoint => write!(f, "no checkpoint `C`"),
+            LevelError::Dice => write!(f, "Dice `D` and three bets `$` go together"),
             LevelError::Zone { digit, what } => write!(f, "zone {digit} {what}"),
             LevelError::Unsupported { what, cell } => write!(
                 f,
@@ -363,6 +374,8 @@ pub struct Level {
     platforms: Vec<Platform>,
     gates: Vec<Gate>,
     zones: Vec<Zone>,
+    dice: Option<Cell>,
+    bets: Vec<Cell>,
     rules: Rules,
 }
 
@@ -411,6 +424,7 @@ impl Level {
         let mut platforms: Vec<Platform> = Vec::new();
         let mut gates: Vec<Gate> = Vec::new();
         let mut zones: Vec<(char, Vec<Cell>)> = Vec::new();
+        let (mut dice, mut bets) = (Vec::new(), Vec::new());
 
         for (ty, row) in rows.iter().enumerate() {
             let found = row.chars().count();
@@ -453,6 +467,14 @@ impl Level {
                         }
                         // Until somebody looks.
                         Tile::Air
+                    }
+                    'D' => {
+                        dice.push(cell);
+                        Tile::Air
+                    }
+                    '$' => {
+                        bets.push(cell);
+                        Tile::Bet
                     }
                     'o' => {
                         coins.push(cell);
@@ -539,6 +561,9 @@ impl Level {
         if width == 0 {
             return Err(LevelError::Empty);
         }
+        if !matches!((dice.len(), bets.len()), (0, 0) | (1, 3)) {
+            return Err(LevelError::Dice);
+        }
         let bad = |digit, what| Err(LevelError::Zone { digit, what });
         let mut decided = Vec::new();
         for (digit, table) in tables {
@@ -569,6 +594,8 @@ impl Level {
             platforms: Vec::new(),
             gates,
             zones: decided,
+            dice: dice.pop(),
+            bets,
             rules: Rules::default(),
         };
         for p in &mut platforms {
@@ -646,6 +673,9 @@ impl Level {
                 }
             }
         }
+        if let Some(dice) = self.dice {
+            standing("Dice", dice)?;
+        }
         if let Some(boss) = self.boss {
             standing("the boss", boss.cell)?;
         }
@@ -677,6 +707,16 @@ impl Level {
     /// `cell` is decided during the run.
     pub fn in_zone(&self, cell: Cell) -> bool {
         self.zones.iter().any(|zone| zone.cells.contains(&cell))
+    }
+
+    /// Where Dice stands, in the levels they visit.
+    pub fn dice_cell(&self) -> Option<Cell> {
+        self.dice
+    }
+
+    /// The blocks of the bets, in the order of [`super::dice::Bet::ALL`]: reading order.
+    pub fn bet_cells(&self) -> &[Cell] {
+        &self.bets
     }
 
     /// The zones, in the order of their tables.

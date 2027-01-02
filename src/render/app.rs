@@ -475,6 +475,7 @@ impl App {
         atmosphere::draw(&self.air, &view);
         gfx.stage.show(&self.look(world, &view), screen_w, screen_h);
         fate::draw(world, &view, &gfx.font);
+        fate::draw_dice(world, &view, &gfx.sprites, &gfx.font);
         particles::draw(&self.feedback, &view, &gfx.font, !self.calm);
 
         let sound = SoundStatus {

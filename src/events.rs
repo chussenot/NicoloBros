@@ -34,6 +34,15 @@ pub enum GameEvent {
     ZoneObserved { x: f32, y: f32 },
     /// Nico's slam fixed a zone for good.
     ZoneAnchored { x: f32, y: f32 },
+    /// A bet was paid for and drawn: `coins` is how many more, or fewer, the party has.
+    BetPlayed {
+        x: f32,
+        y: f32,
+        won: bool,
+        coins: u32,
+    },
+    /// A hero jumped into a bet without the coins for it.
+    BetRefused { x: f32, y: f32 },
     /// A shake was paid for; a `ZoneObserved` follows for each zone drawn again.
     Shaken,
     /// A shake was refused, and nothing paid.

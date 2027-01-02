@@ -2,9 +2,9 @@
 
 At most 40 lines. Rewritten, not appended to.
 
-- **Phase:** done. The report is [REPORT.md](REPORT.md).
+- **Phase:** 8, not started: [PHASE8.md](PHASE8.md). Phases 1 to 7 are done: [REPORT.md](REPORT.md).
 - **Last result:** gate 7 passed.
-- **Next bead:** none. What comes next waits for a human player: [PLAYTEST.md](PLAYTEST.md).
+- **Next bead:** none yet. Stage 1 of phase 8 waits for the owner's `/goal`.
 - **Parked:** nothing.
 
 | Gate | Result | Proof |

@@ -78,6 +78,16 @@ pub struct Setup {
 }
 
 impl Setup {
+    /// Whether the campaign has the level it begins in: another version may not.
+    pub fn is_known(&self) -> bool {
+        let Begin::Level(world, level) = self.begin else {
+            return true;
+        };
+        let campaign = Campaign::shipped_with(self.fate);
+        let world = campaign.worlds.get(world);
+        world.is_some_and(|world| level < world.levels.len())
+    }
+
     /// The game, begun. A lab nobody knows is the campaign.
     pub fn game(&self) -> Game {
         let mut game = match self.lab.as_deref().and_then(lab::find) {

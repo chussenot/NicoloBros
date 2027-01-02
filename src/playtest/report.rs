@@ -16,6 +16,8 @@ use crate::game::{Begin, Character, Tile, Vec2, TILE};
 /// A frame longer than this is slow, in millionths of a second: a screen of 60 Hz was late
 /// for one picture at least.
 const SLOW: u32 = 25_000;
+/// The sizes of the window, and volumes, that are listed: dragging its edge makes many.
+const WINDOWS: usize = 5;
 /// The slow frames that are listed.
 const SLOWEST: usize = 5;
 /// Losses this near to each other are in the same spot, px.
@@ -76,7 +78,7 @@ fn attacks<'a>(all: impl Iterator<Item = &'a Attack>) -> String {
     for attack in all {
         let (times, hits) = kinds.entry(attack.what).or_default();
         *times += 1;
-        *hits += u32::from(attack.hit);
+        *hits += u32::from(attack.hit.is_some());
     }
     let words = kinds
         .iter()
@@ -104,7 +106,7 @@ impl Reader {
         let _ = writeln!(out, "\n## Part {}: {what}{fate}\n", self.part);
         let _ = writeln!(
             out,
-            "- {lead} first, {party}; {} in the game",
+            "- Launched with {lead} first, {party}; {} in the game",
             clock(self.now.tick)
         );
         let _ = writeln!(
@@ -113,7 +115,17 @@ impl Reader {
             part.header.commit, part.header.system
         );
         let _ = match parted {
-            None => writeln!(out, "- Replayed step for step as it was played"),
+            None => match part.hashes.last() {
+                Some((tick, _)) => writeln!(
+                    out,
+                    "- Replayed step for step as it was played, checked up to {}",
+                    Moment {
+                        part: self.part,
+                        tick: *tick
+                    }
+                ),
+                None => writeln!(out, "- Too short to check that it is what was played"),
+            },
             Some(tick) => writeln!(
                 out,
                 "- **NOT THE SAME GAME from {} on, or up to a second before: believe nothing after it.** \
@@ -135,15 +147,18 @@ impl Reader {
     }
 
     fn write_places(&self, out: &mut String) {
-        out.push_str("\n| From | Place | Played | Paused | Hearts lost | Lives lost | End |\n");
-        out.push_str("|---|---|---|---|---|---|---|\n");
+        out.push_str(
+            "\n| From | Place | Party | Played | Paused | Hearts lost | Lives lost | End |\n",
+        );
+        out.push_str("|---|---|---|---|---|---|---|---|\n");
         for visit in &self.visits {
             let lives = visit.losses.iter().filter(|l| l.life).count();
             let _ = writeln!(
                 out,
-                "| {} | {} | {} | {} | {} | {lives} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {lives} | {} |",
                 visit.at,
                 visit.name,
+                visit.party,
                 clock(visit.ticks),
                 clock(visit.paused),
                 visit.losses.len() - lives,
@@ -158,7 +173,12 @@ impl Reader {
             for loss in &visit.losses {
                 let what = if loss.life { "**a life**" } else { "a heart" };
                 let to = loss.to.map_or("something unknown", Foe::name);
-                let (at, place) = (loss.at, tile(loss.place));
+                let at = loss.at;
+                let place = match loss.to {
+                    // Its row is under the level.
+                    Some(Foe::Pit) => format!("column {}", (loss.place.x / TILE).floor()),
+                    _ => tile(loss.place),
+                };
                 let (hero, name) = (loss.hero.name(), &visit.name);
                 let _ = writeln!(out, "- {at} {what} to {to}: {hero}, {name}, {place}");
             }
@@ -198,10 +218,11 @@ impl Reader {
         let times = |name: &str| self.moves.get(name).copied().unwrap_or(0);
         let mut moves: Vec<(&str, u32)> = MOVES
             .iter()
-            .filter(|(name, who, needs)| could(name, *who, *needs))
+            // A zone may have been a spring for a moment.
+            .filter(|(name, who, needs)| times(name) > 0 || could(name, *who, *needs))
             .map(|(name, ..)| (*name, times(name)))
             .collect();
-        if self.both && !self.two_players {
+        if self.could_switch {
             moves.push(("switch", self.switches));
             moves.push(("wait", self.waits));
         }
@@ -255,12 +276,11 @@ impl Reader {
                     );
                 }
             }
-            for attack in visit.attacks.iter().filter(|attack| attack.hit) {
-                let _ = writeln!(opponents, "- {} a {} hit", attack.at, attack.what);
+            for attack in visit.attacks.iter().chain(&visit.hops) {
+                if let Some(at) = attack.hit {
+                    let _ = writeln!(opponents, "- {at} a {} hit", attack.what);
+                }
             }
-        }
-        if let Some(at) = self.nemesis {
-            let _ = writeln!(opponents, "- {at} a nemesis came");
         }
         if !opponents.is_empty() {
             let _ = write!(out, "\n### Opponents\n\n{opponents}");
@@ -289,8 +309,8 @@ fn write_frames(number: usize, part: &Part, out: &mut String) {
     let mut sorted: Vec<u32> = frames.iter().map(|(micros, _)| *micros).collect();
     sorted.sort_unstable();
     out.push_str("\n### Frames\n\n");
+    write_windows(part, out);
     let Some(last) = sorted.len().checked_sub(1) else {
-        out.push_str("None.\n");
         return;
     };
     let ms = |micros: u32| f64::from(micros) / 1000.0;
@@ -313,16 +333,23 @@ fn write_frames(number: usize, part: &Part, out: &mut String) {
         };
         let _ = writeln!(out, "- {at} {:.0} ms", ms(*micros));
     }
-    for window in part.frames.iter().filter_map(|frame| frame.window) {
+}
+
+fn write_windows(part: &Part, out: &mut String) {
+    let windows: Vec<Window> = part.frames.iter().filter_map(|f| f.window).collect();
+    for window in windows.iter().take(WINDOWS) {
         let Window {
             width,
             height,
             volume,
             calm,
         } = window;
-        let calm = if calm { ", calm" } else { "" };
+        let calm = if *calm { ", calm" } else { "" };
         let sound = (volume * 100.0).round();
         let _ = writeln!(out, "- window {width}x{height}, sound at {sound}%{calm}");
+    }
+    if windows.len() > WINDOWS {
+        let _ = writeln!(out, "- and {} more", windows.len() - WINDOWS);
     }
 }
 
@@ -331,8 +358,12 @@ mod tests {
     use super::super::tape::{Frame, Header, Mark};
     use super::*;
     use crate::game::autopilot::Autopilot;
-    use crate::game::{Game, GameEvent, Input, Pad, Party, Setup};
+    use crate::game::{
+        BossState, Enemy, EnemyKind, EnemyState, Game, GameEvent, Input, Pad, Party, Player,
+        Screen, Setup, World,
+    };
     use std::cell::RefCell;
+    use std::collections::HashSet;
 
     /// Plays `steps` steps of `keys`, one a frame, and returns the part and what was lost:
     /// whether it was a life, and what the world said took it.
@@ -457,22 +488,107 @@ mod tests {
     }
 
     #[test]
-    fn a_boss_that_hits_is_told_with_its_plan() {
-        let king = Setup {
-            lab: Some("king".into()),
-            begin: Begin::Enter,
-            seed: 3,
-            ..Setup::default()
-        };
-        // Into the arena, and there they stand.
-        let (part, lost) = play(king, 120 * 60, |i, game| match game.world() {
-            Some(world) if world.boss().is_some_and(|boss| !boss.is_fighting()) => blindly(i, game),
-            _ => Input::default(),
+    fn a_hit_is_told_with_the_attack_it_came_from() {
+        let (mut plans, mut hops) = (HashSet::new(), HashSet::new());
+        for seed in 0..12 {
+            let king = Setup {
+                lab: Some("king".into()),
+                begin: Begin::Enter,
+                seed,
+                party: Party::two_players(Character::Nico),
+                ..Setup::default()
+            };
+            // Into the arena. There one stands, and the other goes back and forth.
+            let (part, _) = play(king, 120 * 60, |i, game| match game.world() {
+                Some(world) if world.boss().is_some_and(|boss| boss.is_fighting()) => Input {
+                    left: i % 400 < 150,
+                    right: i % 400 >= 250,
+                    ..Input::default()
+                },
+                _ => Input {
+                    second: Pad {
+                        right: i % 300 < 260,
+                        ..Pad::NONE
+                    },
+                    ..blindly(i, game)
+                },
+            });
+            // By another way: who overlaps the hero, and what they were doing a step ago.
+            let mut before: Option<World> = None;
+            let mut hits = Vec::new();
+            part.replay(|_, game, events| {
+                let world = game.world().expect("the lab is never left for a title");
+                let hurt =
+                    |e: &GameEvent| matches!(e, GameEvent::PlayerHurt | GameEvent::PlayerDied);
+                if let Some(was) = before.as_ref().filter(|_| events.iter().any(hurt)) {
+                    let at = game.ticks();
+                    let boss = was.boss().unwrap();
+                    let rushes = matches!(boss.state(), BossState::Attacking { .. });
+                    if world.hit_by() == Some(Foe::BeetleKing) && rushes {
+                        let plan = format!("{:?}", boss.plan()).to_lowercase();
+                        plans.insert(plan.clone());
+                        hits.push((at, plan));
+                    }
+                    let near = |jelly: &&Enemy| {
+                        let touches = |hero: &Player| hero.aabb().overlaps(&jelly.aabb());
+                        jelly.kind() == EnemyKind::Hopper
+                            && was
+                                .enemies()
+                                .iter()
+                                .any(|e| e.id() == jelly.id() && e.state() == EnemyState::Hopping)
+                            && world.played().any(touches)
+                    };
+                    let touching: Vec<&Enemy> = world.enemies().iter().filter(near).collect();
+                    if let (Some(Foe::Jelly), [jelly]) = (world.hit_by(), &touching[..]) {
+                        let hop = format!("{:?}", jelly.hop()).to_lowercase();
+                        hops.insert(hop.clone());
+                        hits.push((at, hop));
+                    }
+                }
+                before = Some(world.clone());
+            });
+            let text = read(vec![part]);
+            for (at, what) in hits {
+                let at = Moment { part: 1, tick: at };
+                assert!(
+                    text.contains(&format!("- {at} a {what} hit")),
+                    "{at} {what}\n{text}"
+                );
+            }
+        }
+        // Or this tests nothing.
+        assert!(plans.len() > 1 && hops.len() > 1, "{plans:?} {hops:?}");
+    }
+
+    #[test]
+    fn a_level_left_at_once_and_entered_again_is_two_visits() {
+        let (mut part, lost) = play(level(0, 0), 120 * 950, |i, game| match game.screen() {
+            Screen::Map => Input {
+                start_pressed: true,
+                ..Input::default()
+            },
+            _ => Input {
+                pause_pressed: i == 0,
+                back_pressed: i == 1,
+                ..Input::default()
+            },
         });
+        let mut over = None;
+        part.replay(|frame, game, _| {
+            if game.screen() == Screen::GameOver {
+                over.get_or_insert(frame);
+            }
+        });
+        part.frames[over.expect("the clock takes every life") + 60]
+            .marks
+            .push(Mark::Bad);
         let text = read(vec![part]);
-        assert!(lost.iter().any(|(_, to)| *to == Foe::BeetleKing), "{text}");
-        let hits = ["charge hit", "feint hit", "hold hit"];
-        assert!(hits.iter().any(|hit| text.contains(hit)), "{text}");
+        let visits = text.lines().filter(|l| l.starts_with("| 1/"));
+        assert!(visits.count() >= 2, "{text}");
+        assert!(text.contains("out of lives"), "{text}");
+        let told = text.lines().filter(|l| l.contains(", column "));
+        assert_eq!(told.filter(|l| l.contains(" to ")).count(), lost.len());
+        assert!(text.contains("**bad**: 1-"), "still on the screen: {text}");
     }
 
     #[test]

@@ -88,13 +88,18 @@ pub(super) struct Loss {
 pub(super) struct Attack {
     pub at: Moment,
     pub what: &'static str,
-    pub hit: bool,
+    /// Whose: a boss is alone.
+    pub id: u32,
+    /// When it hit somebody, if it did.
+    pub hit: Option<Moment>,
 }
 
 /// One time in one level or room.
 #[derive(Clone, Debug)]
 pub(super) struct Visit {
     pub name: String,
+    /// Who played it.
+    pub party: &'static str,
     pub at: Moment,
     /// Steps played in it, and paused.
     pub ticks: u64,
@@ -123,11 +128,12 @@ pub(super) struct Reader {
     pub places: [Option<(Character, Vec2)>; 2],
     /// What the boss did last, and the enemies.
     pub boss: Option<BossState>,
-    pub jellies: BTreeMap<u32, EnemyState>,
+    pub jellies: BTreeMap<u32, (EnemyState, Vec2)>,
     pub moves: BTreeMap<&'static str, u32>,
     pub heroes: Vec<Character>,
+    /// There were two heroes, and one player could change between them.
     pub both: bool,
-    pub two_players: bool,
+    pub could_switch: bool,
     /// What was in the levels.
     pub tiles: HashSet<Tile>,
     pub zones_met: bool,
@@ -135,7 +141,6 @@ pub(super) struct Reader {
     pub waits: u32,
     pub waiting: bool,
     pub shakes: u32,
-    pub nemesis: Option<Moment>,
     pub marks: Vec<(Moment, Mark, String)>,
     pub frame: usize,
     pub now: Moment,
@@ -153,14 +158,13 @@ impl Reader {
             moves: BTreeMap::new(),
             heroes: Vec::new(),
             both: false,
-            two_players: false,
+            could_switch: false,
             tiles: HashSet::new(),
             zones_met: false,
             switches: 0,
             waits: 0,
             waiting: false,
             shakes: 0,
-            nemesis: None,
             marks: Vec::new(),
             frame: 0,
             now: Moment { part, tick: 0 },
@@ -170,7 +174,8 @@ impl Reader {
     /// The marks of the frames up to `frame`, made before its steps.
     pub(super) fn marks(&mut self, part: &Part, frame: usize) {
         let place = match (self.visits.last(), self.places[0]) {
-            (Some(visit), Some((_, at))) if visit.end == GOING => {
+            // Still on the screen when it is over.
+            (Some(visit), Some((_, at))) if self.world_tick.is_some() => {
                 format!("{}, {}", visit.name, tile(at))
             }
             _ => "between levels".to_owned(),
@@ -186,19 +191,23 @@ impl Reader {
     pub(super) fn step(&mut self, game: &Game, events: &[GameEvent]) {
         self.now.tick = game.ticks();
         let playing = matches!(game.screen(), Screen::Playing | Screen::Paused);
+        let mut done = HashSet::new();
         for event in events {
             match event {
-                GameEvent::NemesisMet => self.nemesis = Some(self.now),
                 GameEvent::HeroSwitched { .. } => self.switches += 1,
                 GameEvent::Shaken => self.shakes += 1,
                 _ => {}
             }
             if let Some(name) = name_of(event) {
-                *self.moves.entry(name).or_default() += 1;
+                // One plate opens every gate at once.
+                if name != "gate opened" || done.insert(name) {
+                    *self.moves.entry(name).or_default() += 1;
+                }
             }
         }
         let Some(world) = game.world() else {
             self.leave(game);
+            self.world_tick = None;
             return;
         };
         let new = self.world_tick.is_none_or(|tick| world.tick() < tick);
@@ -235,8 +244,18 @@ impl Reader {
             Some([goal?.name(), secret?.name()])
         });
         let bets = world.level().bet_cells().len();
+        let party = match (world.partner(), world.player().character()) {
+            (Some(_), _) if world.has_two_players() => "two players",
+            (Some(_), _) => "both heroes",
+            (None, hero) => hero.name(),
+        };
+        let mut fate = Vec::new();
+        if game.run().is_some_and(|run| run.nemesis().is_some()) {
+            fate.push((self.now, "a nemesis is here".to_owned()));
+        }
         self.visits.push(Visit {
             name,
+            party,
             at: self.now,
             ticks: 0,
             paused: 0,
@@ -244,7 +263,7 @@ impl Reader {
             losses: Vec::new(),
             attacks: Vec::new(),
             hops: Vec::new(),
-            fate: Vec::new(),
+            fate,
             zones: world.fate().zones().to_vec(),
             bets: *world.fate().bets(),
             near: vec![f32::INFINITY; bets],
@@ -257,7 +276,7 @@ impl Reader {
         self.tiles.extend(cells.map(|(x, y)| level.tile(x, y)));
         self.zones_met |= !world.level().zones().is_empty();
         self.both |= world.partner().is_some();
-        self.two_players |= world.has_two_players();
+        self.could_switch |= world.partner().is_some() && !world.has_two_players();
     }
 
     /// A room of a run was left for the one the game is in now.
@@ -324,7 +343,6 @@ impl Reader {
                 GameEvent::ZoneAnchored { x, y } => {
                     note(format!("a zone anchored at {}", tile(Vec2::new(x, y))));
                 }
-                GameEvent::NemesisMet => note("the nemesis is here".into()),
                 _ => {}
             }
         }
@@ -365,39 +383,51 @@ impl Reader {
         for (place, hero) in self.places.iter_mut().zip(heroes) {
             *place = Some((hero.character(), hero.feet()));
         }
-        let feet = world.player().center();
+        // From the nearest hero somebody plays.
+        let from = |at: Vec2| {
+            let far = world.played().map(|hero| distance(at, hero.center()));
+            far.fold(f32::INFINITY, f32::min)
+        };
         for (near, cell) in visit.near.iter_mut().zip(world.level().bet_cells()) {
-            *near = near.min(distance(cell.center(), feet));
+            *near = near.min(from(cell.center()));
         }
         let boss = world.boss().map(|boss| boss.state());
         if let (Some(was), Some(boss)) = (self.boss, world.boss()) {
-            let roamed = matches!(was, BossState::Roaming { .. });
-            if roamed && matches!(boss.state(), BossState::WindingUp { .. }) {
+            // After a feint it winds up for the real one.
+            let wound = matches!(was, BossState::WindingUp { .. });
+            if !wound && matches!(boss.state(), BossState::WindingUp { .. }) {
                 let what = match boss.plan() {
                     Plan::Charge => "charge",
                     Plan::Feint => "feint",
                     Plan::Hold => "hold",
                 };
-                let at = self.now;
-                let hit = false;
-                visit.attacks.push(Attack { at, what, hit });
+                visit.attacks.push(Attack {
+                    at: self.now,
+                    what,
+                    id: 0,
+                    hit: None,
+                });
             }
         }
         self.boss = boss;
         if world.level().rules().adaptive {
             for enemy in world.enemies() {
-                let was = self.jellies.insert(enemy.id(), enemy.state());
-                let leaps = matches!(was, Some(EnemyState::Crouching { .. }))
+                let now = (enemy.state(), enemy.feet());
+                let was = self.jellies.insert(enemy.id(), now);
+                let leaps = matches!(was, Some((EnemyState::Crouching { .. }, _)))
                     && enemy.state() == EnemyState::Hopping;
-                if leaps && distance(enemy.feet(), feet) < NEAR {
+                if leaps && from(enemy.feet()) < NEAR {
                     let what = match enemy.hop() {
                         Hop::Pounce => "pounce",
                         Hop::Long => "long",
                         Hop::High => "high",
                     };
-                    let at = self.now;
-                    let hit = false;
-                    visit.hops.push(Attack { at, what, hit });
+                    visit.hops.push(Attack {
+                        at: self.now,
+                        what,
+                        id: enemy.id(),
+                        hit: None,
+                    });
                 }
             }
         }
@@ -428,7 +458,7 @@ fn blame(
     visit: &mut Visit,
     loss: &Loss,
     boss: Option<BossState>,
-    jellies: &BTreeMap<u32, EnemyState>,
+    jellies: &BTreeMap<u32, (EnemyState, Vec2)>,
 ) {
     let attack = match loss.to {
         Some(Foe::BeetleKing | Foe::BatQueen | Foe::SpineKing)
@@ -436,13 +466,17 @@ fn blame(
         {
             visit.attacks.last_mut()
         }
-        Some(Foe::Jelly) if jellies.values().any(|s| *s == EnemyState::Hopping) => {
-            visit.hops.last_mut()
+        Some(Foe::Jelly) => {
+            let hopping = jellies.iter().filter(|(_, j)| j.0 == EnemyState::Hopping);
+            let far = |jelly: &(&u32, &(EnemyState, Vec2))| distance(jelly.1 .1, loss.place);
+            let nearest = hopping.min_by(|a, b| far(a).total_cmp(&far(b)));
+            let id = nearest.map(|(id, _)| *id);
+            visit.hops.iter_mut().rfind(|hop| Some(hop.id) == id)
         }
         _ => None,
     };
     if let Some(attack) = attack {
-        attack.hit = true;
+        attack.hit = Some(loss.at);
     }
 }
 

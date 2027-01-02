@@ -326,6 +326,10 @@ impl Session {
                     lines.next_if(|(_, l)| *l == "go").ok_or_else(bad)?;
                     let header = toml::from_str(&toml)
                         .map_err(|err| format!("line {}: {}", i + 1, err.message()))?;
+                    let header: Header = header;
+                    if !header.setup.is_known() {
+                        return Err(format!("line {}: there is no such level", i + 1));
+                    }
                     session.parts.push(Part {
                         header,
                         frames: Vec::new(),
@@ -717,5 +721,10 @@ mod tests {
             assert!(err.starts_with(line), "{text:?}: {err}");
         }
         assert_eq!(Session::parse(""), Ok(Session::default()));
+        // Of another version, say.
+        let scratch = Scratch::new("level");
+        let nowhere = header(Begin::Level(0, 99));
+        drop(Tape::open(&scratch.0, &nowhere).unwrap());
+        assert!(Session::load(&scratch.0).is_err());
     }
 }

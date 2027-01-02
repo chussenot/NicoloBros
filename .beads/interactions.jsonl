@@ -151,3 +151,4 @@
 {"id":"int-ba4a5010c9c8cd9b05c7748a660f3aa2","kind":"field_change","created_at":"2027-01-02T12:13:30.63812215Z","actor":"Claude","issue_id":"nb-5mm.3","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}
 {"id":"int-e7480794530b5e4f381c4a1748e70653","kind":"field_change","created_at":"2027-01-02T12:13:34.774916896Z","actor":"Claude","issue_id":"nb-5mm.4","extra":{"field":"status","new_value":"in_progress","old_value":"open"}}
 {"id":"int-1a12298c0b938397aebef4c1841393cf","kind":"field_change","created_at":"2027-01-02T12:13:34.775033416Z","actor":"Claude","issue_id":"nb-5mm.4","extra":{"field":"assignee","new_value":"Claude","old_value":""}}
+{"id":"int-6a61b36b88c23eba225ba5ea0e35388c","kind":"field_change","created_at":"2027-01-02T12:26:59.786835563Z","actor":"Claude","issue_id":"nb-5mm.4","extra":{"field":"status","new_value":"closed","old_value":"in_progress","reason":"Closed"}}
